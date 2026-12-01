@@ -51,27 +51,9 @@
   <!-- LOADING SCREEN                              -->
   <!-- ═══════════════════════════════════════════ -->
   <div id="loading-screen">
-    <div class="loading-scanlines"></div>
-    <div class="loading-content">
-      <div class="loading-logo">
-        <span class="loading-letter" data-char="D">D</span>
-        <span class="loading-letter" data-char="E">E</span>
-        <span class="loading-letter" data-char="M">M</span>
-        <span class="loading-letter" data-char="_">_</span>
-        <span class="loading-letter" data-char="S">S</span>
-        <span class="loading-letter" data-char="Y">Y</span>
-        <span class="loading-letter" data-char="S">S</span>
-        <span class="loading-letter" data-char="T">T</span>
-        <span class="loading-letter" data-char="E">E</span>
-        <span class="loading-letter" data-char="M">M</span>
-      </div>
-      <div class="loading-author">by Mori Takahashi</div>
-      <div class="loading-bar-container">
-        <div class="loading-bar"></div>
-      </div>
-      <div class="loading-status">Initialisiere System...</div>
-    </div>
-    <div class="loading-particles" id="particles"></div>
+    <canvas class="boot-canvas" id="boot-canvas" aria-hidden="true"></canvas>
+    <h1 class="visually-hidden" id="boot-title">DEM_SYSTEM</h1>
+    <p class="boot-subtitle" id="boot-subtitle">Dein Event-Management-System</p>
   </div>
 
   <!-- ═══════════════════════════════════════════ -->

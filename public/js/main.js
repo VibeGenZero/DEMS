@@ -54,7 +54,7 @@ import './pages/profile.js';
 import './polls/admin.js';
 import './polls/polls.js';
 import { initActions } from './core/actions.js';
-import { createParticles, finishLoading, runBootAnimation } from './core/boot.js';
+import { finishLoading, runBootAnimation } from './core/boot.js';
 import { initDialogMotion } from './core/motion.js';
 import { initTabGlider } from './core/tab-glider.js';
 import { initTheme, onThemeChange } from './core/theme.js';
@@ -85,7 +85,6 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('loading-screen').style.display = 'none';
         finishLoading();
     } else {
-        createParticles();
         runBootAnimation();
     }
 });
