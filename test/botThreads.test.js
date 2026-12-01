@@ -107,3 +107,54 @@ test('a refused thread is logged and gives no thread', async () => {
     }
     assert.ok(errors.some(line => line.includes('Missing Permissions')), errors.join('\n'));
 });
+
+// ── Closing the thread once the event is over (#169) ─────────────────────
+
+const { closeEventThread } = require('../bot/threads');
+const stored = { guildId: 'guild1', threadId: 'thread-1' };
+
+/** Fake thread whose edit answers with `outcomes` in turn ('ok' or an error code). */
+function fakeThread(outcomes = ['ok']) {
+    const edits = [];
+    client.channels.fetch = async (id) => {
+        if (id !== 'thread-1') throw Object.assign(new Error('Unknown Channel'), { code: 10003 });
+        return {
+            id,
+            edit: async (options) => {
+                edits.push(options);
+                const outcome = outcomes.shift() ?? 'ok';
+                if (outcome !== 'ok') throw Object.assign(new Error('refused'), { code: outcome });
+                return {};
+            }
+        };
+    };
+    state.isReady = true;
+    return edits;
+}
+
+test('a bot that is not ready closes no thread', async () => {
+    assert.equal(await closeEventThread(stored), false);
+});
+
+test('the thread of an ended event is locked and archived', async () => {
+    const edits = fakeThread();
+    assert.equal(await closeEventThread(stored), 'closed');
+    assert.deepEqual(edits, [{ locked: true, archived: true, reason: 'Event beendet' }]);
+});
+
+test('a thread deleted in Discord counts as gone', async () => {
+    fakeThread();
+    assert.equal(await closeEventThread({ guildId: 'guild1', threadId: 'thread-missing' }), 'gone');
+});
+
+test('without Manage Threads the thread is still archived', async () => {
+    const edits = fakeThread([50013, 'ok']);
+    assert.equal(await closeEventThread(stored), 'archived');
+    assert.deepEqual(edits[1], { archived: true, reason: 'Event beendet' });
+});
+
+test('any other failure answers false so the next pass tries again', async () => {
+    fakeThread([0]);
+    assert.equal(await closeEventThread(stored), false);
+    assert.equal(await closeEventThread(null), false);
+});

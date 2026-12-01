@@ -1,6 +1,6 @@
 /**
  * Reminder scheduler of the bot: reminder and start DMs, closing announcements
- * at the registration deadline, every 5 minutes.
+ * at the registration deadline, closing discussion threads after the end, every 5 minutes.
  */
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const { db, collection, doc, getDocs, updateDoc, query, where } = require('../firebaseAdmin');
@@ -14,6 +14,7 @@ const { isCheckinRunning } = require('../utils/checkin');
 const { sendDM } = require('./messages');
 const { inviteToCheckin } = require('./checkin');
 const { setScheduledEventStatus } = require('./scheduledEvents');
+const { closeEventThread } = require('./threads');
 const { state } = require('./client');
 const { MY_LEAVE_PREFIX } = require('./constants');
 const { getTimezone } = require('../utils/timezone');
@@ -51,6 +52,25 @@ async function syncScheduledEventStatus(eventId, event, now, scheduledStatus) {
     } else if (result === 'active' || result === 'completed') {
         await updateDoc(doc(db, 'events', eventId), { discordScheduledEventStatus: result });
     }
+}
+
+/**
+ * Close the discussion thread of an event that is over (#169). `discordThreadClosed`
+ * is stored only after Discord answered, so a failed or offline call is tried again
+ * in the next pass; a thread deleted in Discord counts as closed.
+ *
+ * @param {string} eventId -> Event document id.
+ * @param {Object} event -> Event data.
+ * @param {Date} now -> Pass time.
+ * @param {Function} closeThread -> (thread, event) => 'closed' | 'archived' | 'gone' | false.
+ * @returns {Promise<void>}
+ */
+async function closeEndedEventThread(eventId, event, now, closeThread) {
+    if (!event.discordThread || event.discordThreadClosed || !isEventOver(event, now)) return;
+    const result = await closeThread(event.discordThread, { id: eventId, ...event });
+    if (!result) return;
+    await updateDoc(doc(db, 'events', eventId), { discordThreadClosed: true });
+    if (result !== 'gone') console.log(`🔒 Discussion thread closed for "${event.title}"`);
 }
 
 /**
@@ -123,9 +143,10 @@ async function messageAcceptedParticipants(eventId, message, send) {
  * @param {Object} [options.settings] -> Bot center settings, default loadBotSettings() (B-02).
  * @param {Function} [options.canInvite] -> Whether check-in invitations can go out now (B-07), default: the bot is ready.
  * @param {Function} [options.scheduledStatus] -> Sets the Discord server event status (B-09), default setScheduledEventStatus.
+ * @param {Function} [options.closeThread] -> Closes the discussion thread of an ended event (#169), default closeEventThread.
  * @returns {Promise<void>}
  */
-async function checkReminders({ now = new Date(), send = sendDM, refresh = (eventId) => require('../utils/announcementRefresh').notifyRegistrationsChanged(eventId), settings = null, canInvite = () => state.isReady, scheduledStatus = setScheduledEventStatus } = {}) {
+async function checkReminders({ now = new Date(), send = sendDM, refresh = (eventId) => require('../utils/announcementRefresh').notifyRegistrationsChanged(eventId), settings = null, canInvite = () => state.isReady, scheduledStatus = setScheduledEventStatus, closeThread = closeEventThread } = {}) {
     try {
         // Switches of the bot center (B-02): a due reminder or start DM is marked
         // either way, so nothing is sent late after a switch is turned on again
@@ -190,6 +211,7 @@ async function checkReminders({ now = new Date(), send = sendDM, refresh = (even
             }
 
             await syncScheduledEventStatus(eventId, event, now, scheduledStatus);
+            await closeEndedEventThread(eventId, event, now, closeThread);
         }
     } catch (err) {
         console.error('Reminder check error:', err.message);

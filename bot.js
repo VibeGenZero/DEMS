@@ -31,7 +31,7 @@ const { checkReminders, startReminderScheduler } = require('./bot/scheduler');
 const { getBotStatus, getBotSettings, saveBotSettings, getRunningEvents } = require('./bot/settings');
 const { sendGuestInvitation } = require('./bot/guests');
 const { buildAnnouncementIntro } = require('./bot/layout');
-const { ensureAnnouncementThread } = require('./bot/threads');
+const { ensureAnnouncementThread, closeEventThread } = require('./bot/threads');
 const { sendApprovalRequest, closeApprovalRequest } = require('./bot/approvals');
 const { sendCheckinInvitations } = require('./bot/checkin');
 const { mirrorCommentToThread, deleteMirroredMessage } = require('./bot/threadSync');
@@ -102,7 +102,8 @@ module.exports = {
     refreshAskFeature,
     sendPluginChannelMessage,
     listPluginRoles,
-    setPluginRole
+    setPluginRole,
+    closeEventThread
 };
 
 // Dev mock mode: every call that would reach Discord goes to the simulated

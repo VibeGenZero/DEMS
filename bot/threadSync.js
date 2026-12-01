@@ -13,6 +13,7 @@ const {
 const { client, state } = require('./client');
 const { hasAdministratorPermission, isDemsAdmin } = require('../utils/adminAccess');
 const { isGoneDiscordError } = require('./messages');
+const { isEventOver } = require('../utils/eventListing');
 
 const WEBHOOK_NAME = 'DEMS Kommentare';
 const UNKNOWN_WEBHOOK = 10015;
@@ -263,7 +264,8 @@ function isMirrorableMessage(message) {
 async function handleThreadMessage(message) {
     if (!isThreadSyncEnabled() || !isMirrorableMessage(message)) return null;
     const found = await findEventByThreadId(message.channelId || message.channel.id);
-    if (!found) return null;
+    // Comments close with the event (#169); moderators can still write in the locked thread
+    if (!found || isEventOver(found.event)) return null;
     const text = commentText(message);
     if (!text || await commentByDiscordMessageId(message.id)) return null;
 

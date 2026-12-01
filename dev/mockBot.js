@@ -260,6 +260,12 @@ async function ensureAnnouncementThread(sent, title, existing = null) {
     return thread;
 }
 
+async function closeEventThread(thread) {
+    if (!thread?.threadId) return false;
+    mockLog(`Diskussions-Thread ${thread.threadId} gesperrt und archiviert (Event beendet)`);
+    return 'closed';
+}
+
 async function refreshEventAnnouncements(eventId) {
     const snap = await getDoc(doc(db, 'events', eventId));
     if (!snap.exists()) return false;
@@ -492,6 +498,7 @@ module.exports = {
     listPluginRoles,
     setPluginRole,
     ensureAnnouncementThread,
+    closeEventThread,
     refreshEventAnnouncements,
     refreshPollMessages,
     markPollMessagesDeleted,

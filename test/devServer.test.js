@@ -768,6 +768,18 @@ test('comments exist only on an existing event', async () => {
     assert.equal((await getDocs(query(collection(db, 'comments'), where('eventId', '==', missing)))).size, 0);
 });
 
+test('an event that is over takes no new comments (#169)', async () => {
+    for (const persona of ['member', 'admin']) {
+        const client = await loginAs(persona);
+        const res = await client.send('POST', `/api/events/${EVENT_ID.ENDED}/comments`, { text: 'Zu spät' });
+        assert.equal(res.status, 403, persona);
+        assert.equal((await res.json()).error, 'Das Event ist beendet, Kommentare sind geschlossen.');
+    }
+    const { db, collection, getDocs, query, where } = serverStore();
+    const stored = await getDocs(query(collection(db, 'comments'), where('eventId', '==', EVENT_ID.ENDED)));
+    assert.ok(!stored.docs.some(snap => snap.data().text === 'Zu spät'));
+});
+
 test('a comment is deleted only through the event it belongs to', async () => {
     const member = await loginAs('member');
     const posted = await member.send('POST', `/api/events/${EVENT_ID.OPEN}/comments`, { text: 'Falscher Pfad' });
