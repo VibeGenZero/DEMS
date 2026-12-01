@@ -140,7 +140,11 @@ export function updateServerNameInUI() {
 }
 
 export async function finishLoading() {
-    localStorage.setItem('dems_boot_ts', Date.now().toString());
+    try {
+        localStorage.setItem('dems_boot_ts', Date.now().toString());
+    } catch {
+        // Blocked storage: the boot screen simply plays again next time
+    }
     const loadingScreen = document.getElementById('loading-screen');
     loadingScreen.style.display = 'none';
     document.getElementById('app').style.display = 'block';

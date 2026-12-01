@@ -78,7 +78,13 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 document.addEventListener('DOMContentLoaded', () => {
-    const lastBoot = localStorage.getItem('dems_boot_ts');
+    // A blocked storage (private mode) counts as "never booted"
+    let lastBoot = null;
+    try {
+        lastBoot = localStorage.getItem('dems_boot_ts');
+    } catch {
+        lastBoot = null;
+    }
     const shouldSkip = lastBoot && (Date.now() - parseInt(lastBoot, 10)) < 86_400_000;
 
     if (shouldSkip) {

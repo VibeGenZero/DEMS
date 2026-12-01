@@ -158,3 +158,29 @@ test('any other failure answers false so the next pass tries again', async () =>
     assert.equal(await closeEventThread(stored), false);
     assert.equal(await closeEventThread(null), false);
 });
+
+// ── Review of #169: threads Discord archived already, reopening ─────────
+
+test('a thread Discord archived already is unarchived first, then locked', async () => {
+    const edits = [];
+    client.channels.fetch = async () => ({
+        id: 'thread-1', archived: true,
+        edit: async (options) => { edits.push(options); return {}; }
+    });
+    state.isReady = true;
+    assert.equal(await closeEventThread(stored), 'closed');
+    assert.deepEqual(edits, [{ archived: false, reason: 'Event beendet' }, { locked: true, archived: true, reason: 'Event beendet' }]);
+});
+
+const { reopenEventThread } = require('../bot/threads');
+
+test('a moved event end opens its thread again', async () => {
+    assert.equal(await reopenEventThread(stored), false, 'not ready');
+    const edits = fakeThread();
+    assert.equal(await reopenEventThread(stored), true);
+    assert.deepEqual(edits, [{ archived: false, locked: false, reason: 'Event verlängert' }]);
+    fakeThread();
+    assert.equal(await reopenEventThread({ guildId: 'guild1', threadId: 'thread-missing' }), 'gone');
+    fakeThread([0]);
+    assert.equal(await reopenEventThread(stored), false);
+});

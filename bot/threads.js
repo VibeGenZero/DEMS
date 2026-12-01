@@ -77,6 +77,8 @@ async function closeEventThread(thread) {
     try {
         const channel = await client.channels.fetch(thread.threadId);
         if (!channel) return 'gone';
+        // Discord refuses to change an archived thread unless the change unarchives it
+        if (channel.archived) await channel.edit({ archived: false, reason: CLOSE_REASON });
         try {
             await channel.edit({ locked: true, archived: true, reason: CLOSE_REASON });
             return 'closed';
@@ -93,4 +95,25 @@ async function closeEventThread(thread) {
     }
 }
 
-module.exports = { ensureAnnouncementThread, closeEventThread };
+/**
+ * Open the discussion thread again after its event was moved into the future (#169).
+ *
+ * @param {Object|null} thread -> `event.discordThread`.
+ * @returns {Promise<true|'gone'|false>} -> true when unlocked and unarchived, 'gone' when deleted,
+ *   false when the bot is not ready or Discord refused (logged).
+ */
+async function reopenEventThread(thread) {
+    if (!state.isReady || !thread || !thread.threadId) return false;
+    try {
+        const channel = await client.channels.fetch(thread.threadId);
+        if (!channel) return 'gone';
+        await channel.edit({ archived: false, locked: false, reason: 'Event verlängert' });
+        return true;
+    } catch (err) {
+        if (isGoneDiscordError(err)) return 'gone';
+        console.error('Could not reopen the discussion thread:', err.message);
+        return false;
+    }
+}
+
+module.exports = { ensureAnnouncementThread, closeEventThread, reopenEventThread };

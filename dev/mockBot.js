@@ -266,6 +266,12 @@ async function closeEventThread(thread) {
     return 'closed';
 }
 
+async function reopenEventThread(thread) {
+    if (!thread?.threadId) return false;
+    mockLog(`Diskussions-Thread ${thread.threadId} wieder geöffnet (Event verlängert)`);
+    return true;
+}
+
 async function refreshEventAnnouncements(eventId) {
     const snap = await getDoc(doc(db, 'events', eventId));
     if (!snap.exists()) return false;
@@ -499,6 +505,7 @@ module.exports = {
     setPluginRole,
     ensureAnnouncementThread,
     closeEventThread,
+    reopenEventThread,
     refreshEventAnnouncements,
     refreshPollMessages,
     markPollMessagesDeleted,

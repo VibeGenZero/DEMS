@@ -60,7 +60,7 @@ erDiagram
 | `slots` | `[{ id, name, emoji, capacity }]` or absent | role slots, see [role-slots](role-slots.md); with slots `maxParticipants = Σ capacity` and `allowGuests = false` |
 | `announcements` | `[{ channelId, messageId, intro }]` (max 5) | Discord announcements that are kept up to date live; `intro` = rendered ping line (role mentions, `@everyone`, text) kept on every refresh (B-05; records from before have none until their first refresh) |
 | `discordThread` | `{ guildId, threadId }`, `null` or absent | discussion thread of the event (B-14); written only by `POST /events/:id/announce`, never taken from a request body; `null` in duplicates and series copies; public (the event page links it) |
-| `discordThreadClosed` | boolean or absent | the scheduler locked and archived `discordThread` after the end (#169, `closeEndedEventThread` in `bot/scheduler.js`); set once Discord answered, a thread deleted in Discord counts as closed |
+| `discordThreadClosed` | boolean or absent | the scheduler locked and archived `discordThread` after the end (#169, `closeEndedEventThread` in `bot/scheduler.js`); set once Discord answered, a thread deleted in Discord counts as closed. `false` again in a duplicate, a new series date and whenever announcing stores a new thread; a save whose times are no longer over (`keepThreadClosedFlag`, `utils/eventListing.js`) sets it `false` and reopens the thread (`reopenEventThread`) |
 | `createdAt`, `createdBy`, `updatedAt` | ISO, user id, ISO | |
 
 ## registrations (auto id) — written by `utils/registrationService.js`

@@ -74,7 +74,8 @@ test('every Discord helper answers with its neutral value while the bot is not r
         setScheduledEventStatus: [[{ title: 'Abend', discordScheduledEventId: 's1' }, 'active'], false],
         listPluginRoles: [[], []],
         setPluginRole: [['u1', 'r1', true], { ok: false, code: 'not_ready' }],
-        closeEventThread: [[{ guildId: 'g1', threadId: 't1' }], false]
+        closeEventThread: [[{ guildId: 'g1', threadId: 't1' }], false],
+        reopenEventThread: [[{ guildId: 'g1', threadId: 't1' }], false]
     };
     for (const [name, [args, expected]] of Object.entries(neutral)) {
         assert.deepEqual(await bot[name](...args), expected, name);
