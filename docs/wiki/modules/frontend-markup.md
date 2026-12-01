@@ -49,7 +49,7 @@ No CDN: every library and font is a pinned copy with its license next to it.
 | `dompurify/` | DOMPurify 3.4.17 | `renderMarkdownSafe` |
 | `gsap/` | GSAP 3.12.5 | boot animation and UI animations (the boot sequence needs it to show the app) |
 | `easymde/`, `flatpickr/` | EasyMDE 2.20.0, Flatpickr 4.6.13 (+ German locale, dark theme; the light scheme uses Flatpickr's base style) | event description editor, date pickers |
-| `fonts/` | Inter (variable, 300–700, 7 subsets) + UnifrakturCook 700, mirrored from Google Fonts; `fonts.css` declares the `@font-face` rules | `--font-body`, `--font-logo` |
+| `fonts/` | Inter (variable, 300–700, 7 subsets) + Space Grotesk 700 (latin, latin-ext), mirrored from Google Fonts; `fonts.css` declares the `@font-face` rules | `--font-body`, `--font-logo` |
 
 ## Stylesheets (`public/css/`)
 
@@ -70,7 +70,7 @@ No CDN: every library and font is a pinned copy with its license next to it.
 | Borders | `--border-subtle`, `--border-strong`, `--border-accent` |
 | Accent | `--accent` (brand violet: borders, icons, glows), `--accent-light`, `--accent-dark`, `--accent-text` (violet text and links), `--accent-fill` + `--accent-fill-hover` + `--on-accent` (solid fill and the text on it), `--accent-tint-1/2`, `--accent-glow` |
 | Status | per `success`, `warning`, `danger`, `info`: `--<s>` (text), `--<s>-bg`, `--<s>-border`, `--<s>-fill`, `--on-<s>`; plus `--danger-fill-hover`; Discord: `--discord`, `--discord-hover`, `--on-discord`; Discord look of the wizard preview: `--discord-bg`, `--discord-embed-bg`, `--discord-text`, `--discord-heading`, `--discord-muted`, `--discord-link`, `--discord-button-secondary/-success/-danger` (AA on both Discord surfaces) |
-| Type | `--font-body` (Inter), `--font-logo` (UnifrakturCook, only `.loading-logo` and `.brand-text`), `--font-size-xs` 12 px … `-sm` 14, `-md` 16, `-lg` 18, `-xl` 20, `-2xl` 24, `-3xl` 32, `-4xl` 40, `-display` and `-logo` (fluid) |
+| Type | `--font-body` (Inter), `--font-logo` (Space Grotesk 700, the brand: boot screen, `.brand-text`, info header), `--font-size-xs` 12 px … `-sm` 14, `-md` 16, `-lg` 18, `-xl` 20, `-2xl` 24, `-3xl` 32, `-4xl` 40, `-display` and `-logo` (fluid) |
 | Spacing | `--space-4`, `-8`, `-12`, `-16`, `-24`, `-32`, `-48`, `-64` (name = pixels; not Bootstrap's `p-3` numbering) |
 | Radius | `--radius-sm` 8 px, `--radius` 12 px, `--radius-lg` 16 px, `--radius-pill` |
 | Layers | `--z-dropdown` 1000 < `--z-sticky` < `--z-nav` < `--z-banner` < `--z-dialog` < `--z-toast` < `--z-overlay` 2000 (Bootstrap's scale); local stacking from -1 to 9 may stay a number |

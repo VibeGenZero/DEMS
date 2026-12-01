@@ -68,10 +68,18 @@ test('the fonts used by style.css are bundled', () => {
     assert.ok(fs.existsSync(FONTS_CSS), 'public/vendor/fonts/fonts.css is missing');
     const fontsCss = fs.readFileSync(FONTS_CSS, 'utf8');
 
-    for (const family of ['Inter', 'UnifrakturCook']) {
+    for (const family of ['Inter', 'Space Grotesk']) {
         assert.match(fontsCss, new RegExp(`font-family:\\s*'${family}'`), family);
     }
     assert.ok(indexReferences().includes('/vendor/fonts/fonts.css'), 'index.html does not load fonts.css');
+});
+
+test('no blackletter font is left', () => {
+    const files = fs.readdirSync(path.join(VENDOR_DIR, 'fonts'));
+    assert.deepEqual(files.filter(name => /unifraktur/i.test(name)), []);
+    for (const file of [FONTS_CSS, path.join(PUBLIC_DIR, 'css', 'tokens.css'), path.join(PUBLIC_DIR, 'index.html')]) {
+        assert.equal(/unifraktur/i.test(fs.readFileSync(file, 'utf8')), false, file);
+    }
 });
 
 test('every badge icon exists in the Bootstrap Icons font', () => {

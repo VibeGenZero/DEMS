@@ -184,6 +184,8 @@ body {
 
 .brand-text {
   font-family: var(--font-logo) !important;
+  font-weight: 700;
+  letter-spacing: -0.02em;
   font-size: var(--font-size-2xl) !important;
   color: var(--accent-light) !important;
   text-shadow: 0 0 20px var(--accent-glow);
