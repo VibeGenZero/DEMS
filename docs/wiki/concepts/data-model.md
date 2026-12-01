@@ -3,13 +3,13 @@ id: data-model
 title: Data model — collections and document shapes
 type: concept
 tags: [data-model, schema, collections, events, registrations, users, postgresql]
-sources: [routes/admin.js, plugin-sdk/state.js, plugin-sdk/data.js, plugin-sdk/theme.js, plugins/custom-design/server.js, utils/calendarFeedStore.js, utils/registrationService.js, utils/userProfile.js, utils/sessionStore.js, routes/events.js, utils/eventUtils.js, bot/registration.js, utils/checkin.js, bot/threadSync.js, dev/seedData.js, utils/eventTemplates.js, utils/botSettings.js, ai/settings.js, ai/usage.js]
+sources: [routes/admin.js, plugin-sdk/state.js, plugin-sdk/data.js, plugin-sdk/theme.js, plugins/custom-design/server.js, utils/calendarFeedStore.js, utils/registrationService.js, utils/userProfile.js, utils/sessionStore.js, routes/events.js, utils/eventUtils.js, bot/registration.js, utils/checkin.js, bot/threadSync.js, dev/seedData.js, utils/eventTemplates.js, utils/botSettings.js, ai/settings.js, ai/usage.js, utils/bootText.js]
 depends_on: [data-layer]
 see_also: [registration-flow, event-lifecycle, maintenance-mode, glossary, plugin-sdk]
 ---
 # Data model — collections and document shapes
 
-> TL;DR: Seventeen schemaless core collections, plus the plugin SDK's `pluginState`, `pluginSettings` (id = plugin id) and one namespaced `plugin:<id>:<coll>` per plugin collection. `events`, `registrations`, `comments`, `auditLogs`, `polls`, `eventTemplates` use auto ids; `pollVotes` uses `<pollId>_<userId>`; `users` and `calendarFeeds` use the Discord user id; `aiUsage` uses the local day `YYYY-MM-DD`; `botMessages/templates`, `botSettings/config`, `maintenanceSettings/config`, `systemSettings/config`, `privacyPolicy/current`, `aiSettings/config` are singleton documents; `devMeta/seed` exists only in dev mock mode. All dates are ISO-8601 strings. Shapes are defined by the code that writes them (no schema file) — the producers are listed per collection.
+> TL;DR: Eighteen schemaless core collections, plus the plugin SDK's `pluginState`, `pluginSettings` (id = plugin id) and one namespaced `plugin:<id>:<coll>` per plugin collection. `events`, `registrations`, `comments`, `auditLogs`, `polls`, `eventTemplates` use auto ids; `pollVotes` uses `<pollId>_<userId>`; `users` and `calendarFeeds` use the Discord user id; `aiUsage` uses the local day `YYYY-MM-DD`; `botMessages/templates`, `botSettings/config`, `maintenanceSettings/config`, `systemSettings/config`, `privacyPolicy/current`, `aiSettings/config`, `appearance/config` are singleton documents; `devMeta/seed` exists only in dev mock mode. All dates are ISO-8601 strings. Shapes are defined by the code that writes them (no schema file) — the producers are listed per collection.
 
 ```mermaid
 erDiagram
@@ -60,6 +60,7 @@ erDiagram
 | `slots` | `[{ id, name, emoji, capacity }]` or absent | role slots, see [role-slots](role-slots.md); with slots `maxParticipants = Σ capacity` and `allowGuests = false` |
 | `announcements` | `[{ channelId, messageId, intro }]` (max 5) | Discord announcements that are kept up to date live; `intro` = rendered ping line (role mentions, `@everyone`, text) kept on every refresh (B-05; records from before have none until their first refresh) |
 | `discordThread` | `{ guildId, threadId }`, `null` or absent | discussion thread of the event (B-14); written only by `POST /events/:id/announce`, never taken from a request body; `null` in duplicates and series copies; public (the event page links it) |
+| `discordThreadClosed` | boolean or absent | the scheduler locked and archived `discordThread` after the end (#169, `closeEndedEventThread` in `bot/scheduler.js`); set once Discord answered, a thread deleted in Discord counts as closed. `false` again in a duplicate, a new series date and whenever announcing stores a new thread; a save whose times are no longer over (`keepThreadClosedFlag`, `utils/eventListing.js`) sets it `false` and reopens the thread (`reopenEventThread`) |
 | `createdAt`, `createdBy`, `updatedAt` | ISO, user id, ISO | |
 
 ## registrations (auto id) — written by `utils/registrationService.js`
@@ -133,6 +134,7 @@ See [plugin-sdk](plugin-sdk.md).
 | `maintenanceSettings/config` | `warningEnabled`, `warningText`, `loginDisabled`, `registrationDisabled`, `plannedMaintenance`, `plannedMaintenanceStart/End/Text`, `panicMode`, `panicActivatedAt`, `panicActivatedBy`, `updatedAt`, `updatedBy` |
 | `systemSettings/config` | `values` (`{ KEY: string }`: the database-backed configuration of `utils/systemConfig.js#MANAGED_KEYS` plus the generated `SESSION_SECRET`; secrets in plain text, never returned by the API), `setupCompletedAt` (ISO or missing), `setupSource` (`wizard` \| `env`), `updatedAt`, `updatedBy` — see [configuration](../ops/configuration.md) (#138) |
 | `privacyPolicy/current` | `markdown` (≤ 50000; `''` = no policy), `version` (int, +1 per changed text, kept when removed, so a later policy is new for everyone), `updatedAt`, `updatedBy` — `utils/privacyPolicy.js` (#138) |
+| `appearance/config` | `mode` (`dems` \| `server` \| `custom`, default `dems`), `customText` (≤ 24, trimmed, kept when another mode is chosen), `updatedAt`, `updatedBy` — `utils/bootText.js` (`getBootSettings`, `saveBootSettings`, `resolveBootText`, cached); what the dots of the boot screen form, delivered as `boot.text` of `/api/server-info` |
 | `devMeta/seed` (mock only) | `seededAt` |
 
 ## Gotchas

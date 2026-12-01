@@ -13,7 +13,7 @@ const newer = (a, b) => compareVersions(a, b) > 0;
 test('the release notes are a list of releases, newest first', () => {
     assert.ok(Array.isArray(data.releases) && data.releases.length > 0, 'releases list');
     assert.equal(data.version, data.releases[0].version, 'top-level version is the newest release');
-    assert.equal(data.releases[0].version, '3.6.0', 'newest release is 3.6.0');
+    assert.equal(data.releases[0].version, '3.7.0', 'newest release is 3.7.0');
     for (let i = 1; i < data.releases.length; i++) {
         assert.ok(newer(data.releases[i - 1].version, data.releases[i].version),
             `${data.releases[i - 1].version} must be newer than ${data.releases[i].version}`);
@@ -47,4 +47,12 @@ test('the history from 1.1.0 to 3.0.0 is kept; the folded 2.7.0 is not', () => {
 test('the current release marks its top features', () => {
     const highlights = data.releases[0].news.filter(entry => entry.highlight);
     assert.ok(highlights.length >= 1 && highlights.length <= 3);
+});
+
+test('package.json and the newest release name the same version', () => {
+    const pkg = require('../package.json');
+    const lock = require('../package-lock.json');
+    assert.equal(data.version, pkg.version);
+    assert.equal(data.releases[0].version, pkg.version);
+    assert.equal(lock.version, pkg.version);
 });

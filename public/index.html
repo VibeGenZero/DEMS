@@ -12,7 +12,7 @@
 
   <!-- All libraries and fonts are served from /vendor (pinned versions, no CDN) -->
 
-  <!-- Fonts: Inter + UnifrakturCook (Local) -->
+  <!-- Fonts: Inter + Space Grotesk (Local) -->
   <link rel="stylesheet" href="/vendor/fonts/fonts.css">
 
   <!-- FontAwesome 6.0.0 for EasyMDE (Local) -->
@@ -51,27 +51,9 @@
   <!-- LOADING SCREEN                              -->
   <!-- ═══════════════════════════════════════════ -->
   <div id="loading-screen">
-    <div class="loading-scanlines"></div>
-    <div class="loading-content">
-      <div class="loading-logo">
-        <span class="loading-letter" data-char="D">D</span>
-        <span class="loading-letter" data-char="E">E</span>
-        <span class="loading-letter" data-char="M">M</span>
-        <span class="loading-letter" data-char="_">_</span>
-        <span class="loading-letter" data-char="S">S</span>
-        <span class="loading-letter" data-char="Y">Y</span>
-        <span class="loading-letter" data-char="S">S</span>
-        <span class="loading-letter" data-char="T">T</span>
-        <span class="loading-letter" data-char="E">E</span>
-        <span class="loading-letter" data-char="M">M</span>
-      </div>
-      <div class="loading-author">by Mori Takahashi</div>
-      <div class="loading-bar-container">
-        <div class="loading-bar"></div>
-      </div>
-      <div class="loading-status">Initialisiere System...</div>
-    </div>
-    <div class="loading-particles" id="particles"></div>
+    <canvas class="boot-canvas" id="boot-canvas" aria-hidden="true"></canvas>
+    <h1 class="visually-hidden" id="boot-title">DEM_SYSTEM</h1>
+    <p class="boot-subtitle" id="boot-subtitle">Dein Event-Management-System</p>
   </div>
 
   <!-- ═══════════════════════════════════════════ -->
@@ -1133,6 +1115,33 @@
                 <div class="setup-fields" id="system-server-fields"></div>
                 <div class="setup-actions">
                   <button type="button" class="btn btn-primary" id="system-save-server" data-click="saveSystemSettings" data-group="server">
+                    <i class="bi bi-check2 me-1" aria-hidden="true"></i>Speichern
+                  </button>
+                </div>
+              </div>
+              <div class="glass-card system-card" id="boot-text-card">
+                <div class="system-card-head"><h4 class="system-card-title">Boot-Screen</h4></div>
+                <p class="text-secondary">Was die Punkte beim Start der Seite formen.</p>
+                <p class="text-secondary" id="boot-text-note" role="status"></p>
+                <fieldset class="boot-text-options">
+                  <legend class="visually-hidden">Text des Boot-Screens</legend>
+                  <div class="form-check">
+                    <input class="form-check-input" type="radio" name="boot-text-mode" id="boot-text-mode-dems" value="dems" data-change="bootTextModeChanged">
+                    <label class="form-check-label" for="boot-text-mode-dems">DEM_SYSTEM</label>
+                  </div>
+                  <div class="form-check">
+                    <input class="form-check-input" type="radio" name="boot-text-mode" id="boot-text-mode-server" value="server" data-change="bootTextModeChanged">
+                    <label class="form-check-label" for="boot-text-mode-server">Name des Discord-Servers</label>
+                  </div>
+                  <div class="form-check">
+                    <input class="form-check-input" type="radio" name="boot-text-mode" id="boot-text-mode-custom" value="custom" data-change="bootTextModeChanged">
+                    <label class="form-check-label" for="boot-text-mode-custom">Eigener Text</label>
+                  </div>
+                </fieldset>
+                <label class="form-label" for="boot-text-custom">Eigener Text (höchstens 24 Zeichen)</label>
+                <input type="text" class="form-control" id="boot-text-custom" maxlength="24" autocomplete="off" disabled>
+                <div class="setup-actions">
+                  <button type="button" class="btn btn-primary" id="boot-text-save" data-click="saveBootText">
                     <i class="bi bi-check2 me-1" aria-hidden="true"></i>Speichern
                   </button>
                 </div>
@@ -2803,136 +2812,37 @@
   </section>
 
   <section id="info-section" class="app-section is-hidden">
-    <div class="container section-container">
-      <!-- Animated Background -->
-      <div class="info-bg-particles" id="info-particles"></div>
-
-      <!-- Hero Area -->
-      <div class="info-hero text-center" id="info-hero">
-        <div class="info-logo-glow" id="info-logo-glow"></div>
-        <h1 class="info-title" id="info-title">
-          <span class="info-title-accent">DEM</span>_SYSTEM
-        </h1>
-        <p class="info-subtitle" id="info-subtitle">Dein Event-Management-System</p>
-        <a class="info-version-badge" id="info-version" href="#news" title="Was ist neu in dieser Version?">v2.6.0</a>
-      </div>
-
-      <!-- Divider -->
-      <div class="info-divider" id="info-divider">
-        <span class="info-divider-line"></span>
-        <i class="bi bi-diamond-fill info-divider-icon"></i>
-        <span class="info-divider-line"></span>
-      </div>
-
-      <!-- About Card -->
-      <div class="row justify-content-center">
-        <div class="col-lg-8">
-          <div class="glass-card info-card p-4 p-md-5 mb-4" id="info-about-card">
-            <div class="info-card-header">
-              <i class="bi bi-code-slash info-card-icon"></i>
-              <h3>Über das Projekt</h3>
-            </div>
-            <p class="text-secondary">
-              DEM_SYSTEM ist ein vollständiges Event-Management-System für Discord-Server.
-              Es ermöglicht Administratoren, Events zu erstellen, Anmeldungen zu verwalten
-              und automatisierte Benachrichtigungen über einen Discord-Bot zu versenden.
-            </p>
-            <p><a class="info-news-link" href="#news"><i class="bi bi-stars me-1"></i>Was ist neu in DEMS</a></p>
-            <p class="is-hidden" id="info-privacy-link"><a class="info-news-link" href="#privacy"><i class="bi bi-file-earmark-lock me-1"></i>Datenschutzerklärung</a></p>
-            <div class="info-tech-stack">
-              <span class="info-tech-pill"><i class="bi bi-filetype-js me-1"></i>Node.js</span>
-              <span class="info-tech-pill"><i class="bi bi-server me-1"></i>Express</span>
-              <span class="info-tech-pill"><i class="bi bi-database me-1"></i>PostgreSQL</span>
-              <span class="info-tech-pill"><i class="bi bi-discord me-1"></i>Discord.js</span>
-              <span class="info-tech-pill"><i class="bi bi-shield-lock me-1"></i>OAuth2</span>
-            </div>
-          </div>
+    <div class="container section-container info-page">
+      <header class="info-header">
+        <h1 class="info-logo"><span class="info-logo-accent">DEM</span>_SYSTEM</h1>
+        <a class="chip chip-accent chip-sm" id="info-version" href="#news" title="Was ist neu in dieser Version?">v–</a>
+        <p class="info-tagline">Dein Event-Management-System</p>
+      </header>
+      <div class="info-tiles">
+        <div class="glass-card info-tile" id="info-news-tile">
+          <h2 class="info-tile-title"><i class="bi bi-stars" aria-hidden="true"></i>Neuigkeiten</h2>
+          <p class="info-tile-meta" id="info-news-meta"></p>
+          <ul class="info-news-list" id="info-news-list"></ul>
+          <a class="btn btn-primary btn-sm" href="#news">Alle Neuigkeiten</a>
+        </div>
+        <div class="glass-card info-tile is-hidden" id="info-privacy-tile">
+          <h2 class="info-tile-title"><i class="bi bi-file-earmark-lock" aria-hidden="true"></i>Datenschutz</h2>
+          <p class="info-tile-text">Was DEMS speichert, wofür und wie lange.</p>
+          <a class="btn btn-secondary btn-sm" href="#privacy">Erklärung lesen</a>
+        </div>
+        <div class="glass-card info-tile is-hidden" id="info-mydata-area">
+          <h2 class="info-tile-title"><i class="bi bi-database" aria-hidden="true"></i>Meine Daten</h2>
+          <p class="info-tile-text">Sieh nach, welche Daten der Server über dich gespeichert hat.</p>
+          <button type="button" class="btn btn-secondary btn-sm" id="info-show-data-btn">Anzeigen</button>
         </div>
       </div>
-
-      <!-- Developer Card -->
-      <div class="row justify-content-center">
-        <div class="col-lg-8">
-          <div class="glass-card info-card p-4 p-md-5 mb-4" id="info-dev-card">
-            <div class="info-card-header">
-              <i class="bi bi-person-badge info-card-icon"></i>
-              <h3>Entwickler</h3>
-            </div>
-            <div class="info-dev-profile">
-              <div class="info-dev-avatar">
-                <i class="bi bi-terminal-fill"></i>
-              </div>
-              <div class="info-dev-details">
-                <h4 class="info-dev-name">Mori Takahashi</h4>
-                <p class="info-dev-aka">aka Lyonel Berzen</p>
-                <a href="https://github.com/Mori-Takahashi" target="_blank" rel="noopener noreferrer"
-                  class="info-github-btn">
-                  <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="currentColor" viewBox="0 0 16 16"
-                    class="me-2">
-                    <path
-                      d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8" />
-                  </svg>
-                  GitHub Profil
-                </a>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Features Card -->
-      <div class="row justify-content-center">
-        <div class="col-lg-8">
-          <div class="glass-card info-card p-4 p-md-5 mb-4" id="info-features-card">
-            <div class="info-card-header">
-              <i class="bi bi-stars info-card-icon"></i>
-              <h3>Features</h3>
-            </div>
-            <div class="info-features-grid">
-              <div class="info-feature">
-                <i class="bi bi-calendar-plus"></i>
-                <span>Event-Erstellung</span>
-              </div>
-              <div class="info-feature">
-                <i class="bi bi-people"></i>
-                <span>Anmelde-System</span>
-              </div>
-              <div class="info-feature">
-                <i class="bi bi-robot"></i>
-                <span>Bot-Integration</span>
-              </div>
-              <div class="info-feature">
-                <i class="bi bi-shield-check"></i>
-                <span>Rollen-basiert</span>
-              </div>
-              <div class="info-feature">
-                <i class="bi bi-bell"></i>
-                <span>Auto-Reminder</span>
-              </div>
-              <div class="info-feature">
-                <i class="bi bi-file-earmark-spreadsheet"></i>
-                <span>CSV-Export</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- My Data Button -->
-      <div class="row justify-content-center is-hidden" id="info-mydata-area">
-        <div class="col-lg-8 text-center">
-          <div class="info-data-divider mb-4">
-            <span class="info-divider-line"></span>
-            <i class="bi bi-database-fill-lock info-divider-icon"></i>
-            <span class="info-divider-line"></span>
-          </div>
-          <button class="btn btn-accent btn-lg info-data-btn" id="info-show-data-btn">
-            <i class="bi bi-database-fill-gear me-2"></i>Meine gespeicherten Daten anzeigen
-          </button>
-          <div id="info-user-data" class="mt-4 is-hidden"></div>
-        </div>
-      </div>
-
+      <div id="info-user-data" class="info-user-data is-hidden"></div>
+      <footer class="info-devline">
+        <span>Entwickelt von <strong>Mori Takahashi</strong> (aka Lyonel Berzen)</span>
+        <a id="info-github-profile" href="https://github.com/Mori-Takahashi" target="_blank" rel="noopener noreferrer"><svg class="info-github-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8"/></svg>Mori-Takahashi</a>
+        <a id="info-github-repo" href="https://github.com/VibeGenZero/DEMS" target="_blank" rel="noopener noreferrer"><svg class="info-github-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8"/></svg>VibeGenZero/DEMS</a>
+        <span class="info-devline-tech">Node.js · Express · PostgreSQL · Discord.js</span>
+      </footer>
     </div>
   </section>
 

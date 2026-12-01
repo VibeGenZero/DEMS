@@ -11,7 +11,7 @@ const POLICY = { markdown: '# Datenschutz\n\nText', version: 3, updatedAt: '2026
 const MEMBER = { id: 'u1', username: 'tom', displayName: 'Tom', avatar: '', isAdmin: false };
 
 test('the links and the dialog start hidden, the dialog cannot be dismissed', () => {
-    for (const id of ['login-privacy-link', 'info-privacy-link', 'privacy-section']) {
+    for (const id of ['login-privacy-link', 'info-privacy-tile', 'privacy-section']) {
         assert.match(HTML, new RegExp(`<[^>]*id="${id}"[^>]*class="[^"]*is-hidden|<[^>]*class="[^"]*is-hidden[^"]*"[^>]*id="${id}"`), id);
     }
     assert.match(HTML, /<div class="modal fade" id="privacyConsentModal"[^>]*data-bs-backdrop="static" data-bs-keyboard="false"/);
@@ -22,14 +22,14 @@ test('with a policy the login page and the info page link to it', async () => {
     const { app, element } = await loadFrontendApp({ '/api/privacy': POLICY });
     await app.loadPrivacyLinks();
     assert.equal(isHidden(element('login-privacy-link')), false);
-    assert.equal(isHidden(element('info-privacy-link')), false);
+    assert.equal(isHidden(element('info-privacy-tile')), false);
 });
 
 test('without a policy the links stay hidden', async () => {
     const { app, element } = await loadFrontendApp({ '/api/privacy': httpAnswer(404, { error: 'Es gibt keine Datenschutzerklärung.' }) });
     await app.loadPrivacyLinks();
     assert.equal(isHidden(element('login-privacy-link')), true);
-    assert.equal(isHidden(element('info-privacy-link')), true);
+    assert.equal(isHidden(element('info-privacy-tile')), true);
 });
 
 test('#privacy is public and renders the policy as safe Markdown', async () => {

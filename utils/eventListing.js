@@ -116,4 +116,17 @@ function myRegistrationStatus(registrations, userId) {
     return host ? 'guest' : null;
 }
 
-module.exports = { DEFAULT_DURATION_MS, parseDate, eventEndTime, isEventOver, isRegistrationClosed, isUnregisterClosed, keepDeadlineRefreshFlag, REGISTRATION_CLOSED_MESSAGE, UNREGISTER_CLOSED_MESSAGE, pickSeriesRepresentative, myRegistrationStatus };
+/**
+ * Whether the closed discussion thread stays closed after a save (#169): only while
+ * the event is still over with its new times.
+ *
+ * @param {Object} oldEvent -> Stored event.
+ * @param {{ startDate: string, endDate: string }} times -> Times after the save.
+ * @param {Date} [now] -> Reference time.
+ * @returns {boolean}
+ */
+function keepThreadClosedFlag(oldEvent, times, now = new Date()) {
+    return oldEvent.discordThreadClosed === true && isEventOver(times, now);
+}
+
+module.exports = { DEFAULT_DURATION_MS, parseDate, eventEndTime, isEventOver, isRegistrationClosed, isUnregisterClosed, keepDeadlineRefreshFlag, keepThreadClosedFlag, REGISTRATION_CLOSED_MESSAGE, UNREGISTER_CLOSED_MESSAGE, pickSeriesRepresentative, myRegistrationStatus };

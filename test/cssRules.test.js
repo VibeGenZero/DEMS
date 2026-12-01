@@ -83,8 +83,9 @@ test('only tokens.css defines :root variables', () => {
 
 test('the logo font is only used by the logo', () => {
     const users = allRules().filter(rule => rule.declarations.some(declaration => declaration.value.includes('--font-logo'))).map(rule => rule.selector);
-    assert.equal(users.length, 2, users.join(' | '));
-    for (const selector of users) assert.match(selector, /\.(loading-logo|brand-text)$/);
+    // The boot screen draws its text on a canvas; CSS users are the navbar brand and the info header
+    assert.ok(users.includes('.brand-text'), users.join(' | '));
+    for (const selector of users) assert.match(selector, /\.(brand-text|info-logo)$/);
     const sources = [INDEX_HTML, ...STYLED.map(readCss), ...frontendSources().map(entry => entry.source)];
     for (const source of sources) assert.doesNotMatch(source, /--font-display/);
 });

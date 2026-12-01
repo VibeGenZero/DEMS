@@ -24,6 +24,7 @@ import './admin/system-nav.js';
 import './admin/system.js';
 import './admin/system-ai.js';
 import './admin/system-plugins.js';
+import './admin/system-boot.js';
 import './admin/wizard-builders.js';
 import './admin/wizard-location.js';
 import './admin/wizard-banner.js';
@@ -53,7 +54,7 @@ import './pages/profile.js';
 import './polls/admin.js';
 import './polls/polls.js';
 import { initActions } from './core/actions.js';
-import { createParticles, finishLoading, runBootAnimation } from './core/boot.js';
+import { finishLoading, runBootAnimation } from './core/boot.js';
 import { initDialogMotion } from './core/motion.js';
 import { initTabGlider } from './core/tab-glider.js';
 import { initTheme, onThemeChange } from './core/theme.js';
@@ -77,14 +78,19 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 document.addEventListener('DOMContentLoaded', () => {
-    const lastBoot = localStorage.getItem('dems_boot_ts');
+    // A blocked storage (private mode) counts as "never booted"
+    let lastBoot = null;
+    try {
+        lastBoot = localStorage.getItem('dems_boot_ts');
+    } catch {
+        lastBoot = null;
+    }
     const shouldSkip = lastBoot && (Date.now() - parseInt(lastBoot, 10)) < 86_400_000;
 
     if (shouldSkip) {
         document.getElementById('loading-screen').style.display = 'none';
         finishLoading();
     } else {
-        createParticles();
         runBootAnimation();
     }
 });

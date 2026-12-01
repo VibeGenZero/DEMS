@@ -100,6 +100,7 @@ sources: [scripts/wiki-graph.js, docs/wiki/graph.json, CLAUDE.md]
 | `routes/eventAsk.js` | ai-integration, routes-events, api-index |
 | `utils/askRefresh.js` | utils, routes-admin, bot |
 | `middleware/privacy.js`, `utils/privacyPolicy.js`, `public/js/pages/privacy.js` | auth-session, data-model |
+| `utils/bootText.js` | data-model, routes-admin |
 | `utils/timezone.js` | configuration, utils |
 | `utils/discordFetch.js` | routes-auth, utils |
 | `utils/participations.js` | utils, registration-flow, data-model |
@@ -126,6 +127,7 @@ sources: [scripts/wiki-graph.js, docs/wiki/graph.json, CLAUDE.md]
 | `public/js/**`, `public/theme-boot.js`, `public/design-boot.js` | frontend-app, frontend-markup |
 | `public/js/core/plugins.js` | frontend-app, plugin-sdk, write-plugin |
 | `public/js/admin/system-plugins.js` | frontend-app, plugin-sdk |
+| `public/js/admin/system-boot.js` | frontend-app |
 | `public/js/admin/plugin-upload.js` | frontend-app, plugin-sdk |
 | `public/js/pages/discord-guide.js` | frontend-app, deployment |
 | `public/js/pages/profile-calendar.js` | frontend-app, routes-user |

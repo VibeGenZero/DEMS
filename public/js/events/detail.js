@@ -401,7 +401,7 @@ export async function showEventDetail(eventId, { celebrate, fromTaken } = {}) {
             renderSidebarAction('registered');
             revealDetail(celebrate, { fromTaken });
             loadDetailParticipants(eventId);
-            loadComments(eventId);
+            loadComments(eventId, event);
             return;
         }
 
@@ -430,7 +430,7 @@ export async function showEventDetail(eventId, { celebrate, fromTaken } = {}) {
             renderCheckinSection(eventId, event, regData);
             revealDetail(celebrate, { fromTaken });
             loadDetailParticipants(eventId);
-            loadComments(eventId);
+            loadComments(eventId, event);
             return;
         }
 
@@ -439,7 +439,7 @@ export async function showEventDetail(eventId, { celebrate, fromTaken } = {}) {
             document.getElementById('detail-ended').style.display = 'block';
             renderSidebarAction('none');
             loadDetailParticipants(eventId);
-            loadComments(eventId);
+            loadComments(eventId, event);
             return;
         }
 
@@ -448,7 +448,7 @@ export async function showEventDetail(eventId, { celebrate, fromTaken } = {}) {
             document.getElementById('detail-registration-closed').style.display = 'block';
             renderSidebarAction('none');
             loadDetailParticipants(eventId);
-            loadComments(eventId);
+            loadComments(eventId, event);
             return;
         }
 
@@ -525,7 +525,7 @@ export async function showEventDetail(eventId, { celebrate, fromTaken } = {}) {
 
         // Load comments section
         loadDetailParticipants(eventId);
-        loadComments(eventId);
+        loadComments(eventId, event);
 
     } catch {
         if (state.detailEventId !== eventId) return;

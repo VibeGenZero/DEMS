@@ -9,10 +9,10 @@ const { requireAuth, requireAdmin, safeEqual } = require('../middleware/auth');
 const { csvCell } = require('../utils/csv');
 const { checkEventFields, validateEvent, validateRegStatus, validateBotMessages } = require('../middleware/validators');
 const { MAX_TEMPLATES, pickTemplateSettings, normalizeTemplateName, nameTaken } = require('../utils/eventTemplates');
-const { sendDM, getGuildRoles, buildEventAnnouncement, getGuildScheduledEvents, deleteEventChannels, createScheduledEvent, updateScheduledEvent, removeScheduledEvent, setScheduledEventStatus, getBotStatus, getBotSettings, saveBotSettings, getRunningEvents, getGuildChannels, searchGuildMembers, fetchGuildMember, sendCheckinInvitations } = require('../bot');
+const { sendDM, getGuildRoles, buildEventAnnouncement, getGuildScheduledEvents, deleteEventChannels, createScheduledEvent, updateScheduledEvent, removeScheduledEvent, setScheduledEventStatus, reopenEventThread, getBotStatus, getBotSettings, saveBotSettings, getRunningEvents, getGuildChannels, searchGuildMembers, fetchGuildMember, sendCheckinInvitations } = require('../bot');
 const { promoteFromWaitlist, addAuditLog, loadEventRoster, loadEventRegistrations, loadUserParticipations, saveEventWithSlots } = require('../utils/eventUtils');
 const { mergeReminderHours } = require('../utils/reminders');
-const { keepDeadlineRefreshFlag } = require('../utils/eventListing');
+const { keepDeadlineRefreshFlag, keepThreadClosedFlag } = require('../utils/eventListing');
 const { describeEventChanges, notifyEventChange } = require('../utils/eventChangeNotice');
 const { filterByPreference, normalizeNotificationPrefs } = require('../utils/notificationPrefs');
 const { trackedEventIds, memberStats, memberBase, buildMemberList, buildMemberHistory } = require('../utils/memberOverview');
@@ -421,6 +421,8 @@ function buildEventUpdates(body, slots, oldEvent) {
         unregisterDeadline: unregisterDeadline || '',
         // A moved deadline lets the scheduler refresh the announcement again (W-03)
         registrationClosedRefreshed: keepDeadlineRefreshFlag(oldEvent, registrationDeadline || ''),
+        // Moved into the future -> the thread opens again (applySavedEvent) and closes after the new end
+        discordThreadClosed: keepThreadClosedFlag(oldEvent, { startDate: startDate || '', endDate: endDate || '' }),
         bannerUrl: bannerUrl || '',
         category: category || '',
         status: status || 'active',
@@ -470,6 +472,7 @@ function buildFollowingUpdates(edited, slots, oldEvent) {
         allowGuests: slots.length > 0 ? false : edited.allowGuests,
         reminderHours: mergeReminderHours(edited.reminderHours, oldEvent, times.startDate),
         registrationClosedRefreshed: keepDeadlineRefreshFlag(oldEvent, times.registrationDeadline),
+        discordThreadClosed: keepThreadClosedFlag(oldEvent, times),
         updatedAt: new Date().toISOString()
     };
 }
@@ -528,6 +531,10 @@ async function syncScheduledEventAfterChange(eventId, event, { bannerChanged = f
 async function applySavedEvent({ eventId, oldEvent, updates, notify, adminId }) {
     // event.updated and the status hook; they never fail the save
     emitEventSaved(eventId, oldEvent, updates);
+    // The end moved into the future: the locked thread opens again (#169)
+    if (oldEvent.discordThreadClosed === true && updates.discordThreadClosed === false && oldEvent.discordThread) {
+        reopenEventThread(oldEvent.discordThread).catch(err => console.error('Thread reopen error:', err.message));
+    }
     // Following dates of a series keep their status -> it is not in their updates
     const status = updates.status || oldEvent.status;
     const isNowActive = status === 'active';
@@ -606,6 +613,7 @@ async function extendSeries({ seriesId, editedId, starts, newUntil, adminId }) {
             checkinEnabled: false,
             announcements: [],
             discordThread: null,
+            discordThreadClosed: false,
             discordChannelId: null,
             discordTextChannelId: null,
             // A new date is not linked to the Discord server event of the copied one (B-09)
@@ -1129,6 +1137,7 @@ router.post('/events/:id/duplicate', async (req, res) => {
             checkinCode: '',  // Reset check-in code
             announcements: [],  // Each copy is announced on its own
             discordThread: null,  // and opens its own discussion thread (B-14)
+            discordThreadClosed: false,  // which the scheduler closes after the copy's end (#169)
             discordScheduledEventId: null,  // and is synced to Discord on its own (B-09)
             discordScheduledEventStatus: null,
             discordCleanup: null,  // and is cleaned up on its own (B-10)

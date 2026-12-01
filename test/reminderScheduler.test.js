@@ -554,3 +554,49 @@ test('unsynced and not yet started events get no status call', async () => {
         await removeEvent('se-later');
     }
 });
+
+// ── Closing the discussion thread after the event (#169) ────────────────
+
+/** One pass with a recording thread closer; returns its calls as event ids. */
+async function runThreadPass(answer = () => 'closed') {
+    const calls = [];
+    await bot.checkReminders({
+        now: NOW,
+        settings: normalizeBotSettings({}),
+        send: async () => {},
+        refresh: () => {},
+        canInvite: () => false,
+        scheduledStatus: async () => false,
+        closeThread: async (thread, event) => { calls.push(event.id); return answer(event); }
+    });
+    return calls;
+}
+
+const THREADED = { discordThread: { guildId: 'g', threadId: 't' }, reminderHours: [], eventStartNotificationSent: true };
+
+test('the thread of an event that is over is closed once', async () => {
+    await storeEvent('th-over', { ...THREADED, startDate: inHours(-4), endDate: inHours(-1) });
+    await storeEvent('th-running', { ...THREADED, startDate: inHours(-1), endDate: inHours(1) });
+    await storeEvent('th-none', { reminderHours: [], eventStartNotificationSent: true, startDate: inHours(-4), endDate: inHours(-1) });
+    try {
+        assert.deepEqual(await runThreadPass(), ['th-over']);
+        assert.equal((await storedEvent('th-over')).discordThreadClosed, true);
+        assert.deepEqual(await runThreadPass(), [], 'no second call');
+    } finally {
+        await removeEvent('th-over');
+        await removeEvent('th-running');
+        await removeEvent('th-none');
+    }
+});
+
+test('a failed close is tried again, archived or gone counts as done', async () => {
+    await storeEvent('th-fail', { ...THREADED, startDate: inHours(-4), endDate: inHours(-1) });
+    try {
+        assert.deepEqual(await runThreadPass(() => false), ['th-fail']);
+        assert.notEqual((await storedEvent('th-fail')).discordThreadClosed, true);
+        assert.deepEqual(await runThreadPass(() => 'archived'), ['th-fail']);
+        assert.equal((await storedEvent('th-fail')).discordThreadClosed, true);
+    } finally {
+        await removeEvent('th-fail');
+    }
+});

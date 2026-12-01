@@ -1,8 +1,9 @@
 /**
- * Boot animation, CSRF token, server info and the startup sequence
- * (finishLoading).
+ * Boot screen start (the dots live in boot-dots.js), CSRF token, server info
+ * and the startup sequence (finishLoading).
  */
 import { state } from './state.js';
+import { chooseBootText, playBootDots, readCachedBootText, writeCachedBootText } from './boot-dots.js';
 import { checkMaintenanceStatus } from '../admin/maintenance.js';
 import { checkAuth } from './auth.js';
 import { handleRoute, restorePendingRoute } from './router.js';
@@ -13,98 +14,27 @@ import { checkSetupMode } from '../pages/setup.js';
 import { loadPrivacyLinks, settlePrivacyConsent } from '../pages/privacy.js';
 
 
-export function createParticles() {
-    const container = document.getElementById('particles');
-    if (!container) return;
-    for (let i = 0; i < 40; i++) {
-        const p = document.createElement('div');
-        p.className = 'particle';
-        p.style.left = Math.random() * 100 + '%';
-        p.style.top = Math.random() * 100 + '%';
-        container.appendChild(p);
-    }
-}
-
+/**
+ * Boot screen (design 2026-12-01): asks the server for the boot text right away
+ * and lets the dots of boot-dots.js form it; afterwards the loading screen fades
+ * out and finishLoading() starts the app.
+ */
 export function runBootAnimation() {
-    const tl = gsap.timeline({
-        onComplete: () => {
-            finishLoading();
-        }
-    });
-
-    tl.to('.particle', {
-        opacity: () => Math.random() * 0.6 + 0.2,
-        duration: 0.5,
-        stagger: { each: 0.02, from: 'random' }
-    });
-
-    tl.to('.loading-letter', {
-        opacity: 1,
-        y: 0,
-        duration: 0.15,
-        stagger: 0.06,
-        ease: 'power3.out'
-    }, '-=0.2');
-
-    document.querySelectorAll('.loading-letter').forEach((letter, i) => {
-        tl.to(letter, {
-            keyframes: [
-                { x: -2, duration: 0.04 },
-                { x: 3, duration: 0.04 },
-                { x: -1, duration: 0.04 },
-                { x: 0, duration: 0.04 }
-            ]
-        }, 0.6 + i * 0.05);
-    });
-
-    tl.to('.loading-author', {
-        opacity: 1,
-        duration: 0.6,
-        ease: 'power2.out'
-    }, '-=0.3');
-
-    tl.to('.loading-bar-container', {
-        opacity: 1,
-        duration: 0.3
-    }, '-=0.4');
-
-    tl.to('.loading-status', {
-        opacity: 1,
-        duration: 0.3
-    }, '-=0.2');
-
-    const statusEl = document.querySelector('.loading-status');
-    const statusMessages = [
-        'Initialisiere System...',
-        'Verbinde mit Discord...',
-        'Lade Module...',
-        'Prüfe Authentifizierung...',
-        'System bereit.'
-    ];
-
-    tl.to('.loading-bar', {
-        width: '25%', duration: 0.4, ease: 'power1.inOut',
-        onStart: () => { statusEl.textContent = statusMessages[1]; }
-    });
-    tl.to('.loading-bar', {
-        width: '55%', duration: 0.3, ease: 'power1.inOut',
-        onStart: () => { statusEl.textContent = statusMessages[2]; }
-    });
-    tl.to('.loading-bar', {
-        width: '80%', duration: 0.3, ease: 'power1.inOut',
-        onStart: () => { statusEl.textContent = statusMessages[3]; }
-    });
-    tl.to('.loading-bar', {
-        width: '100%', duration: 0.4, ease: 'power2.out',
-        onStart: () => { statusEl.textContent = statusMessages[4]; }
-    });
-
-    tl.to('.loading-content', {
-        scale: 1.02, duration: 0.2, ease: 'power2.in'
-    });
-
-    tl.to('#loading-screen', {
-        opacity: 0, duration: 0.5, ease: 'power2.inOut'
+    const textPromise = fetch('/api/server-info')
+        .then(res => (res.ok ? res.json() : null))
+        .catch(() => null)
+        .then(answer => {
+            const text = chooseBootText(answer, readCachedBootText());
+            writeCachedBootText(text);
+            return text;
+        });
+    playBootDots({
+        canvas: document.getElementById('boot-canvas'),
+        subtitle: document.getElementById('boot-subtitle'),
+        title: document.getElementById('boot-title'),
+        textPromise,
+        reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
+        onDone: () => gsap.to('#loading-screen', { opacity: 0, duration: 0.5, ease: 'power2.inOut', onComplete: finishLoading })
     });
 }
 
@@ -210,7 +140,11 @@ export function updateServerNameInUI() {
 }
 
 export async function finishLoading() {
-    localStorage.setItem('dems_boot_ts', Date.now().toString());
+    try {
+        localStorage.setItem('dems_boot_ts', Date.now().toString());
+    } catch {
+        // Blocked storage: the boot screen simply plays again next time
+    }
     const loadingScreen = document.getElementById('loading-screen');
     loadingScreen.style.display = 'none';
     document.getElementById('app').style.display = 'block';

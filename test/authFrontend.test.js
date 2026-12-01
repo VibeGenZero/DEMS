@@ -72,8 +72,9 @@ test('the news dialog has no "do not show again" box and leads to the page (D-13
     const html = fs.readFileSync(path.join(REPO_ROOT, 'public', 'index.html'), 'utf8');
     assert.doesNotMatch(html, /dont-show-again|Nicht erneut anzeigen/);
     assert.match(html, /data-click="openAllNews"/);
-    assert.match(html, /<a class="info-version-badge" id="info-version" href="#news"/);
-    assert.match(html, /<a class="info-news-link" href="#news">/);
+    // Info page (design 2026-12-01): the version chip and the news tile lead to #news
+    assert.match(html, /<a class="chip chip-accent chip-sm" id="info-version" href="#news"/);
+    assert.match(html, /<a class="btn btn-primary btn-sm" href="#news">Alle Neuigkeiten<\/a>/);
     assert.match(html, /id="nav-info-badge"><span class="visually-hidden">Neuigkeiten ungelesen<\/span>/);
     assert.match(html, /<section id="news-section" class="app-section is-hidden">/);
 });

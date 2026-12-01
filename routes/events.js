@@ -651,6 +651,11 @@ router.post('/:id/comments', requireAuth, requireExistingEvent, async (req, res)
             return res.status(400).json({ error: 'Kommentar darf max. 1000 Zeichen lang sein.' });
         }
 
+        // Closed with the event, like its Discord discussion thread (#169)
+        if (isEventOver(res.locals.event)) {
+            return res.status(403).json({ error: 'Das Event ist beendet, Kommentare sind geschlossen.' });
+        }
+
         const comment = {
             eventId: req.params.id,
             userId: user.id,

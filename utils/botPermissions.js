@@ -21,7 +21,8 @@ const BOT_PERMISSIONS = [
     { flag: Flags.Connect, reason: 'Teilnehmern Zugang zu Event-Voice-Channels geben' },
     { flag: Flags.CreateEvents, reason: 'Server-Events anlegen („Mit Discord synchronisieren“)' },
     { flag: Flags.ManageWebhooks, reason: 'Webhook für den Kommentar-Sync mit dem Diskussions-Thread anlegen' },
-    { flag: Flags.ManageMessages, reason: 'Auf der Website gelöschte Kommentare auch im Discord-Thread entfernen' }
+    { flag: Flags.ManageMessages, reason: 'Auf der Website gelöschte Kommentare auch im Discord-Thread entfernen' },
+    { flag: Flags.ManageThreads, reason: 'Diskussions-Threads nach dem Event-Ende sperren' }
 ];
 
 /**

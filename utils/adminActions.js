@@ -165,7 +165,8 @@ async function announceEvent(eventId, adminId, { pings = {}, via } = {}) {
     // One discussion thread per event (B-14); a failed thread never fails the announcement
     if (settings.announcementThreads) {
         const thread = await ensureAnnouncementThread(sent, event.title, event.discordThread || null);
-        if (thread && thread !== event.discordThread) updates.discordThread = thread;
+        // A new thread is open, whatever happened to the previous one (#169)
+        if (thread && thread !== event.discordThread) Object.assign(updates, { discordThread: thread, discordThreadClosed: false });
     }
     await updateDoc(doc(db, 'events', eventId), updates);
     await addAuditLog('ANNOUNCE_EVENT', adminId, `Announced event "${event.title}"${viaNote(via)}`, eventId);

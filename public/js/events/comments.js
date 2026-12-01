@@ -5,8 +5,26 @@ import { state } from '../core/state.js';
 import { registerActions } from '../core/actions.js';
 import { escapeHtml, showElement, showToast } from '../core/ui.js';
 import { avatar } from '../core/components.js';
+import { eventEnd } from './cards.js';
 
-export async function loadComments(eventId) {
+// Whether the comments of the open event are closed because it is over (#169);
+// a reload after posting or deleting passes no event and keeps the last answer
+let closedFor = { eventId: null, closed: false };
+
+/**
+ * Comment section of the event page.
+ *
+ * @param {string} eventId -> Event id.
+ * @param {Object} [event] -> Event data; once it is over the form gives way to a closed note (#169).
+ * @returns {Promise<void>}
+ */
+export async function loadComments(eventId, event) {
+    if (event) {
+        const end = eventEnd(event);
+        closedFor = { eventId, closed: !!end && end < new Date() };
+    }
+    const isClosed = closedFor.eventId === eventId && closedFor.closed;
+
     // Check if comment area exists, if not create it
     let commentSection = document.getElementById('comments-section');
     if (!commentSection) {
@@ -30,8 +48,10 @@ export async function loadComments(eventId) {
 
         let html = `<h5><i class="bi bi-chat-dots me-2"></i>Kommentare & Fragen (${comments.length})</h5>`;
 
-        // Comment form (only if logged in)
-        if (isLoggedIn) {
+        // Comment form (only if logged in and the event is not over)
+        if (isClosed) {
+            html += `<p class="text-muted small mb-3"><i class="bi bi-lock me-1"></i>Das Event ist beendet, Kommentare sind geschlossen.</p>`;
+        } else if (isLoggedIn) {
             html += `
             <div class="comment-form">
                 <textarea class="form-control" id="comment-input" rows="2" placeholder="Frage oder Kommentar schreiben..." maxlength="1000"></textarea>
@@ -51,11 +71,13 @@ export async function loadComments(eventId) {
             const topLevel = comments.filter(c => !c.replyTo);
             const replies = comments.filter(c => c.replyTo);
 
+            // No „Antworten“ once the comments are closed
+            const canReply = isLoggedIn && !isClosed;
             topLevel.forEach(comment => {
-                html += renderComment(comment, eventId, isLoggedIn);
+                html += renderComment(comment, eventId, canReply);
                 // Show replies
                 replies.filter(r => r.replyTo === comment.id).forEach(reply => {
-                    html += `<div class="comment-reply">${renderComment(reply, eventId, isLoggedIn)}</div>`;
+                    html += `<div class="comment-reply">${renderComment(reply, eventId, canReply)}</div>`;
                 });
             });
         }

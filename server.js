@@ -15,6 +15,7 @@ const cors = require('cors');
 const rateLimit = require('express-rate-limit');
 const { startBot, whenBotSettled, startReminderScheduler, stopBot, getGuildIconUrl, fetchMemberRoleIds } = require('./bot');
 const { resolveServerName } = require('./utils/serverName');
+const { getBootSettings, resolveBootText, BOOT_TEXT_DEFAULT } = require('./utils/bootText');
 const { createCalendarRouter } = require('./routes/calendar');
 const { startPollScheduler, stopPollScheduler } = require('./utils/pollStore');
 const { startArchiveScheduler, stopArchiveScheduler } = require('./utils/eventArchive');
@@ -309,10 +310,12 @@ app.get('/api/server-info', async (req, res) => {
         const iconUrl = guildId ? await getGuildIconUrl(guildId) : null;
         // SERVER_NAME overrides the Discord name (utils/serverName.js, shared with the calendar feed)
         const serverName = await resolveServerName();
-        info = { serverName, iconUrl, guildId, debugMode };
+        // What the dots of the boot screen form (design 2026-12-01)
+        const boot = { text: resolveBootText(await getBootSettings(), serverName) };
+        info = { serverName, iconUrl, guildId, debugMode, boot };
     } catch (err) {
         console.error('Error fetching server info:', err);
-        info = { serverName: 'DEMS', iconUrl: null, guildId: '', debugMode };
+        info = { serverName: 'DEMS', iconUrl: null, guildId: '', debugMode, boot: { text: BOOT_TEXT_DEFAULT } };
         ai = { memberAssistant: false, assistantName: '', teaserText: '', adminAssistant: false };
     }
     res.json({ ...info, ai });

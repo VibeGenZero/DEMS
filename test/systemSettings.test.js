@@ -146,3 +146,55 @@ test('the answer carries the status of bot and database for the overview, withou
     assert.deepEqual(Object.keys(status).sort(), ['ai', 'bot', 'database']);
     assert.deepEqual(Object.keys(status.bot).sort(), ['guildName', 'online']);
 });
+
+// ── Boot screen text (design 2026-12-01) ───────────────────────────────
+
+test('admins read and save the boot text; members get 403', async () => {
+    const admin = await loginAs('admin');
+    const first = await admin.request('/api/admin/boot-text');
+    assert.equal(first.status, 200);
+    assert.deepEqual(await first.json(), { mode: 'dems', customText: '' });
+
+    const member = await loginAs('member');
+    assert.equal((await member.request('/api/admin/boot-text')).status, 403);
+    assert.equal((await member.send('PUT', '/api/admin/boot-text', { mode: 'dems' })).status, 403);
+
+    const saved = await admin.send('PUT', '/api/admin/boot-text', { mode: 'custom', customText: 'Raid Night HQ' });
+    assert.equal(saved.status, 200);
+    assert.deepEqual(await saved.json(), { success: true, mode: 'custom', customText: 'Raid Night HQ' });
+    const visitor = createClient(server.baseUrl);
+    assert.equal((await (await visitor.request('/api/server-info')).json()).boot.text, 'Raid Night HQ');
+
+    await admin.send('PUT', '/api/admin/boot-text', { mode: 'server', customText: 'Raid Night HQ' });
+    const info = await (await visitor.request('/api/server-info')).json();
+    assert.equal(info.boot.text, info.serverName);
+});
+
+test('a refused boot text names the reason and changes nothing', async () => {
+    const admin = await loginAs('admin');
+    await admin.send('PUT', '/api/admin/boot-text', { mode: 'custom', customText: 'Gültig' });
+    const cases = [
+        [{ mode: 'custom', customText: '' }, 'Bitte gib einen Text für den Boot-Screen ein.'],
+        [{ mode: 'custom', customText: 'x'.repeat(25) }, 'Der Text für den Boot-Screen darf höchstens 24 Zeichen lang sein.'],
+        [{ mode: 'x' }, 'Ungültige Auswahl für den Boot-Screen.']
+    ];
+    for (const [body, error] of cases) {
+        const res = await admin.send('PUT', '/api/admin/boot-text', body);
+        assert.equal(res.status, 400, JSON.stringify(body));
+        assert.equal((await res.json()).error, error);
+    }
+    assert.deepEqual(await (await admin.request('/api/admin/boot-text')).json(), { mode: 'custom', customText: 'Gültig' });
+});
+
+test('saving the boot text is audited and needs the CSRF token', async () => {
+    const admin = await loginAs('admin');
+    const withoutToken = await admin.request('/api/admin/boot-text', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'dems' })
+    });
+    assert.equal(withoutToken.status, 403);
+    assert.equal((await admin.send('PUT', '/api/admin/boot-text', { mode: 'dems' })).status, 200);
+    const logs = await (await admin.request('/api/admin/audit-log?limit=500')).json();
+    const entry = logs.data.find(log => log.action === 'UPDATE_BOOT_TEXT');
+    assert.ok(entry, 'audit entry');
+    assert.equal(entry.details.mode, 'dems');
+});

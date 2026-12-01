@@ -768,6 +768,18 @@ test('comments exist only on an existing event', async () => {
     assert.equal((await getDocs(query(collection(db, 'comments'), where('eventId', '==', missing)))).size, 0);
 });
 
+test('an event that is over takes no new comments (#169)', async () => {
+    for (const persona of ['member', 'admin']) {
+        const client = await loginAs(persona);
+        const res = await client.send('POST', `/api/events/${EVENT_ID.ENDED}/comments`, { text: 'Zu spät' });
+        assert.equal(res.status, 403, persona);
+        assert.equal((await res.json()).error, 'Das Event ist beendet, Kommentare sind geschlossen.');
+    }
+    const { db, collection, getDocs, query, where } = serverStore();
+    const stored = await getDocs(query(collection(db, 'comments'), where('eventId', '==', EVENT_ID.ENDED)));
+    assert.ok(!stored.docs.some(snap => snap.data().text === 'Zu spät'));
+});
+
 test('a comment is deleted only through the event it belongs to', async () => {
     const member = await loginAs('member');
     const posted = await member.send('POST', `/api/events/${EVENT_ID.OPEN}/comments`, { text: 'Falscher Pfad' });
@@ -3419,6 +3431,46 @@ test('a thread is bot-owned: event saves cannot set it and a copy starts without
     const copy = await (await admin.send('POST', `/api/admin/events/${event.id}/duplicate`)).json();
     assert.equal(copy.discordThread, null);
     assert.deepEqual(copy.announcements, []);
+});
+
+test('a copy and a new thread start not closed (#169 review)', async () => {
+    const admin = await loginAs('admin');
+    const event = await createEventAs(admin, { title: 'Geschlossen-Kopie' });
+    const { db, doc, getDoc, updateDoc } = serverStore();
+    await updateDoc(doc(db, 'events', event.id), { discordThreadClosed: true });
+
+    const copy = await (await admin.send('POST', `/api/admin/events/${event.id}/duplicate`)).json();
+    assert.equal(copy.discordThreadClosed, false);
+
+    await admin.send('POST', `/api/admin/events/${event.id}/announce`, { text: '' });
+    const stored = (await getDoc(doc(db, 'events', event.id))).data();
+    assert.ok(stored.discordThread, 'a thread was opened');
+    assert.equal(stored.discordThreadClosed, false);
+});
+
+test('moving the end of a closed event into the future reopens its thread (#169 review)', async () => {
+    const admin = await loginAs('admin');
+    const hoursAgo = (hours) => new Date(Date.now() - hours * 3600000).toISOString();
+    const event = await createEventAs(admin, { title: 'Wieder offen', startDate: futureDate(5) });
+    const { db, doc, getDoc, updateDoc } = serverStore();
+    const thread = { guildId: GUILD.id, threadId: '123456789012340169' };
+    await updateDoc(doc(db, 'events', event.id), { startDate: hoursAgo(4), endDate: hoursAgo(1), discordThread: thread, discordThreadClosed: true });
+    const current = (await getDoc(doc(db, 'events', event.id))).data();
+
+    // Still over: the thread stays closed
+    const same = await admin.send('PUT', `/api/admin/events/${event.id}`, { ...current, title: 'Wieder offen!' });
+    assert.equal(same.status, 200, await same.clone().text());
+    assert.equal((await getDoc(doc(db, 'events', event.id))).data().discordThreadClosed, true);
+
+    const later = await admin.send('PUT', `/api/admin/events/${event.id}`, { ...current, endDate: futureDate(1) });
+    assert.equal(later.status, 200, await later.clone().text());
+    assert.equal((await getDoc(doc(db, 'events', event.id))).data().discordThreadClosed, false);
+    // The reopen runs fire and forget after the save
+    const start = Date.now();
+    while (!/Diskussions-Thread 123456789012340169 wieder geöffnet/.test(server.output()) && Date.now() - start < 3000) {
+        await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    assert.match(server.output(), /Diskussions-Thread 123456789012340169 wieder geöffnet/);
 });
 
 test('posting a poll stores its ping line and opens no thread', async () => {

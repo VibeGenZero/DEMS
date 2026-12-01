@@ -354,6 +354,14 @@ test('bots, webhooks, system messages, other threads and empty messages create n
     assert.equal((await commentsOfEvent('sync-in')).length, before);
 });
 
+test('a message in the thread of an ended event creates no comment (#169)', async () => {
+    const endedThread = '130000000000000404';
+    const past = (hours) => new Date(Date.now() - hours * 3600000).toISOString();
+    await seedEvent('sync-ended', endedThread, { startDate: past(4), endDate: past(1) });
+    assert.equal(await handleThreadMessage(fakeMessage({ threadId: endedThread, content: 'Moderator nach dem Ende' })), null);
+    assert.equal((await commentsOfEvent('sync-ended')).length, 0);
+});
+
 test('the same message twice creates one comment', async () => {
     const message = fakeMessage({ id: '150000000000000099' });
     assert.ok(await handleThreadMessage(message));
