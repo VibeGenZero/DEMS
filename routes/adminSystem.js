@@ -10,6 +10,7 @@ const { buildBotInviteUrl } = require('../utils/botPermissions');
 const systemConfig = require('../utils/systemConfig');
 const { SNOWFLAKE, normalizeSystemValue, dropsStoredAiKey, botLoginError } = require('../utils/systemValues');
 const { savePrivacyPolicy } = require('../utils/privacyPolicy');
+const { getBootSettings, saveBootSettings } = require('../utils/bootText');
 const { getUpdateStatus } = require('../utils/updateCheck');
 const { selectStoreKind } = require('../db/config');
 const { PROVIDERS, isAiConfigured } = require('../ai/client');
@@ -163,6 +164,40 @@ router.put('/privacy', async (req, res) => {
         if (err.code === 'too_long') return res.status(400).json({ error: 'Die Datenschutzerklärung darf höchstens 50000 Zeichen lang sein.' });
         console.error('Privacy policy save error:', err);
         res.status(500).json({ error: 'Die Datenschutzerklärung konnte nicht gespeichert werden.' });
+    }
+});
+
+// German answers for the codes of saveBootSettings
+const BOOT_TEXT_ERRORS = {
+    invalid_mode: 'Ungültige Auswahl für den Boot-Screen.',
+    empty_text: 'Bitte gib einen Text für den Boot-Screen ein.',
+    too_long: 'Der Text für den Boot-Screen darf höchstens 24 Zeichen lang sein.'
+};
+
+/**
+ * GET /api/admin/boot-text — what the dots of the boot screen form: { mode, customText }
+ */
+router.get('/boot-text', async (req, res) => {
+    try {
+        res.json(await getBootSettings());
+    } catch (err) {
+        console.error('Boot text load error:', err);
+        res.status(500).json({ error: 'Die Einstellung für den Boot-Screen konnte nicht geladen werden.' });
+    }
+});
+
+/**
+ * PUT /api/admin/boot-text — { mode: 'dems'|'server'|'custom', customText }
+ */
+router.put('/boot-text', async (req, res) => {
+    try {
+        const saved = await saveBootSettings({ mode: req.body.mode, customText: req.body.customText }, req.session.user.id);
+        await addAuditLog('UPDATE_BOOT_TEXT', req.session.user.id, { mode: saved.mode });
+        res.json({ success: true, ...saved });
+    } catch (err) {
+        if (BOOT_TEXT_ERRORS[err.code]) return res.status(400).json({ error: BOOT_TEXT_ERRORS[err.code] });
+        console.error('Boot text save error:', err);
+        res.status(500).json({ error: 'Die Einstellung für den Boot-Screen konnte nicht gespeichert werden.' });
     }
 });
 
