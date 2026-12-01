@@ -1,6 +1,26 @@
 {
-    "version": "3.6.0",
+    "version": "3.7.0",
     "releases": [
+        {
+            "version": "3.7.0",
+            "date": "2026-12-01",
+            "news": [
+                {
+                    "title": "✨ Neuer Startbildschirm",
+                    "content": "Beim Öffnen von DEMS schweben jetzt tausende kleine Punkte über den Bildschirm und sammeln sich in Ruhe zum Schriftzug. Admins legen unter System › Server fest, was die Punkte formen: „DEM_SYSTEM“, den Namen eures Discord-Servers oder einen eigenen Text mit bis zu 24 Zeichen. Wer in seinem System „Bewegung reduzieren“ eingeschaltet hat, sieht den Schriftzug sofort. Die alte Frakturschrift ist Geschichte, DEMS schreibt sich jetzt in Space Grotesk.",
+                    "highlight": true
+                },
+                {
+                    "title": "🧭 Aufgeräumte Info-Seite",
+                    "content": "Die Info-Seite zeigt auf einen Blick, wofür du sie öffnest: die Neuigkeiten der aktuellen Version, die Datenschutzerklärung und deine gespeicherten Daten. Sie erscheint sofort, ohne Einblend-Animation und schwebende Partikel.",
+                    "highlight": true
+                },
+                {
+                    "title": "🔒 Diskussionen schließen nach dem Event",
+                    "content": "Ist ein Event vorbei, sperrt und archiviert der Bot seinen Diskussions-Thread in Discord, und auf der Event-Seite können keine neuen Kommentare mehr geschrieben werden. Der Verlauf bleibt lesbar. Damit der Bot den Thread sperren darf, braucht er das Recht „Threads verwalten“ – ohne es wird der Thread nur archiviert."
+                }
+            ]
+        },
         {
             "version": "3.6.0",
             "date": "2026-11-28",
