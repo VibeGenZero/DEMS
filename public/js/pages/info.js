@@ -1,118 +1,40 @@
 /**
- * Info page and "Meine Daten".
+ * Info page: news, privacy and „Meine Daten“ tiles and the developer line.
  */
 import { state } from '../core/state.js';
-import { escapeHtml, showElement } from '../core/ui.js';
+import { escapeHtml, toggleElement } from '../core/ui.js';
+import { getNews } from '../core/updates.js';
+import { formatReleaseDate } from './news-view.js';
 
-export function showInfoSection() {
-    document.getElementById('info-section').style.display = 'block';
-
-    // Show data button only if logged in
-    const mydataArea = document.getElementById('info-mydata-area');
-    if (state.currentUser) {
-        showElement(mydataArea);
-    } else {
-        mydataArea.style.display = 'none';
-    }
-
-    // Reset data display
-    document.getElementById('info-user-data').style.display = 'none';
-
-    // Spawn particles
-    spawnInfoParticles();
-
-    // GSAP animation timeline
-    const tl = gsap.timeline({ defaults: { ease: 'power3.out' } });
-
-    // Logo glow pulse
-    tl.fromTo('#info-logo-glow',
-        { scale: 0, opacity: 0 },
-        { scale: 1, opacity: 1, duration: 0.8 }
-    );
-
-    // Title entrance
-    tl.fromTo('#info-title',
-        { y: -40, opacity: 0, scale: 0.8 },
-        { y: 0, opacity: 1, scale: 1, duration: 0.6 },
-        '-=0.4'
-    );
-
-    // Subtitle slide up
-    tl.fromTo('#info-subtitle',
-        { y: 20, opacity: 0 },
-        { y: 0, opacity: 1, duration: 0.4 },
-        '-=0.2'
-    );
-
-    // Version badge
-    tl.fromTo('#info-version',
-        { scale: 0, opacity: 0 },
-        { scale: 1, opacity: 1, duration: 0.3 },
-        '-=0.1'
-    );
-
-    // Divider expand
-    tl.fromTo('#info-divider',
-        { scaleX: 0, opacity: 0 },
-        { scaleX: 1, opacity: 1, duration: 0.5 },
-        '-=0.1'
-    );
-
-    // Cards stagger
-    tl.fromTo('.info-card',
-        { y: 40, opacity: 0 },
-        { y: 0, opacity: 1, duration: 0.5, stagger: 0.15 },
-        '-=0.2'
-    );
-
-    // Data button area
-    if (state.currentUser) {
-        tl.fromTo('#info-mydata-area',
-            { y: 30, opacity: 0 },
-            { y: 0, opacity: 1, duration: 0.4 },
-            '-=0.1'
-        );
-    }
-
-    // Continuous glow pulse
-    gsap.to('#info-logo-glow', {
-        scale: 1.1, opacity: 0.6, duration: 2,
-        yoyo: true, repeat: -1, ease: 'sine.inOut'
-    });
+/**
+ * News tile: the titles of the newest release (escaped).
+ *
+ * @param {Object|null} release -> Normalized release `{ version, date, news: [{ title }] }`.
+ * @returns {string} -> List items.
+ */
+export function renderInfoNews(release) {
+    const news = release && Array.isArray(release.news) ? release.news : [];
+    return news.map(entry => `<li>${escapeHtml(entry.title)}</li>`).join('');
 }
 
-export function spawnInfoParticles() {
-    const container = document.getElementById('info-particles');
-    container.innerHTML = '';
+/**
+ * Info page (design 2026-12-01): shows at once, no entrance animation.
+ *
+ * @returns {Promise<void>}
+ */
+export async function showInfoSection() {
+    document.getElementById('info-section').style.display = 'block';
 
-    for (let i = 0; i < 30; i++) {
-        const p = document.createElement('div');
-        p.className = 'info-particle';
-        p.style.left = Math.random() * 100 + '%';
-        p.style.top = Math.random() * 100 + '%';
-        container.appendChild(p);
+    // „Meine Daten“ only for logged-in members; the data itself only after „Anzeigen“
+    toggleElement(document.getElementById('info-mydata-area'), !!state.currentUser);
+    document.getElementById('info-user-data').style.display = 'none';
 
-        gsap.fromTo(p,
-            { opacity: 0, scale: 0 },
-            {
-                opacity: Math.random() * 0.5 + 0.2,
-                scale: Math.random() * 1.5 + 0.5,
-                duration: Math.random() * 2 + 1,
-                delay: Math.random() * 1.5,
-                ease: 'power2.out'
-            }
-        );
-
-        gsap.to(p, {
-            y: (Math.random() - 0.5) * 80,
-            x: (Math.random() - 0.5) * 80,
-            duration: Math.random() * 6 + 4,
-            repeat: -1,
-            yoyo: true,
-            ease: 'sine.inOut',
-            delay: Math.random() * 2
-        });
-    }
+    const { releases } = await getNews();
+    const newest = releases[0] || null;
+    document.getElementById('info-news-meta').textContent = newest
+        ? `v${newest.version} · ${formatReleaseDate(newest.date)}`
+        : 'Noch keine Neuigkeiten.';
+    document.getElementById('info-news-list').innerHTML = renderInfoNews(newest);
 }
 
 export async function showUserData() {
@@ -185,10 +107,6 @@ export async function showUserData() {
             </div>
         `;
 
-        gsap.fromTo('#info-data-card',
-            { y: 20, opacity: 0 },
-            { y: 0, opacity: 1, duration: 0.5, ease: 'power3.out' }
-        );
     } catch {
         container.innerHTML = '<div class="alert alert-danger">Fehler beim Laden der Daten.</div>';
     }

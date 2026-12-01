@@ -29,13 +29,13 @@ function consentDialog() {
 }
 
 /**
- * Show the "Datenschutz" links of the login and info pages while a policy exists.
+ * Show the "Datenschutz" link of the login page and the tile of the info page while a policy exists.
  *
  * @returns {Promise<void>}
  */
 export async function loadPrivacyLinks() {
     const policy = await fetchPolicy();
-    for (const id of ['login-privacy-link', 'info-privacy-link']) toggleElement(document.getElementById(id), !!policy);
+    for (const id of ['login-privacy-link', 'info-privacy-tile']) toggleElement(document.getElementById(id), !!policy);
 }
 
 /**
