@@ -120,8 +120,9 @@ profile and the repository — but in a very subtle way.
   only for „Eigener Text“; saved without the admin reset password (cosmetic setting),
   with an audit entry. Own text: 1–24 characters after trimming, German error
   otherwise. *(my call)*
-- **When it plays:** on every full page load, as the boot screen does today (~2.7 s
-  instead of ~3 s); route changes inside the app never show it. *(my call)*
+- **When it plays:** as today — at most once per 24 hours per browser (`main.js`
+  skips it while `localStorage.dems_boot_ts` is younger than a day); route changes
+  inside the app never show it. *(kept from the current code)*
 - **Long texts** are set smaller until they fit ~86 % of the screen width (minimum
   size ~24 px), as in the mockup. *(my call)*
 - **Reduced motion** (`prefers-reduced-motion: reduce`): no dots; the crisp text and
