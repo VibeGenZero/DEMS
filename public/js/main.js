@@ -24,6 +24,7 @@ import './admin/system-nav.js';
 import './admin/system.js';
 import './admin/system-ai.js';
 import './admin/system-plugins.js';
+import './admin/system-boot.js';
 import './admin/wizard-builders.js';
 import './admin/wizard-location.js';
 import './admin/wizard-banner.js';

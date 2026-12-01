@@ -7,6 +7,7 @@
  * is a new version everybody accepts again).
  */
 import { registerActions } from '../core/actions.js';
+import { loadBootTextCard } from './system-boot.js';
 import { refreshAiInfo } from '../core/boot.js';
 import { onRouteLeave, setLeaveGuard } from '../core/router.js';
 import { state } from '../core/state.js';
@@ -141,7 +142,7 @@ export async function showSystemSection(param) {
     await loadAiPanel();
     // A failed load is tried again with the next category
     if (!(await loadSettings())) page.open = false;
-    await Promise.all([loadUpdateStatus(), loadPrivacyEditor()]);
+    await Promise.all([loadUpdateStatus(), loadPrivacyEditor(), loadBootTextCard()]);
 }
 
 const DATABASE_NAMES = { postgresql: 'PostgreSQL', sqlite: 'SQLite (eingebaut)' };

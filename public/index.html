@@ -1137,6 +1137,33 @@
                   </button>
                 </div>
               </div>
+              <div class="glass-card system-card" id="boot-text-card">
+                <div class="system-card-head"><h4 class="system-card-title">Boot-Screen</h4></div>
+                <p class="text-secondary">Was die Punkte beim Start der Seite formen.</p>
+                <p class="text-secondary" id="boot-text-note" role="status"></p>
+                <fieldset class="boot-text-options">
+                  <legend class="visually-hidden">Text des Boot-Screens</legend>
+                  <div class="form-check">
+                    <input class="form-check-input" type="radio" name="boot-text-mode" id="boot-text-mode-dems" value="dems" data-change="bootTextModeChanged">
+                    <label class="form-check-label" for="boot-text-mode-dems">DEM_SYSTEM</label>
+                  </div>
+                  <div class="form-check">
+                    <input class="form-check-input" type="radio" name="boot-text-mode" id="boot-text-mode-server" value="server" data-change="bootTextModeChanged">
+                    <label class="form-check-label" for="boot-text-mode-server">Name des Discord-Servers</label>
+                  </div>
+                  <div class="form-check">
+                    <input class="form-check-input" type="radio" name="boot-text-mode" id="boot-text-mode-custom" value="custom" data-change="bootTextModeChanged">
+                    <label class="form-check-label" for="boot-text-mode-custom">Eigener Text</label>
+                  </div>
+                </fieldset>
+                <label class="form-label" for="boot-text-custom">Eigener Text (höchstens 24 Zeichen)</label>
+                <input type="text" class="form-control" id="boot-text-custom" maxlength="24" autocomplete="off" disabled>
+                <div class="setup-actions">
+                  <button type="button" class="btn btn-primary" id="boot-text-save" data-click="saveBootText">
+                    <i class="bi bi-check2 me-1" aria-hidden="true"></i>Speichern
+                  </button>
+                </div>
+              </div>
             </section>
             <section class="settings-panel is-hidden" id="system-panel-security" aria-labelledby="system-panel-security-title">
               <h3 class="settings-panel-title" id="system-panel-security-title" tabindex="-1">Sicherheit</h3>
