@@ -561,7 +561,7 @@ test('an active event needs a start date, a draft does not', async () => {
     assert.equal(published.status, 400);
     assert.equal((await published.json()).error, 'Aktive Events brauchen ein Startdatum.');
 
-    const dated = await admin.send('PUT', `/api/admin/events/${id}`, { title: 'Entwurf ohne Datum', status: 'draft', startDate: '2026-12-01T18:00:00.000Z' });
+    const dated = await admin.send('PUT', `/api/admin/events/${id}`, { title: 'Entwurf ohne Datum', status: 'draft', startDate: futureDate(30) });
     assert.equal(dated.status, 200);
     assert.equal((await admin.send('PUT', `/api/admin/events/${id}/status`, { status: 'active' })).status, 200);
 });
@@ -576,7 +576,7 @@ test('the wizard preview builds the Discord announcement of an unsaved event and
     const countEvents = async () => (await (await admin.request('/api/admin/all-events')).json()).length;
     const before = await countEvents();
     const res = await admin.send('POST', '/api/admin/events/preview', {
-        title: 'Vorschau-Raid', description: 'Bringt Tränke mit.', status: 'active', startDate: '2026-12-01T18:00:00.000Z',
+        title: 'Vorschau-Raid', description: 'Bringt Tränke mit.', status: 'active', startDate: futureDate(30),
         accessMode: 'open', slots: [{ name: 'Tank', emoji: '🛡️', capacity: 2 }, { name: 'Heiler', emoji: '💚', capacity: 3 }]
     });
     assert.equal(res.status, 200);
@@ -676,7 +676,7 @@ test('the running events of the bot control center leave ended events out', asyn
 test('an event cannot end before it starts', async () => {
     const admin = await loginAs('admin');
     const res = await admin.send('POST', '/api/admin/events', {
-        title: 'Rückwärts', status: 'draft', startDate: '2026-12-01T18:00:00.000Z', endDate: '2026-12-01T17:00:00.000Z'
+        title: 'Rückwärts', status: 'draft', startDate: futureDate(30), endDate: futureDate(30, 17)
     });
     assert.equal(res.status, 400);
     assert.equal((await res.json()).error, 'Das Ende liegt vor dem Start.');
@@ -734,7 +734,7 @@ const RAID_SLOTS = [
 /** Create an active instant-approval event with role slots; returns the API response. */
 async function createSlotEvent(admin, title, slots, fields = {}) {
     const res = await admin.send('POST', '/api/admin/events', {
-        title, status: 'active', accessMode: 'open', approvalMode: 'instant', startDate: '2026-12-01T18:00:00.000Z', slots, ...fields
+        title, status: 'active', accessMode: 'open', approvalMode: 'instant', startDate: futureDate(30), slots, ...fields
     });
     const body = await res.json();
     assert.equal(res.status, 200, JSON.stringify(body));
@@ -809,7 +809,7 @@ test('deleting a series deletes the comments of its events', async () => {
     const member = await loginAs('member');
     const res = await admin.send('POST', '/api/admin/events', {
         title: 'Serien-Kommentartest', status: 'active', accessMode: 'open', approvalMode: 'instant',
-        recurring: true, recurringInterval: 'weekly', startDate: '2026-12-07T18:00:00.000Z', recurringUntil: '2026-12-15'
+        recurring: true, recurringInterval: 'weekly', startDate: futureDate(7), recurringUntil: futureDate(15).slice(0, 10)
     });
     const { events } = await res.json();
     assert.equal(events.length, 2);
@@ -839,7 +839,7 @@ test('deleting a series deletes the Discord channels of its events', async () =>
     const res = await admin.send('POST', '/api/admin/events', {
         title: 'Serien-Löschtest', status: 'draft', accessMode: 'open', approvalMode: 'instant',
         autoCreateChannels: true, channelConfig: { type: 'voice' },
-        recurring: true, recurringInterval: 'weekly', startDate: '2026-11-02T18:00:00.000Z', recurringUntil: '2026-11-10'
+        recurring: true, recurringInterval: 'weekly', startDate: futureDate(14), recurringUntil: futureDate(22).slice(0, 10)
     });
     const { events } = await res.json();
     assert.equal(events.length, 2);
@@ -911,7 +911,7 @@ test('admins create events with role slots', async () => {
 test('invalid slots are rejected with a German message', async () => {
     const admin = await loginAs('admin');
     const res = await admin.send('POST', '/api/admin/events', {
-        title: 'Kaputte Slots', status: 'active', startDate: '2026-12-01T18:00:00.000Z', slots: [{ name: 'Tank', emoji: ':shield:', capacity: 1 }]
+        title: 'Kaputte Slots', status: 'active', startDate: futureDate(30), slots: [{ name: 'Tank', emoji: ':shield:', capacity: 1 }]
     });
     assert.equal(res.status, 400);
     assert.equal((await res.json()).error, 'Das Emoji von Slot „Tank“ muss ein einzelnes Emoji sein.');
