@@ -41,9 +41,13 @@ test('a connection dropped during a write rejects the write and keeps the proces
         const write = storage.applyBatch([{ type: 'update', collection: 'c', id: 'x', data: { n: 1 }, mustExist: true }]);
         const settled = write.then(() => 'resolved', (err) => err);
 
-        // Kill the backend of the waiting write, like a database restart would
+        // Kill the backend of the waiting write, like a database restart would.
+        // The locker sits in a transaction, where PostgreSQL caches pg_stat_activity
+        // from its first read: clear that snapshot before each poll, or a first poll
+        // that runs before the write waits hides the write for good.
         let killed = 0;
         for (let i = 0; i < 50 && killed === 0; i++) {
+            await locker.query('SELECT pg_stat_clear_snapshot()');
             const { rows } = await locker.query(
                 "SELECT pg_terminate_backend(pid) AS ok FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND wait_event_type = 'Lock' AND query LIKE '%FOR UPDATE%'");
             killed = rows.length;
