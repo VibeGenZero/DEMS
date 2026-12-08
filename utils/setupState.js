@@ -28,12 +28,16 @@ async function initSetupState({ env = process.env, mockMode = require('../dev/mo
 
     const fixed = typeof env.SETUP_PIN === 'string' ? env.SETUP_PIN.trim() : '';
     pin = fixed || String(crypto.randomInt(0, 100000000)).padStart(8, '0');
-    const address = env.BASE_URL || `http://localhost:${env.PORT || 3000}`;
-    // Production cookies are Secure -> the wizard works only behind HTTPS (TLS proxy)
-    const how = env.NODE_ENV === 'production' ? 'über HTTPS (hinter deinem TLS-Proxy)' : 'im Browser';
+    // Production cookies are Secure -> the wizard works only behind HTTPS (TLS proxy),
+    // so production never points to the plain http address of the container
+    const production = env.NODE_ENV === 'production';
+    const address = env.BASE_URL || (production ? '' : `http://localhost:${env.PORT || 3000}`);
+    let how;
+    if (production) how = address ? `über HTTPS (${address})` : 'über die HTTPS-Adresse deines TLS-Proxys';
+    else how = `im Browser (${address})`;
     log('\n🔑 ════════════════════════════════════════════════════');
     log(`   DEMS ist noch nicht eingerichtet. Setup-PIN: ${pin}`);
-    log(`   Öffne DEMS ${how} (${address}) und gib die PIN ein.`);
+    log(`   Öffne DEMS ${how} und gib die PIN ein.`);
     log('════════════════════════════════════════════════════════\n');
     return true;
 }

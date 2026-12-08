@@ -366,3 +366,21 @@ test('AI values from .env stay as they are', async () => {
     assert.equal(((await stored()).values || {}).AI_PROVIDER, undefined);
     for (const key of ['AI_PROVIDER', 'AI_MODEL']) delete process.env[key];
 });
+
+test('setup log in production points to HTTPS, never to a plain http address', async () => {
+    const lines = [];
+    const log = line => lines.push(line);
+    await setupState.initSetupState({ env: { NODE_ENV: 'production', SETUP_PIN: '12345678' }, mockMode: false, log });
+    const text = lines.join('\n');
+    assert.match(text, /Setup-PIN: 12345678/);
+    assert.doesNotMatch(text, /http:\/\//);
+    assert.match(text, /HTTPS/);
+
+    lines.length = 0;
+    await setupState.initSetupState({ env: { NODE_ENV: 'production', SETUP_PIN: '12345678', BASE_URL: 'https://dems.example.org' }, mockMode: false, log });
+    assert.match(lines.join('\n'), /https:\/\/dems\.example\.org/);
+
+    lines.length = 0;
+    await setupState.initSetupState({ env: { SETUP_PIN: '12345678', PORT: '3000' }, mockMode: false, log });
+    assert.match(lines.join('\n'), /http:\/\/localhost:3000/);
+});
