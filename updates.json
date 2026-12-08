@@ -1,6 +1,16 @@
 {
-    "version": "3.7.0",
+    "version": "3.7.1",
     "releases": [
+        {
+            "version": "3.7.1",
+            "date": "2026-12-08",
+            "news": [
+                {
+                    "title": "🔒 Sicherheitsupdate",
+                    "content": "Die Abhängigkeit minimatch wurde von Version 11.0.8 auf 11.0.10 aktualisiert, um bekannte Sicherheitsprobleme zu beheben."
+                }
+            ]
+        },
         {
             "version": "3.7.0",
             "date": "2026-12-01",
