@@ -1,6 +1,17 @@
 {
-    "version": "3.7.1",
+    "version": "3.7.2",
     "releases": [
+        {
+            "version": "3.7.2",
+            "date": "2026-12-08",
+            "news": [
+                {
+                    "title": "🔒 Sicherheitsupdate",
+                    "content": "Die Abhängigkeit ws (WebSocket-Verbindung des Discord-Bots) wurde von Version 8.22.0 auf 8.23.1 aktualisiert. Damit ist eine Sicherheitslücke geschlossen, über die präparierte Nachrichten den Server lahmlegen konnten.",
+                    "highlight": true
+                }
+            ]
+        },
         {
             "version": "3.7.1",
             "date": "2026-12-08",
