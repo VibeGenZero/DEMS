@@ -11,8 +11,14 @@
     "dev": "nodemon server.js",
     "dev:mock": "nodemon dev/start.js",
     "dev:reset": "node dev/reset.js",
+    "dev:volume": "node dev/volume.js",
     "test": "node --experimental-vm-modules --disable-warning=ExperimentalWarning --test \"test/**/*.test.js\"",
     "test:e2e": "playwright test",
+    "loadtest:smoke": "k6 run loadtest/smoke.js",
+    "loadtest:browse": "k6 run loadtest/browse.js",
+    "loadtest:rush": "k6 run loadtest/rush.js",
+    "loadtest:plugins": "k6 run loadtest/plugins.js",
+    "loadtest:mixed": "k6 run loadtest/mixed.js",
     "plugin": "node scripts/plugin.js",
     "plugin:studio": "node scripts/plugin.js studio",
     "wiki": "node scripts/wiki-graph.js",
@@ -39,6 +45,7 @@
       "public/**",
       "docs/**",
       "landing/**",
+      "loadtest/**",
       "test/**"
     ]
   },

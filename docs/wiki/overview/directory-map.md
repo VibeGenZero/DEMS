@@ -34,6 +34,7 @@ Line counts as of 2026-10-02 (approximate; they drift).
 | `dev/*.js` | ~15–460 | dev mock mode (switch, mock guild/bot, persona login, seed) | read whole, `seedData.js` only when changing seed data | [dev-mock-mode](../modules/dev-mock-mode.md) |
 | `test/*.test.js` + `test/helpers.js` | ~30–200 | `node:test` suites | read `helpers.js` first | [testing](../ops/testing.md) |
 | `e2e/*.spec.js` + `e2e/helpers.js`, `playwright.config.js` | ~60–100 | Playwright browser smoke tests (`npm run test:e2e`) | read whole | [testing](../ops/testing.md) |
+| `loadtest/*.js` + `loadtest/lib/*.js` | ~60–200 | k6 load-test scenarios (`npm run loadtest:*`, run by k6, not Node; only the pure `lib/rules.js` is also loaded by a Node test) | read the scenario + `lib/dems.js` | [load-testing](../ops/load-testing.md) |
 | `scripts/wiki-graph.js` | ~250 | builds/validates this wiki's `graph.json` | read whole | [index](../index.md) |
 
 ## Frontend (`public/`, served statically)

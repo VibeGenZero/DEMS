@@ -3,10 +3,10 @@ id: dev-mock-mode
 title: Dev mock mode (dev/) — run without Discord and PostgreSQL
 type: module
 tags: [dev, mock, seed, personas, local-development, testing]
-sources: [dev/mockMode.js, dev/mockGuild.js, dev/mockBot.js, dev/devAuth.js, dev/dev-login.css, dev/seed.js, dev/seedData.js, dev/banners, dev/start.js, dev/reset.js, dev/studioEvents.js, dev/studioHost.js, compose.dev.yaml]
+sources: [dev/mockMode.js, dev/mockGuild.js, dev/mockBot.js, dev/devAuth.js, dev/dev-login.css, dev/seed.js, dev/seedData.js, dev/banners, dev/start.js, dev/reset.js, dev/volume.js, dev/volumeData.js, dev/studioEvents.js, dev/studioHost.js, compose.dev.yaml]
 part_of: [architecture]
 depends_on: [bot, data-layer, routes-auth]
-see_also: [run-and-debug, testing, docker]
+see_also: [run-and-debug, testing, docker, load-testing]
 ---
 # Dev mock mode (dev/) — run without Discord and PostgreSQL
 
@@ -24,6 +24,7 @@ see_also: [run-and-debug, testing, docker]
 | `dev/seed.js` | `seedIfEmpty()` (marker `devMeta/seed`), `resetAndSeed()` (also wipes the seeded plugin collections, e.g. `plugin:event-submissions:submissions`); writes plugin documents namespaced and merges their collections into `pluginState/<id>.collections` (a missing state starts on, like the mock default for official plugins), so the account purge sees seeded data; refuses to load outside mock mode or with a non-SQLite backend |
 | `scripts/plugin.js` (`dev`) | `npm run plugin -- dev <folder>`: `prepareDev` recreates `data/dev-plugins/` (only a junction `<id>` to the folder plus its own `nodemon.json` with `"ignore": []`, because the default config ignores `data/**`), then runs `dev/start.js` under nodemon with `PLUGINS_DIR=data/dev-plugins` and `PLUGINS_DEV_ID=<id>`; the host mounts only that plugin |
 | `dev/start.js` / `dev/reset.js` | entry points of `npm run dev:mock` / `npm run dev:reset` |
+| `dev/volume.js` / `dev/volumeData.js` | `npm run dev:volume`: bulk history for load tests (`buildVolumeData`: events, registrations, comments, profiles of the load-test accounts under `volume-` ids; refuses outside mock mode and on PostgreSQL), see [load-testing](../ops/load-testing.md) |
 | `dev/studioHost.js` | only as the plugin studio's child (`PLUGIN_STUDIO=1`, mock mode): `listenHost()` makes `server.js` listen on `127.0.0.1`, `createHostGuard()` (mounted first) answers 403 „Ungültiger Host.“ unless `Host` is the preview origin (`BASE_URL`) or `127.0.0.1:<PORT>` / `localhost:<PORT>`; `null`/default address in every other mode |
 
 ## Personas (`/auth/dev-login/<id>`)
@@ -34,6 +35,8 @@ see_also: [run-and-debug, testing, docker]
 | `raider` | Lena | member with role Raid-Team (raid with slots: tank is full → try a fallback role) |
 | `member` | Tom | plain member, not registered for the open event, can check in with `DEMO42`; his profile shows every registration status |
 | `newbie` | Neo (Neuling) | first login (`isNewUser`), no profile until first login; accepted guest of Chiara at the workshop (guest view) |
+
+Load-test accounts: `/auth/dev-login/load-<n>` (n = 1..`LOAD_USER_MAX` = 5000, `findLoadTestPersona` / `findMember` in `dev/mockGuild.js`) logs in „Lasttest n“ (user id `3` + n padded to 17 digits, roles Mitglied + Raid-Team, no admin). Not listed on the persona page or in the member search; for the k6 scripts in `loadtest/`, see [load-testing](../ops/load-testing.md).
 
 ## Behaviour differences to production
 

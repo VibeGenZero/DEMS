@@ -17,6 +17,7 @@ The project knowledge graph is in **`docs/wiki/`**. Entry point: **`docs/wiki/in
 | run, debug, test | `docs/wiki/howto/run-and-debug.md`, `docs/wiki/ops/testing.md` |
 | config, Docker, deploy | `docs/wiki/ops/configuration.md`, `docs/wiki/ops/docker.md`, `docs/wiki/ops/deployment.md` |
 | CI pipeline (GitHub Actions), GitLab runner | `docs/wiki/ops/ci.md` |
+| load tests (k6, `loadtest/`, load-test accounts, `dev:volume`) | `docs/wiki/ops/load-testing.md` |
 | AI (event assistant, `/ask`, editor drafts, providers) | `docs/wiki/concepts/ai-integration.md` |
 | plugins, SDK (write a plugin, `ctx`/`ui`, hooks, System › Plugins) | `docs/wiki/concepts/plugin-sdk.md`, `docs/wiki/howto/write-plugin.md` |
 | known bugs and traps | `docs/wiki/reference/known-issues.md`, `docs/wiki/concepts/security.md` |
@@ -28,10 +29,12 @@ The project knowledge graph is in **`docs/wiki/`**. Entry point: **`docs/wiki/in
 npm install
 npm run dev:mock     # no Discord/PostgreSQL needed: personas + dummy data on http://localhost:3000
 npm run dev:reset    # reset the dev mock database
+npm run dev:volume   # bulk history data for load tests (removed by dev:reset)
 npm run dev          # real Discord (needs .env), nodemon
 npm start            # production-like
 npm test             # all node:test suites (incl. wiki validation)
 npm run test:e2e     # browser smoke tests (Playwright; once: npx playwright install chromium)
+npm run loadtest:smoke   # k6 load tests against dev:mock (k6 installed separately; also :browse :rush :plugins :mixed)
 npm run wiki         # regenerate docs/wiki/graph.json after editing wiki pages
 docker compose -f compose.dev.yaml up --build   # mock mode in Docker
 ```

@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "description": "k6 scripts are ES modules; this lets Node load loadtest/lib/rules.js in test/loadtestRules.test.js",
+  "type": "module"
+}

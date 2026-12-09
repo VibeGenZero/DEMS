@@ -3,8 +3,8 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { createTempDir, startServer, createClient } = require('./helpers');
-const { PERSONAS, ROLE_ID } = require('../dev/mockGuild');
-const { EVENT_ID, SERIES_EVENT_IDS, CHECKIN_CODE } = require('../dev/seedData');
+const { PERSONAS, ROLE_ID, LOAD_USER_MAX } = require('../dev/mockGuild');
+const { EVENT_ID, SERIES_EVENT_IDS, CHECKIN_CODE, RAID_SLOT_ID } = require('../dev/seedData');
 
 let server;
 let uploadDir;
@@ -155,6 +155,44 @@ test('an unknown persona is rejected', async () => {
     const client = createClient(server.baseUrl);
     assert.equal((await client.request('/auth/dev-login/nobody')).status, 404);
     assert.equal(await currentUser(client), null);
+});
+
+test('load-test accounts log in by number, each as an own plain member (load tests)', async () => {
+    const first = await currentUser(await loginAs('load-1'));
+    const last = await currentUser(await loginAs(`load-${LOAD_USER_MAX}`));
+
+    assert.equal(first.id, '300000000000000001');
+    assert.equal(first.displayName, 'Lasttest 1');
+    assert.equal(first.isAdmin, false);
+    assert.deepEqual(first.roles, [ROLE_ID.MEMBER, ROLE_ID.RAID_TEAM]);
+    assert.equal(last.id, `3${String(LOAD_USER_MAX).padStart(17, '0')}`);
+    assert.notEqual(first.id, last.id);
+});
+
+test('load-test account numbers outside 1..max or with leading zeros are rejected', async () => {
+    for (const id of ['load-0', `load-${LOAD_USER_MAX + 1}`, 'load-01', 'load-x', 'load-']) {
+        const client = createClient(server.baseUrl);
+        assert.equal((await client.request(`/auth/dev-login/${id}`)).status, 404, id);
+        assert.equal(await currentUser(client), null, id);
+    }
+});
+
+test('the persona page does not list the load-test accounts', async () => {
+    const html = await (await createClient(server.baseUrl).request('/auth/dev-login')).text();
+    assert.ok(!html.includes('/auth/dev-login/load-'));
+});
+
+test('load-test accounts register like members, also for the role-only raid', async () => {
+    const tester = await loginAs('load-17');
+    const open = await tester.send('POST', `/api/events/${EVENT_ID.OPEN}/register`, {});
+    assert.equal(open.status, 200, await open.clone().text());
+    const raid = await tester.send('POST', `/api/events/${EVENT_ID.ROLE}/register`, { slotId: RAID_SLOT_ID.DPS });
+    assert.equal(raid.status, 200, await raid.clone().text());
+
+    // Later tests count the places of the seed events
+    for (const id of [EVENT_ID.OPEN, EVENT_ID.ROLE]) {
+        assert.equal((await tester.send('DELETE', `/api/events/${id}/register`)).status, 200, id);
+    }
 });
 
 test('the content security policy allows only own scripts, styles and fonts, no eval and nothing inline', async () => {

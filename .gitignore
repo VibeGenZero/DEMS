@@ -35,6 +35,9 @@ Thumbs.db
 test-results/
 playwright-report/
 
+# k6 load tests: result files of --out / --summary-export (npm run loadtest:*)
+loadtest/results/
+
 # Superpowers working files (brainstorming mockups, plan ledgers)
 .superpowers/
 

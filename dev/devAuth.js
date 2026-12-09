@@ -10,7 +10,7 @@ const express = require('express');
 const { getLoginBlockReason } = require('../middleware/maintenance');
 const { startUserSession } = require('../middleware/auth');
 const { saveUserProfile } = require('../utils/userProfile');
-const { PERSONAS, defaultAvatar } = require('./mockGuild');
+const { PERSONAS, findLoadTestPersona, defaultAvatar } = require('./mockGuild');
 
 const router = express.Router();
 
@@ -92,10 +92,11 @@ router.get('/dev-login', (req, res) => {
 });
 
 /**
- * GET /auth/dev-login/:personaId — sign in as a persona
+ * GET /auth/dev-login/:personaId — sign in as a persona, or as load-test account
+ * `load-<n>` (not listed on the page; docs/wiki/ops/load-testing.md)
  */
 router.get('/dev-login/:personaId', async (req, res) => {
-    const persona = PERSONAS.find(p => p.id === req.params.personaId);
+    const persona = PERSONAS.find(p => p.id === req.params.personaId) || findLoadTestPersona(req.params.personaId);
     if (!persona) {
         return res.status(404).type('text').send('Unbekannte Persona.');
     }
