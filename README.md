@@ -16,16 +16,20 @@ DEMS plant die Events deiner Discord-Community: Mitglieder melden sich mit Disco
 
 *   Login mit dem Discord-Konto, kein eigenes Passwort.
 *   Anmelden auf der Website oder direkt in Discord – per Button in der Ankündigung oder mit `/anmelden`. Events mit Formular öffnen in Discord ein Popup mit denselben Feldern.
+*   Rollen-Slots wie Tank, Heiler oder Schaden, mit Ausweichrollen, falls die Wunschrolle voll ist.
 *   Warteliste mit Nachrücken: Wird ein Platz frei, bekommt ihn der Nächste per DM angeboten und bestätigt mit einem Klick.
-*   „Vielleicht“ sagen, ohne einen Platz zu belegen, und Gäste mitbringen.
+*   „Vielleicht“ sagen, ohne einen Platz zu belegen (Ersatzbank), und Gäste mitbringen.
 *   Check-in per Code auf der Event-Seite oder per Button in Discord.
-*   Profil mit kommenden Events, Verlauf und Statistik; Erinnerungs-DMs, die jeder selbst ein- und ausschalten kann.
+*   Profil mit kommenden Events, Verlauf, Statistik und Badges; Erinnerungs-DMs, die jeder selbst ein- und ausschalten kann.
 *   Kalender-Abo: die eigenen Events in Google, Apple oder Outlook Kalender, mit Verschiebungen und Absagen.
 *   Terminabstimmungen, Kommentare zu jedem Event (auf Wunsch gespiegelt in einen Discord-Thread) und ein Neuigkeiten-Dialog nach jedem Update.
+*   Event-Assistent: Fragen zu Beginn, Regeln oder freien Plätzen im Chat auf der Event-Seite oder mit `/frage` in Discord. Die Antwort kommt nur aus den Daten des Events (wenn die KI eingerichtet ist).
 
 **Für Admins**
 
-*   Events mit Banner, Plätzen, Rollen-Slots, Rollen-Voraussetzungen, Anmeldeschluss und eigenem Formular; Serien, Vorlagen und Entwürfe.
+*   Event-Editor als eigene Seite mit Vorschau für Übersicht und Discord: Banner, Plätze, Rollen-Slots, Rollen-Voraussetzungen, Anmeldeschluss und eigenes Formular; Serien, Vorlagen und Entwürfe.
+*   Events mit KI erstellen (optional): Beschreib das Event in eigenen Worten, die KI füllt das Formular aus, gespeichert wird erst, wenn du speicherst. Anbieter nach Wahl: Ollama, OpenAI, Gemini, Anthropic oder OpenRouter.
+*   Terminabstimmungen anlegen und aus dem Ergebnis mit einem Klick ein Event machen; alle, die abgestimmt haben, bekommen Bescheid.
 *   Anmeldungen annehmen, ablehnen oder auf die Warteliste setzen – einzeln, gesammelt oder in einem Freigabe-Kanal in Discord.
 *   Mitgliederübersicht, Auswertungen, CSV-Export und Audit-Log.
 *   Bot-Zentrale für alle Nachrichten und Schalter, Wartungs- und Panic-Modus.
@@ -33,10 +37,70 @@ DEMS plant die Events deiner Discord-Community: Mitglieder melden sich mit Disco
 
 **In Discord**
 
-*   Ankündigungen mit Buttons „Anmelden“ und „Zum Event“, eigener Diskussions-Thread pro Event.
-*   Slash-Commands: `/anmelden`, `/abmelden`, `/meine-events`, `/events`, `/event info`, `/abstimmungen`; für Admins `/event erstellen` und `/abstimmung erstellen`.
+*   Ankündigungen mit Buttons „Anmelden“ und „Zum Event“, live mitgezählter Aufstellung und eigenem Diskussions-Thread pro Event.
+*   Slash-Commands: `/anmelden`, `/abmelden`, `/meine-events`, `/events`, `/event info`, `/abstimmungen`, mit eingerichteter KI `/frage`; für Admins `/event erstellen` und `/abstimmung erstellen`.
 *   Erinnerungen per DM, private Event-Kanäle und Event-Rollen, Discord-Server-Events, die mit DEMS synchron bleiben.
-*   Nach dem Event entfernt der Bot Kanäle und Rollen wieder.
+*   Nach dem Event sperrt und archiviert der Bot den Thread und entfernt Kanäle und Rollen wieder.
+
+**Plugins**
+
+*   Vier offizielle Plugins, die du unter **Admin › System › Plugins** einschaltest: „Event einreichen“ (Mitglieder schlagen Events vor, das Team übernimmt oder lehnt ab), „Design anpassen“ (Farben, Ecken, Schrift, eigenes CSS), „Badges“ (von Hand oder automatisch vergeben, optional mit Discord-Rolle) und „Event-Feedback“ (1 bis 5 Sterne nach dem Event).
+*   Eigene Plugins schreibst du mit dem Plugin-SDK und dem Plugin-Studio (siehe [Entwicklung](#-entwicklung)).
+*   Plugin-Pakete (`.dems`) von anderen lädst du erst hoch, wenn `PLUGINS_UPLOAD=true` in der `.env` steht. Fremder Code läuft mit vollem Zugriff auf DEMS – installiere nur, was du kennst.
+
+## 🧭 So arbeitet DEMS
+
+Die Mindmap zeigt den ganzen Ablauf, von der Einrichtung bis zum Aufräumen nach dem Event. Die Nummern folgen dem Weg eines Events; was unter „Im Hintergrund“ steht, läuft die ganze Zeit mit.
+
+```mermaid
+mindmap
+  root((DEMS))
+    1 Einrichten
+      Docker und HTTPS-Proxy
+      Setup-PIN
+      Einrichtungsassistent
+      Login mit Discord
+    2 Planen
+      Terminabstimmung
+      Event-Editor
+      KI-Entwurf
+      Vorlagen und Serien
+    3 Ankündigen
+      Post mit Buttons
+      Diskussions-Thread
+      Server-Event
+      Rolle und Kanäle
+    4 Anmelden
+      Website oder Discord
+      Formular und Slots
+      Warteliste
+      Vielleicht und Gäste
+    5 Freigeben
+      Annehmen oder ablehnen
+      Freigabe-Kanal
+      Nachrücken per DM
+    6 Vor dem Event
+      Erinnerungen
+      Kalender-Abo
+      Event-Assistent
+      Kommentare
+    7 Beim Event
+      Check-in per Code
+      Check-in per Button
+    8 Danach
+      Archiv nach 24 h
+      Aufräumen
+      Feedback
+      Badges
+      Auswertungen
+    Im Hintergrund
+      Node.js-Prozess
+      PostgreSQL oder SQLite
+      Zeitplaner
+      Wartungsmodus
+      Audit-Log
+      Plugins
+```
 
 ## 🐳 Selbst hosten
 
@@ -57,7 +121,7 @@ docker compose logs dems | grep Setup-PIN   # nach ein paar Sekunden
 
 1.  Compose startet drei Dienste: die Datenbank (PostgreSQL, Passwort wird beim ersten Start zufällig erzeugt), einen kleinen Helfer dafür und DEMS selbst auf Port 3000.
 2.  Leite deine Domain per HTTPS-Proxy auf Port 3000 weiter. Ein vollständiges Beispiel mit Traefik steht in [`docs/wiki/ops/deployment.md`](docs/wiki/ops/deployment.md). Der Port ist nur auf dem Server selbst offen (`127.0.0.1`); läuft dein Proxy auf einem anderen Rechner, setze `DEMS_BIND=0.0.0.0` in der `.env`.
-3.  Öffne `https://<deine-domain>`, gib die Setup-PIN aus dem Log ein und folge dem Assistenten: Discord-Anwendung, Bot einladen, Server-ID, Adresse, Admin-Rolle. Die Werte speichert DEMS in der Datenbank.
+3.  Öffne `https://<deine-domain>`, gib die Setup-PIN aus dem Log ein und folge dem Assistenten: Discord-Anwendung, Bot einladen, Server-ID, Adresse, Admin-Rolle und optional die KI. Die Werte speichert DEMS in der Datenbank.
 
 Danach meldest du dich mit Discord an. Wer auf deinem Discord-Server „Administrator“ ist oder die gewählte Admin-Rolle hat, ist in DEMS Admin.
 
@@ -74,7 +138,7 @@ DEMS legt dann eine eingebaute Datenbank (SQLite) im Volume `dems-data` an. Auf 
 
 *   **Das Volume ist Pflicht:** Ohne `-v dems-data:/app/data` gehen die Daten verloren, sobald der Container gelöscht wird.
 *   Für den Dauerbetrieb und größere Communities empfehlen wir den Weg mit `compose.yaml` und PostgreSQL. Einen automatischen Umzug von der eingebauten Datenbank zu PostgreSQL gibt es nicht.
-*   Aktualisieren: `docker pull moritakahashi/dems`, dann `docker rm -f dems` und den `docker run`-Befehl erneut ausführen. Sichern: Container stoppen und das Volume `dems-data` sichern, darin liegen Datenbank und Banner.
+*   Aktualisieren: `docker pull moritakahashi/dems`, dann `docker rm -f dems` und den `docker run`-Befehl erneut ausführen. Sichern: Container stoppen und das Volume `dems-data` sichern, darin liegen Datenbank, Banner und eigene Plugins.
 
 ### Aktualisieren
 
@@ -86,30 +150,28 @@ docker compose pull && docker compose up -d
 *   Was sich geändert hat, steht in den [Releases](https://github.com/VibeGenZero/DEMS/releases) und nach dem Update im Neuigkeiten-Dialog der App.
 *   Vorabversionen (Beta, Release Candidate) bekommst du mit `DEMS_TAG=beta` in der `.env`; Standard ist `latest`, die fertigen Releases.
 
-> [!WARNING]
-> **Update auf 3.4.0: Prüfe deinen Proxy.** Seit dem Sicherheitsupdate in 3.4.0 vertraut DEMS einem Proxy nicht mehr blind. Bei manchen Installationen klappt danach der Login nicht mehr, oder der Proxy erreicht DEMS nicht.
->
-> *   **Betrifft jedes Update auf 3.4.0, auch mit deiner bisherigen `compose.yaml`:** DEMS glaubt die Proxy-Header (`X-Forwarded-For`, `X-Forwarded-Proto`) nur noch einem Proxy auf demselben Server, im Docker-Netz oder in einem privaten Netz (`10.x`, `172.16.x`–`172.31.x`, `192.168.x`). Kommt dein Proxy von einer anderen Adresse, zum Beispiel über Tailscale (`100.x`), über eine öffentliche IP oder von manchen Hosting-Plattformen, landest du nach dem Discord-Login wieder auf der Login-Seite oder bekommst „Zu viele Anfragen“.
->
->     **Lösung:** `TRUST_PROXY=<Adresse deines Proxys>` in der `.env`, danach `docker compose up -d --force-recreate` (einzelner Container: `-e TRUST_PROXY=…` im `docker run`-Befehl). Ist der Port nur für den Proxy erreichbar, geht auch `TRUST_PROXY=1`, das bisherige Verhalten.
-> *   **Betrifft nur, wer die neue `compose.yaml` holt:** Der Port ist dann nur noch auf `127.0.0.1` offen. Erreicht dein Proxy DEMS über die IP des Servers (Proxy auf einem anderen Rechner; Nginx Proxy Manager oder cloudflared im eigenen Container mit Server-IP, `172.17.0.1` oder `host.docker.internal`), meldet er „502 Bad Gateway“.
->
->     **Lösung:** `DEMS_BIND=0.0.0.0` in der `.env` und den Port per Firewall nur für den Proxy offen lassen. `docker compose pull` allein ändert deine `compose.yaml` nicht.
->
-> Nicht betroffen sind ein Proxy direkt auf dem Server (z. B. Caddy oder nginx) und Traefik über Container-Labels. Beide Variablen sind in [`.env.example`](.env.example) erklärt.
-
 ### Sichern
 
 ```bash
 docker compose exec -T postgres pg_dump -U dems dems > dems-backup.sql                                       # Datenbank
-docker run --rm -v dems_dems-data:/data -v $PWD:/backup alpine tar czf /backup/dems-uploads.tgz -C /data .  # hochgeladene Banner
+docker run --rm -v dems_dems-data:/data -v $PWD:/backup alpine tar czf /backup/dems-uploads.tgz -C /data .  # Banner und eigene Plugins
 ```
 
-Die Daten liegen in den Volumes `dems-pg` (Datenbank), `dems-data` (Banner) und `dems-secrets` (Datenbank-Passwort). Sie überleben Neustarts und Updates; `docker compose down -v` löscht sie.
+Die Daten liegen in den Volumes `dems-pg` (Datenbank), `dems-data` (Banner, eigene Plugins) und `dems-secrets` (Datenbank-Passwort). Sie überleben Neustarts und Updates; `docker compose down -v` löscht sie.
 
 ### Konfiguration
 
-Alles Nötige stellst du im Einrichtungsassistenten und später unter **Admin › System** ein. Wer lieber mit Dateien arbeitet, legt neben `compose.yaml` eine `.env` an: Ein dort gesetzter Wert hat Vorrang und ist in der Oberfläche gesperrt. Alle Variablen mit Erklärung stehen in [`.env.example`](.env.example), zum Beispiel `DEMS_PORT` (anderer Host-Port), `TIMEZONE` oder `DISCORD_THREAD_SYNC` (Kommentare mit Discord-Threads spiegeln).
+Alles Nötige stellst du im Einrichtungsassistenten und später unter **Admin › System** ein. Wer lieber mit Dateien arbeitet, legt neben `compose.yaml` eine `.env` an: Ein dort gesetzter Wert hat Vorrang und ist in der Oberfläche gesperrt. Alle Variablen mit Erklärung stehen in [`.env.example`](.env.example), zum Beispiel:
+
+| Variable | Wofür |
+| --- | --- |
+| `DEMS_PORT` | anderer Host-Port als 3000 |
+| `DEMS_BIND` | `0.0.0.0`, wenn dein Proxy DEMS über die IP des Servers erreicht (Standard: nur `127.0.0.1`) |
+| `TRUST_PROXY` | Adresse deines Proxys, wenn er nicht auf demselben Server, im Docker-Netz oder in einem privaten Netz läuft |
+| `TIMEZONE` | Zeitzone für Event-Zeiten in Bot-Nachrichten (Standard: `Europe/Berlin`) |
+| `DISCORD_THREAD_SYNC` | Kommentare mit den Discord-Threads der Events spiegeln |
+| `AI_PROVIDER` | KI einschalten (`ollama`, `openai`, `gemini`, `anthropic`, `openrouter`); geht auch unter **Admin › System › KI** |
+| `PLUGINS_UPLOAD` | Hochladen von Plugin-Paketen anderer erlauben |
 
 ### Aus dem Quellcode bauen
 
@@ -127,11 +189,12 @@ Bisher aus dem Quellcode gebaut? `compose.yaml` zieht jetzt das veröffentlichte
 | Problem | Lösung |
 | --- | --- |
 | Die Seite bleibt beim Laden hängen | DEMS über `https://<domain>` öffnen, nicht über `http://<ip>:3000`. |
-| Nach dem Discord-Login wieder auf der Login-Seite | Der Proxy muss HTTPS sprechen und `X-Forwarded-Proto` setzen. Seit 3.4.0 außerdem: Kommt der Proxy nicht vom selben Server oder aus einem privaten Netz (z. B. über Tailscale), `TRUST_PROXY` auf seine Adresse setzen (siehe [Aktualisieren](#aktualisieren)). |
-| Nach dem Update auf 3.4.0 ständig „Zu viele Anfragen“ | DEMS sieht bei allen Nutzern die Adresse des Proxys, alle teilen sich ein Limit: `TRUST_PROXY` auf die Adresse des Proxys setzen (siehe [Aktualisieren](#aktualisieren)). |
-| „502 Bad Gateway“ nach der neuen `compose.yaml` | Der Port ist nur noch auf `127.0.0.1` offen. Verbindet sich der Proxy über die IP des Servers: `DEMS_BIND=0.0.0.0` in der `.env`. |
+| Nach dem Discord-Login wieder auf der Login-Seite | Der Proxy muss HTTPS sprechen und `X-Forwarded-Proto` setzen. Läuft er nicht auf demselben Server, im Docker-Netz oder in einem privaten Netz (z. B. über Tailscale `100.x` oder eine öffentliche IP), setze `TRUST_PROXY=<Adresse des Proxys>` in der `.env`. |
+| Ständig „Zu viele Anfragen“ | DEMS sieht bei allen Nutzern die Adresse des Proxys, alle teilen sich ein Limit: `TRUST_PROXY` auf die Adresse des Proxys setzen. |
+| „502 Bad Gateway“ | Der Port ist nur auf `127.0.0.1` offen. Verbindet sich der Proxy über die IP des Servers (anderer Rechner, Nginx Proxy Manager oder cloudflared im eigenen Container): `DEMS_BIND=0.0.0.0` in der `.env` und den Port per Firewall nur für den Proxy öffnen. |
 | Discord lehnt den Bot ab („Used disallowed intents“) | Im Developer Portal unter „Bot“ den „Server Members Intent“ einschalten. |
 | Werte aus der `.env` kommen nicht an | Die `.env` muss neben `compose.yaml` liegen; danach `docker compose up -d --force-recreate`. |
+| Keine Chat-Blase, kein `/frage`, kein „Mit KI erstellen“ | Die KI ist optional und ab Werk aus: unter **Admin › System › KI** einen Anbieter einrichten. |
 
 Mehr Hilfe im [Deployment-Wiki](docs/wiki/ops/deployment.md#troubleshooting).
 
@@ -141,16 +204,19 @@ Sicherheitslücken bitte nicht als öffentliches Issue melden, sondern privat ü
 
 ## 🧪 Entwicklung
 
-DEMS ist ein Node.js-Prozess (Express-API, statisches Frontend ohne Build-Schritt, discord.js-Bot) mit PostgreSQL in Produktion und SQLite für Entwicklung und Tests. Zum Ausprobieren ohne Discord und ohne Datenbank:
+DEMS ist ein Node.js-Prozess (Express-API, statisches Frontend ohne Build-Schritt, discord.js-Bot, Plugin-Host) mit PostgreSQL in Produktion und SQLite für einen einzelnen Container, die Entwicklung und Tests. Zum Ausprobieren ohne Discord und ohne Datenbank:
 
 ```bash
 git clone https://github.com/VibeGenZero/DEMS.git && cd DEMS
 npm install
 npm run dev:mock     # http://localhost:3000 mit Test-Personas und Beispiel-Events
 npm test             # alle Tests
+npm run test:e2e     # Browser-Tests mit Playwright (einmalig: npx playwright install chromium)
 ```
 
 Node.js 22 oder neuer. Der Mock-Modus simuliert Discord, `npm run dev:reset` setzt die Beispieldaten zurück, `docker compose -f compose.dev.yaml up --build` startet ihn im Container. Aufbau, Regeln und Anleitungen stehen im Wiki unter [`docs/wiki/index.md`](docs/wiki/index.md), die Projektregeln in [`CLAUDE.md`](CLAUDE.md).
+
+**Plugins entwickeln:** `npm run plugin` legt ein neues Plugin an, prüft es und baut daraus ein `.dems`-Paket; `npm run plugin:studio` öffnet eine Entwicklungsumgebung im Browser mit Editor, Live-Vorschau, Debug-Ansicht und KI-Assistent. Die Anleitung steht in [`docs/wiki/howto/write-plugin.md`](docs/wiki/howto/write-plugin.md), das SDK in [`docs/wiki/concepts/plugin-sdk.md`](docs/wiki/concepts/plugin-sdk.md).
 
 Beiträge sind willkommen: Issues und Pull Requests gern auf Deutsch.
 
