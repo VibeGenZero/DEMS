@@ -52,6 +52,10 @@ DEMS plant die Events deiner Discord-Community: Mitglieder melden sich mit Disco
 
 Die Mindmap zeigt den ganzen Ablauf, von der Einrichtung bis zum Aufräumen nach dem Event. Die Nummern folgen dem Weg eines Events; was unter „Im Hintergrund“ steht, läuft die ganze Zeit mit.
 
+<!-- GitHub lays out this mindmap with its own Mermaid build (cose-bilkent). Some node sets let a child land on its
+     parent, the edge gets no path and the diagram fails with "Cannot read properties of null (reading 'replace')",
+     although it renders locally. After editing the mindmap, check the rendered README on GitHub. -->
+
 ```mermaid
 mindmap
   root((DEMS))
@@ -60,36 +64,30 @@ mindmap
       Setup-PIN
       Einrichtungsassistent
       Login mit Discord
+      Admin per Discord-Rolle
     2 Planen
       Terminabstimmung
       Event-Editor
       KI-Entwurf
       Vorlagen und Serien
-    3 Ankündigen
-      Post mit Buttons
+      Ankündigung mit Buttons
       Diskussions-Thread
-      Server-Event
-      Rolle und Kanäle
-    4 Anmelden
-      Website oder Discord
+    3 Anmelden
+      Website oder /anmelden
       Formular und Slots
-      Warteliste
+      Freigabe durch Admins
+      Warteliste und Nachrücken
       Vielleicht und Gäste
-    5 Freigeben
-      Annehmen oder ablehnen
-      Freigabe-Kanal
-      Nachrücken per DM
-    6 Vor dem Event
-      Erinnerungen
+      DM bei jeder Änderung
+    4 Event
+      Erinnerungs-DMs
       Kalender-Abo
       Event-Assistent
+      Check-in
       Kommentare
-    7 Beim Event
-      Check-in per Code
-      Check-in per Button
-    8 Danach
+    5 Danach
       Archiv nach 24 h
-      Aufräumen
+      Kanäle und Rollen weg
       Feedback
       Badges
       Auswertungen
