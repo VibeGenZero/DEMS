@@ -59,6 +59,12 @@ export function vuAccount(offset = 0) {
 export function login(personaId) {
     http.cookieJar().clear(BASE_URL);
     const res = http.get(`${BASE_URL}/auth/dev-login/${personaId}`, { redirects: 0, tags: { name: 'GET /auth/dev-login/:id' } });
+    if (res.status === 0) {
+        // No HTTP answer at all: refused or reset before DEMS saw the request
+        fail(`login as ${personaId}: no connection to ${BASE_URL} (${res.error || 'no answer'}). Does DEMS run there? `
+            + 'If only some logins fail with "connection reset by peer", the accept queue of the OS is full: '
+            + 'macOS allows 128 waiting connections (sudo sysctl -w kern.ipc.somaxconn=1024, then restart DEMS).');
+    }
     if (res.status !== 302 || res.headers.Location !== '/#events') {
         fail(`login as ${personaId} failed (${res.status} → ${res.headers.Location || '-'}): does DEMS run with DEV_MOCK=true at ${BASE_URL}? Maintenance mode blocks member logins.`);
     }
