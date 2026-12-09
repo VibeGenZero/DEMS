@@ -96,14 +96,63 @@ const MEMBERS = [
     { userId: '200000000000000019', username: 'greta', displayName: 'Greta', roles: [ROLE_ID.MEMBER] }
 ];
 
+// Generated accounts for load tests (docs/wiki/ops/load-testing.md): /auth/dev-login/load-<n>, n = 1..LOAD_USER_MAX.
+// Not on the persona page and not in the member search; plain members with the Raid-Team role,
+// so the role-only raid of the seed takes them too.
+const LOAD_USER_MAX = 5000;
+const LOAD_PERSONA_PATTERN = /^load-([1-9]\d{0,3})$/;
+const LOAD_USER_ID_PATTERN = /^3(\d{17})$/;
+
+/**
+ * Load-test account number n as a persona.
+ *
+ * @param {number} n -> Account number.
+ * @returns {Object|null} -> Persona-like account, null outside 1..LOAD_USER_MAX.
+ */
+function loadTestUser(n) {
+    if (!Number.isInteger(n) || n < 1 || n > LOAD_USER_MAX) return null;
+    return {
+        id: `load-${n}`,
+        userId: `3${String(n).padStart(17, '0')}`,
+        username: `lasttest${n}`,
+        displayName: `Lasttest ${n}`,
+        roles: [ROLE_ID.MEMBER, ROLE_ID.RAID_TEAM],
+        description: 'Generiertes Konto für Lasttests',
+        isNewcomer: false
+    };
+}
+
+/**
+ * Load-test account behind a dev-login id like `load-17`.
+ *
+ * @param {string} personaId -> Id from the login path.
+ * @returns {Object|null} -> Account, null for any other id.
+ */
+function findLoadTestPersona(personaId) {
+    const match = LOAD_PERSONA_PATTERN.exec(String(personaId));
+    return match ? loadTestUser(Number(match[1])) : null;
+}
+
+/**
+ * Load-test account behind a Discord user id.
+ *
+ * @param {string} userId -> Discord user ID.
+ * @returns {Object|null} -> Account, null for any other id.
+ */
+function findLoadTestMember(userId) {
+    const match = LOAD_USER_ID_PATTERN.exec(String(userId));
+    const account = match ? loadTestUser(Number(match[1])) : null;
+    return account && account.userId === userId ? account : null;
+}
+
 /**
  * Find a persona or member of the mock server.
  *
  * @param {string} userId -> Discord user ID.
- * @returns {Object|null} -> Persona or member, null when unknown.
+ * @returns {Object|null} -> Persona, member or load-test account, null when unknown.
  */
 function findMember(userId) {
-    return [...PERSONAS, ...MEMBERS].find(member => member.userId === userId) || null;
+    return [...PERSONAS, ...MEMBERS].find(member => member.userId === userId) || findLoadTestMember(userId);
 }
 
 /**
@@ -153,6 +202,8 @@ module.exports = {
     CATEGORIES,
     PERSONAS,
     MEMBERS,
+    LOAD_USER_MAX,
+    findLoadTestPersona,
     findMember,
     defaultAvatar,
     buildScheduledEvents

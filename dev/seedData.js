@@ -840,4 +840,8 @@ function buildSeedData(now = new Date()) {
     };
 }
 
-module.exports = { buildSeedData, buildPluginSeedData, SUBMISSION_ID, EVENT_ID, SERIES_EVENT_IDS, CHECKIN_CODE, RAID_SLOT_ID, POLL_ID, EVENT_BANNERS };
+module.exports = {
+    buildSeedData, buildPluginSeedData, SUBMISSION_ID, EVENT_ID, SERIES_EVENT_IDS, CHECKIN_CODE, RAID_SLOT_ID, POLL_ID, EVENT_BANNERS,
+    // Document builders, shared with the load-test volume (dev/volumeData.js)
+    createClock, buildEvent, buildRegistration
+};

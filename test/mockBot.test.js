@@ -228,3 +228,14 @@ test('setPluginRole gives and takes a role once, logs only real changes and refu
     assert.ok(roleLines[1].includes('Rolle @VIP von Kira (200000000000000011) entfernt'), roleLines[1]);
 });
 
+
+test('load-test accounts are members of the mock server, so the role refresh keeps them logged in', async () => {
+    const { LOAD_USER_MAX } = require('../dev/mockGuild');
+    const userId = '300000000000000042';
+
+    assert.deepEqual(await bot.fetchMemberRoleIds(userId), { isMember: true, roleIds: [ROLE_ID.MEMBER, ROLE_ID.RAID_TEAM], isAdministrator: false });
+    assert.equal(await bot.isGuildMember(userId), true);
+    assert.equal(await bot.isGuildMember(`3${String(LOAD_USER_MAX + 1).padStart(17, '0')}`), false);
+    // Not offered in the member search: thousands of „Lasttest“ hits would bury the real names
+    assert.equal((await bot.searchGuildMembers('Lasttest')).length, 0);
+});
