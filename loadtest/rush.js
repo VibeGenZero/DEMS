@@ -1,7 +1,8 @@
 /**
  * Registration rush: an event is announced and everyone clicks at the same
  * moment. Two fresh test events: one with limited places, one with role slots
- * (Tank is scarce). All virtual users log in first, then register within the
+ * (Tank is scarce; a role above 100 places is split into `Schaden 2`, …, at
+ * most 1000 slot places). All virtual users log in first, then register within the
  * same few milliseconds. Some change their mind and unregister (the waitlist
  * moves up, with offers B-15), some register again. Then the doors open:
  * everyone checks in at once with the code. At the end the teardown checks
@@ -17,9 +18,10 @@ import http from 'k6/http';
 import { check, sleep } from 'k6';
 import exec from 'k6/execution';
 import {
-    login, vuAccount, get, send, expectStatus, envNumber, createTestEvent, deleteTestEvent
+    login, vuAccount, get, send, expectStatus, envNumber, createTestEvent, deleteTestEvent, pick
 } from './lib/dems.js';
 import { checkEventIntegrity } from './lib/integrity.js';
+import { raidSlots } from './lib/rules.js';
 
 const USERS = envNumber('USERS', 200);
 const CAPACITY = Math.max(3, envNumber('CAPACITY', 50));
@@ -50,17 +52,16 @@ export const options = {
 
 export function setup() {
     login('admin');
-    const tank = Math.max(1, Math.round(CAPACITY * 0.1));
-    const heal = Math.max(1, Math.round(CAPACITY * 0.2));
+    const slots = raidSlots(CAPACITY);
     const open = createTestEvent({ title: 'Lasttest Ansturm', maxParticipants: CAPACITY });
-    const raid = createTestEvent({
-        title: 'Lasttest Raid',
-        slots: [
-            { name: 'Tank', capacity: tank },
-            { name: 'Heiler', capacity: heal },
-            { name: 'Schaden', capacity: Math.max(1, CAPACITY - tank - heal) }
-        ]
-    });
+    let raid;
+    try {
+        raid = createTestEvent({ title: 'Lasttest Raid', slots: slots.map(({ name, capacity }) => ({ name, capacity })) });
+    } catch (err) {
+        // teardown does not run after a failed setup: remove the first event here
+        deleteTestEvent(open.id);
+        throw err;
+    }
     let checkinCode = '';
     if (CHECKIN) {
         const res = send('POST', `/api/admin/events/${open.id}/generate-checkin`, {}, 'POST /api/admin/events/:id/generate-checkin');
@@ -68,8 +69,13 @@ export function setup() {
         checkinCode = res.status === 200 ? res.json('code') : '';
     }
     const goAt = Date.now() + LEAD_SECONDS * 1000;
-    console.log(`rush: ${USERS} members, ${CAPACITY} places, slots ${tank}/${heal}/${CAPACITY - tank - heal}, registration at +${LEAD_SECONDS}s`);
-    return { openId: open.id, raidId: raid.id, slotIds: raid.slots.map((slot) => slot.id), checkinCode, goAt };
+    // The server gives the slots their ids; the names are unique
+    const roleOf = new Map(slots.map((slot) => [slot.name, slot.role]));
+    const slotIds = { tank: [], heal: [], dps: [] };
+    raid.slots.forEach((slot) => slotIds[roleOf.get(slot.name)].push(slot.id));
+    const places = (role) => slots.filter((slot) => slot.role === role).reduce((sum, slot) => sum + slot.capacity, 0);
+    console.log(`rush: ${USERS} members, ${CAPACITY} places, slots ${places('tank')}/${places('heal')}/${places('dps')} in ${slots.length} slots, registration at +${LEAD_SECONDS}s`);
+    return { openId: open.id, raidId: raid.id, slotIds, checkinCode, goAt };
 }
 
 /** Sleep until the given epoch milliseconds; warn once when a VU came too late. */
@@ -92,9 +98,10 @@ export default function (data) {
     expectStatus(first, 200, 'register (places)');
 
     // Slot wishes: Tank is popular and scarce, with Schaden as fallback
-    const [tank, heal, dps] = data.slotIds;
+    const { tank, heal, dps } = data.slotIds;
     const wish = Math.random();
-    const slotChoice = wish < 0.4 ? { slotId: tank, altSlotIds: [dps] } : wish < 0.6 ? { slotId: heal, altSlotIds: [] } : { slotId: dps, altSlotIds: [] };
+    const slotChoice = wish < 0.4 ? { slotId: pick(tank), altSlotIds: [pick(dps)] }
+        : wish < 0.6 ? { slotId: pick(heal), altSlotIds: [] } : { slotId: pick(dps), altSlotIds: [] };
     expectStatus(send('POST', `/api/events/${data.raidId}/register`, slotChoice, REGISTER), 200, 'register (slots)');
 
     // Change of mind: frees a place, the oldest waiting member gets it (or an offer)

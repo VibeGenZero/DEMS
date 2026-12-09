@@ -3,7 +3,7 @@ id: load-testing
 title: Load testing — k6 scenarios against the dev mock mode
 type: ops
 tags: [load-test, k6, performance, stress, spike, soak, rush, capacity, volume, benchmark]
-sources: [loadtest, dev/volume.js, dev/volumeData.js, dev/mockGuild.js, dev/devAuth.js, test/volume.test.js]
+sources: [loadtest, dev/volume.js, dev/volumeData.js, dev/mockGuild.js, dev/devAuth.js, test/volume.test.js, test/loadtestRules.test.js]
 depends_on: [dev-mock-mode, registration-flow]
 see_also: [testing, data-layer, plugin-sdk, run-and-debug, auth-session]
 ---
@@ -38,11 +38,11 @@ docker run --rm -i --add-host=host.docker.internal:host-gateway -v "$PWD/loadtes
 |---|---|---|---|
 | `smoke.js` | 1 VU: app files + boot calls, member pages, a 1-place event (second account waits, moves up as offer), plugin routes, admin pages | — | every check and request green |
 | `browse.js` | members browse: list → event page (detail, participants, own registration, comments in parallel) → sometimes profile, polls, reload | `VUS` (50), `PROFILE` `load`/`stress`/`spike`/`soak`/`smoke`, `DURATION`, `THINK` (pause factor, 0 = none) | errors < 1 %, API p95 < 500 ms, files p95 < 300 ms |
-| `rush.js` | announcement: all VUs log in, then register at the same millisecond for a places event and a slot event (Tank scarce, fallback Schaden); `CHURN` share unregisters (waitlist moves, offers B-15), half of them registers again; then everyone checks in with the code at once (badges hook `registration.checkedIn`) | `USERS` (200), `CAPACITY` (50), `CHURN` (0.2), `CHECKIN` (`0` = off), `LEAD_SECONDS`, `DOORS_SECONDS` (20) | `integrity_errors` = 0, register p95 < 1 s |
+| `rush.js` | announcement: all VUs log in, then register at the same millisecond for a places event and a slot event (Tank 10 %, Heiler 20 %, Schaden the rest; a role above 100 places is split into `Schaden 2`, …, at most 1000 slot places; Tank scarce, fallback Schaden); `CHURN` share unregisters (waitlist moves, offers B-15), half of them registers again; then everyone checks in with the code at once (badges hook `registration.checkedIn`) | `USERS` (200), `CAPACITY` (50; any size for the places event), `CHURN` (0.2), `CHECKIN` (`0` = off), `LEAD_SECONDS`, `DOORS_SECONDS` (20) | `integrity_errors` = 0, register p95 < 1 s |
 | `plugins.js` | members load plugin client files and `/theme.css`, use „Event-Vorschläge“ (5 ideas at the same moment: at most 3 open per member) and „Event-Feedback“; one admin opens the plugin views | `VUS` (30), `DURATION` (3m) | `integrity_errors` = 0; switched-off plugins (404) are skipped |
 | `mixed.js` | everything at once: browsing, register/unregister at a fixed rate on a test event, comments, poll votes, event assistant (mock AI; 404 off and 429 limit are fine), 2 admins on dashboards; long `DURATION` = soak test | `VUS` (60), `DURATION` (10m), `CAPACITY`, `REG_PER_MINUTE` (60) | `integrity_errors` = 0, API p95 < 500 ms |
 
-Shared code: `loadtest/lib/dems.js` (login + CSRF + privacy consent, `get`/`send`/`getAll`/`sendAll` with metric names like `GET /api/events/:id`, test events as admin, load profiles), `loadtest/lib/flows.js` (rounds of browsing, registering, commenting, voting, asking, admin), `loadtest/lib/integrity.js` (consistency check). Scripts that create events (`smoke`, `rush`, `mixed`) delete them with their registrations and comments in `teardown`; `KEEP_EVENTS=1` keeps them for a look in the admin area.
+Shared code: `loadtest/lib/dems.js` (login + CSRF + privacy consent, `get`/`send`/`getAll`/`sendAll` with metric names like `GET /api/events/:id`, test events as admin, load profiles), `loadtest/lib/flows.js` (rounds of browsing, registering, commenting, voting, asking, admin), `loadtest/lib/integrity.js` (consistency check), `loadtest/lib/rules.js` (pure rules without a `k6` import: rush slots, k6 durations, registration state after a lost answer, open-idea count, and the limits copied from DEMS — `LOAD_USER_MAX`, `MAX_OPEN`/`OPEN_STATUSES` of „Event-Vorschläge“). `loadtest/package.json` marks the folder as ES modules, so `test/loadtestRules.test.js` loads `rules.js` in Node and fails when a copied limit drifts from the server or plugin. In `mixed.js` a register/unregister without a 200 reads `my-registration` again, so one lost answer does not put the member out of step for the rest of the run. Scripts that create events (`smoke`, `rush`, `mixed`) delete them with their registrations and comments in `teardown`; `KEEP_EVENTS=1` keeps them for a look in the admin area.
 
 ## Load-test accounts (`dev/mockGuild.js`)
 
@@ -54,7 +54,8 @@ Shared code: `loadtest/lib/dems.js` (login + CSRF + privacy consent, `get`/`send
 
 - `--events` (200): 4 of 5 archived over the last two years (full or without limit, two thirds checked in), every 5th upcoming and active with free places.
 - `--per-event` (40) registrations by consecutive load accounts, `--users` (1000) profiles, `--comments` (3) per event.
-- Fixed ids (`volume-event-<n>`, `volume-reg-<n>-<k>`, `volume-comment-<n>-<c>`): a second run overwrites, `npm run dev:reset` removes everything.
+- Fixed ids (`volume-event-<n>`, `volume-reg-<n>-<k>`, `volume-comment-<n>-<c>`): a second run overwrites, `npm run dev:reset` removes everything. Profiles of load accounts that already exist are kept (privacy consent and settings stored by logins stay).
+- No date lies after now: history of an upcoming event is anchored at now instead of its start, registrations one minute apart in order.
 
 Compare runs at two volumes (e.g. default and `--events 2000 --per-event 80`): if p95 grows with the volume, the in-memory filtering is the bottleneck.
 

@@ -9,11 +9,11 @@
 import http from 'k6/http';
 import { check, fail, sleep } from 'k6';
 import exec from 'k6/execution';
+import { LOAD_USER_MAX } from './rules.js';
+
+export { LOAD_USER_MAX };
 
 export const BASE_URL = (__ENV.BASE_URL || 'http://localhost:3000').replace(/\/+$/, '');
-
-/** Highest load-test account number (LOAD_USER_MAX in dev/mockGuild.js). */
-export const LOAD_USER_MAX = 5000;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;

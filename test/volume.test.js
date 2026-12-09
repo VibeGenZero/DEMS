@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const path = require('path');
 const { createTempDir, repoPath, runNode, parseLastLine } = require('./helpers');
 const { buildVolumeData } = require('../dev/volumeData');
-const { findMember, LOAD_USER_MAX } = require('../dev/mockGuild');
+const { findMember, findLoadTestPersona, LOAD_USER_MAX } = require('../dev/mockGuild');
 
 const NOW = new Date('2026-06-15T12:00:00.000Z');
 const OCCUPYING = ['pending', 'accepted', 'offered'];
@@ -50,6 +50,29 @@ test('past volume events are archived, upcoming ones active and never overbooked
     }
 });
 
+test('no volume document is dated after now, also for upcoming events and large amounts', () => {
+    const data = buildVolumeData({ events: 25, perEvent: 3000, users: 3000, commentsPerEvent: 200, now: NOW });
+    for (const name of ['users', 'events', 'registrations', 'comments']) {
+        for (const [id, fields] of Object.entries(data[name])) {
+            for (const key of ['createdAt', 'updatedAt', 'checkedInAt']) {
+                if (fields[key]) assert.ok(new Date(fields[key]) <= NOW, `${name}/${id}.${key} = ${fields[key]}`);
+            }
+        }
+    }
+});
+
+test('an event is created before its registrations, and the registrations keep their order', () => {
+    const data = buildVolumeData({ events: 10, perEvent: 50, users: 60, now: NOW });
+    for (const [eventId, event] of Object.entries(data.events)) {
+        const times = Object.entries(data.registrations)
+            .filter(([, registration]) => registration.eventId === eventId)
+            .sort(([a], [b]) => Number(a.split('-').pop()) - Number(b.split('-').pop()))
+            .map(([, registration]) => new Date(registration.createdAt).getTime());
+        assert.ok(new Date(event.createdAt).getTime() < times[0], eventId);
+        assert.ok(times.every((time, index) => index === 0 || time > times[index - 1]), `${eventId}: order`);
+    }
+});
+
 test('the volume data is the same for the same input, so a second run overwrites instead of doubling', () => {
     const first = buildVolumeData({ events: 5, perEvent: 4, users: 10, now: NOW });
     const second = buildVolumeData({ events: 5, perEvent: 4, users: 10, now: NOW });
@@ -78,14 +101,37 @@ test('npm run dev:volume writes the volume into the mock database, twice without
                 comments: comments.docs.filter(d => d.id.startsWith('volume-')).length
             })))`;
 
-    for (let run = 0; run < 2; run++) {
+    // The second run keeps the existing profiles of the load accounts
+    for (const users of [6, 0]) {
         const result = runNode(add, env);
         assert.equal(result.status, 0, result.stderr);
-        assert.deepEqual(parseLastLine(result.stdout), { users: 6, events: 4, registrations: 12, comments: 4 });
+        assert.deepEqual(parseLastLine(result.stdout), { users, events: 4, registrations: 12, comments: 4 });
     }
     const stored = runNode(count, env);
     assert.equal(stored.status, 0, stored.stderr);
     assert.deepEqual(parseLastLine(stored.stdout), { events: 4, registrations: 12, users: 6, comments: 4 });
+});
+
+test('npm run dev:volume keeps what a load account stored in its profile', () => {
+    const dbPath = path.join(createTempDir('volume-keep'), 'volume.sqlite');
+    const env = { DEV_SQLITE_PATH: dbPath };
+    const add = (users) => `require(${repoPath('dev/volume')}).addVolume({ events: 1, perEvent: 1, users: ${users}, commentsPerEvent: 0 })
+        .then(counts => console.log(JSON.stringify(counts)))`;
+    const db = `process.env.DEV_MOCK = 'true';
+        require(${repoPath('dev/mockMode')});
+        const { db, doc, getDoc, updateDoc } = require(${repoPath('firebaseAdmin')});
+        const ref = doc(db, 'users', ${JSON.stringify(findLoadTestPersona('load-1').userId)});`;
+
+    assert.equal(runNode(add(2), env).status, 0);
+    const accept = runNode(`${db} updateDoc(ref, { privacyAcceptedVersion: '2026-01' }).then(() => console.log('{}'))`, env);
+    assert.equal(accept.status, 0, accept.stderr);
+
+    const again = runNode(add(3), env);
+    assert.equal(again.status, 0, again.stderr);
+    assert.equal(parseLastLine(again.stdout).users, 1, 'only the new account gets a profile');
+    const stored = runNode(`${db} getDoc(ref).then(snap => console.log(JSON.stringify(snap.data())))`, env);
+    assert.equal(stored.status, 0, stored.stderr);
+    assert.equal(parseLastLine(stored.stdout).privacyAcceptedVersion, '2026-01');
 });
 
 test('npm run dev:volume refuses to run in production', () => {

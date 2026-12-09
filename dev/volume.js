@@ -9,7 +9,7 @@
 process.env.DEV_MOCK = 'true';
 require('./mockMode');
 
-const { db, doc, writeBatch } = require('../firebaseAdmin');
+const { db, collection, doc, getDocs, writeBatch } = require('../firebaseAdmin');
 const { buildVolumeData } = require('./volumeData');
 
 // Defense in depth, like dev/seed.js: only the local SQLite file
@@ -21,16 +21,19 @@ if (db.__type !== 'sqlite-db') {
 const BATCH_SIZE = 500;
 
 /**
- * Write the volume documents.
+ * Write the volume documents. Profiles of load accounts that already exist
+ * stay as they are: a login or the app may have stored more in them (privacy
+ * consent, notification settings), which a fresh profile would drop.
  *
  * @param {Object} [options] -> Options of buildVolumeData().
  * @returns {Promise<Object>} -> Written documents per collection.
  */
 async function addVolume(options = {}) {
     const data = buildVolumeData(options);
+    const existingUsers = new Set((await getDocs(collection(db, 'users'))).docs.map(snap => snap.id));
     const counts = {};
     for (const [name, documents] of Object.entries(data)) {
-        const entries = Object.entries(documents);
+        const entries = Object.entries(documents).filter(([id]) => name !== 'users' || !existingUsers.has(id));
         counts[name] = entries.length;
         for (let start = 0; start < entries.length; start += BATCH_SIZE) {
             const batch = writeBatch(db);

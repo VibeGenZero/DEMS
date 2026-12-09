@@ -7,6 +7,7 @@ import { check, group } from 'k6';
 import {
     get, getAll, send, expectStatus, think, upcomingEvents, pick
 } from './dems.js';
+import { registeredAfter } from './rules.js';
 
 /** Statuses a feature may answer without being broken (404 = switched off, 429 = own limit). */
 const tolerated = (...statuses) => ({ responseCallback: http.expectedStatuses(...statuses) });
@@ -61,7 +62,9 @@ export function browseRound() {
 }
 
 /**
- * Register for the event, or unregister when already registered.
+ * Register for the event, or unregister when already registered. Without a
+ * 200 the own registration is read again, so one lost answer (timeout, 5xx
+ * after the write) does not leave this member out of step for the whole run.
  *
  * @param {string} eventId -> Event id.
  * @param {boolean} registered -> Whether this member is registered now.
@@ -69,14 +72,16 @@ export function browseRound() {
  */
 export function toggleRegistration(eventId, registered) {
     return group('register / unregister', () => {
-        if (registered) {
-            const res = send('DELETE', `/api/events/${eventId}/register`, undefined, 'DELETE /api/events/:id/register');
-            expectStatus(res, 200, 'unregister');
-            return res.status !== 200;
-        }
-        const res = send('POST', `/api/events/${eventId}/register`, {}, 'POST /api/events/:id/register');
-        expectStatus(res, 200, 'register');
-        return res.status === 200;
+        const res = registered
+            ? send('DELETE', `/api/events/${eventId}/register`, undefined, 'DELETE /api/events/:id/register')
+            : send('POST', `/api/events/${eventId}/register`, {}, 'POST /api/events/:id/register');
+        expectStatus(res, 200, registered ? 'unregister' : 'register');
+        if (res.status === 200) return registeredAfter(registered, res.status);
+        const own = get(`/api/events/${eventId}/my-registration`, 'GET /api/events/:id/my-registration');
+        return registeredAfter(registered, res.status, {
+            status: own.status,
+            registered: own.status === 200 ? own.json('registered') : undefined
+        });
     });
 }
 

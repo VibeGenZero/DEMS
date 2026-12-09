@@ -17,11 +17,10 @@ import {
     login, vuAccount, get, getAll, send, sendAll, expectStatus, think, envNumber
 } from './lib/dems.js';
 import { integrityErrors } from './lib/integrity.js';
+import { MAX_OPEN_IDEAS, countOpenIdeas, durationSeconds } from './lib/rules.js';
 
 const VUS = envNumber('VUS', 30);
 const DURATION = __ENV.DURATION || '3m';
-// MAX_OPEN in plugins/event-submissions/rules.js
-const MAX_OPEN_IDEAS = 3;
 const PARALLEL_IDEAS = 5;
 
 const optional = { responseCallback: http.expectedStatuses(200, 404) };
@@ -45,13 +44,6 @@ export const options = {
         checks: ['rate>0.99']
     }
 };
-
-/** Seconds of a k6 duration like `3m`, `90s` or `1h`. */
-function durationSeconds(text) {
-    const match = /^(\d+)(s|m|h)$/.exec(text);
-    if (!match) return 180;
-    return Number(match[1]) * { s: 1, m: 60, h: 3600 }[match[2]];
-}
 
 let pluginFiles = null;
 
@@ -82,8 +74,8 @@ export function member() {
         expectStatus(mine, 200, 'own ideas');
         think(1, 3);
 
-        // Five ideas at once: at most three may be open per member (serializeByMember)
-        const openBefore = (mine.json() || []).filter((idea) => idea.status === 'open').length;
+        // Five ideas at once: at most three may be open or in planning per member (serializeByMember)
+        const openBefore = countOpenIdeas(mine.json());
         const responses = sendAll(Array.from({ length: PARALLEL_IDEAS }, (_, index) => [
             'POST', '/api/plugins/event-submissions/', {
                 title: `Lasttest-Idee ${index + 1}`,

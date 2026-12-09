@@ -78,6 +78,8 @@ function buildVolumeData({ events = 200, perEvent = 40, users = 1000, commentsPe
             ? now.getTime() + (1 + (n / UPCOMING_EVERY) % 60) * DAY
             : now.getTime() - (1 + Math.floor((n * HISTORY_DAYS) / events)) * DAY;
         const start = new Date(startMs).toISOString();
+        // History happened before the start, but never after now (upcoming events)
+        const anchorMs = Math.min(startMs, now.getTime());
         // Upcoming events keep free places for the load tests; past ones were full or without a limit
         const maxParticipants = upcoming ? perEvent + Math.max(2, Math.ceil(perEvent / 4)) : (n % 3 === 0 ? 0 : perEvent);
 
@@ -88,7 +90,7 @@ function buildVolumeData({ events = 200, perEvent = 40, users = 1000, commentsPe
             startDate: start,
             endDate: new Date(startMs + 3 * HOUR).toISOString(),
             status: upcoming ? 'active' : 'archived',
-            createdAt: new Date(startMs - 14 * DAY).toISOString()
+            createdAt: new Date(anchorMs - 14 * DAY).toISOString()
         });
 
         for (let k = 0; k < perEvent; k++) {
@@ -96,7 +98,8 @@ function buildVolumeData({ events = 200, perEvent = 40, users = 1000, commentsPe
             const account = accounts[(n * perEvent + k) % users];
             const checkedIn = !upcoming && k % 3 !== 0;
             registrationDocs[`volume-reg-${n}-${k + 1}`] = buildRegistration(clock, eventId, account, {
-                createdAt: new Date(startMs - 2 * DAY + k * MINUTE).toISOString(),
+                // One minute apart in registration order, the last one two days before the anchor
+                createdAt: new Date(anchorMs - 2 * DAY - (perEvent - k) * MINUTE).toISOString(),
                 ...(checkedIn ? { checkedIn: true, checkedInAt: new Date(startMs + (k % 30) * MINUTE).toISOString() } : {})
             });
         }
@@ -111,7 +114,7 @@ function buildVolumeData({ events = 200, perEvent = 40, users = 1000, commentsPe
                 text: COMMENT_TEXTS[(n + c) % COMMENT_TEXTS.length],
                 isAdmin: false,
                 replyTo: null,
-                createdAt: new Date(startMs - DAY + c * HOUR).toISOString()
+                createdAt: new Date(anchorMs - (commentsPerEvent - c) * MINUTE).toISOString()
             };
         }
     }
