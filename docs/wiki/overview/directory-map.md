@@ -59,5 +59,4 @@ Line counts as of 2026-10-02 (approximate; they drift).
 | `landing/` | local landing page, git-ignored (not served by the app) | [landing-page](../modules/landing-page.md) |
 | `docs/superpowers/specs`, `docs/superpowers/plans` | design specs and implementation plans | [decisions](../reference/decisions.md) |
 | `docs/security/` | security audit (2026-04-22) + PoC | [security](../concepts/security.md) |
-| `ISSUE.md` | older security audit notes (2026-02-15) | [decisions](../reference/decisions.md) |
 | `data/` | local SQLite files of dev mode, uploads (git-ignored) | [data-layer](../modules/data-layer.md) |
