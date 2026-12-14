@@ -59,4 +59,32 @@ async function checkRegistrationAllowed(req, res, next) {
     next();
 }
 
-module.exports = { checkRegistrationAllowed, isRegistrationBlocked, getLoginBlockReason };
+/**
+ * Check and normalize the window of a planned maintenance.
+ *
+ * Both ends are optional. A given end is parsed and stored as an ISO date in
+ * UTC, so every browser shows it in its own time zone (the old dialog sent the
+ * browser's local time without a zone). An end at or before the start is refused.
+ *
+ * @param {*} start -> Start from the request body ('' or missing = none).
+ * @param {*} end -> End from the request body ('' or missing = none).
+ * @returns {{ start: string, end: string }|{ error: string }} -> ISO dates or a German error.
+ */
+function normalizeMaintenanceWindow(start, end) {
+    const parse = (value, label) => {
+        if (value === undefined || value === null || (typeof value === 'string' && !value.trim())) return { iso: '' };
+        const date = typeof value === 'string' ? new Date(value.trim()) : null;
+        if (!date || Number.isNaN(date.getTime())) return { error: `${label} der Wartung ist kein gültiges Datum.` };
+        return { iso: date.toISOString() };
+    };
+    const from = parse(start, 'Der Start');
+    if (from.error) return { error: from.error };
+    const to = parse(end, 'Das Ende');
+    if (to.error) return { error: to.error };
+    if (from.iso && to.iso && to.iso <= from.iso) {
+        return { error: 'Das Ende der Wartung muss nach dem Start liegen.' };
+    }
+    return { start: from.iso, end: to.iso };
+}
+
+module.exports = { checkRegistrationAllowed, isRegistrationBlocked, getLoginBlockReason, normalizeMaintenanceWindow };

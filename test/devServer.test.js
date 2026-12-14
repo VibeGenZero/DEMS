@@ -744,6 +744,31 @@ test('members are locked out while login is disabled, admins are not', async () 
     }
 });
 
+test('a planned maintenance keeps its window as ISO dates and refuses an end before the start', async () => {
+    const admin = await loginAs('admin');
+    try {
+        const saved = await admin.send('PUT', '/api/admin/maintenance', {
+            plannedMaintenance: true,
+            plannedMaintenanceStart: '2026-12-20T18:00:00+01:00',
+            plannedMaintenanceEnd: '2026-12-20T20:30:00+01:00'
+        });
+        assert.equal(saved.status, 200);
+        const status = await (await createClient(server.baseUrl).request('/api/maintenance/status')).json();
+        assert.equal(status.plannedMaintenanceStart, '2026-12-20T17:00:00.000Z');
+        assert.equal(status.plannedMaintenanceEnd, '2026-12-20T19:30:00.000Z');
+
+        const refused = await admin.send('PUT', '/api/admin/maintenance', {
+            plannedMaintenance: true,
+            plannedMaintenanceStart: '2026-12-20T20:30:00.000Z',
+            plannedMaintenanceEnd: '2026-12-20T18:00:00.000Z'
+        });
+        assert.equal(refused.status, 400);
+        assert.equal((await refused.json()).error, 'Das Ende der Wartung muss nach dem Start liegen.');
+    } finally {
+        await admin.send('PUT', '/api/admin/maintenance', { plannedMaintenance: false });
+    }
+});
+
 test('members are locked out in panic mode, admins are not', async () => {
     const admin = await loginAs('admin');
     const activate = await admin.send('POST', '/api/admin/maintenance/panic');

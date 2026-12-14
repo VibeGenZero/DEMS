@@ -10,7 +10,7 @@ see_also: [maintenance-mode, auth-session]
 ---
 # middleware/ — auth guards, maintenance gates, validators
 
-> TL;DR: Three small modules. `auth.js` exports `requireAuth` / `requireAdmin` (session-based, 401/403 JSON) plus `safeEqual` (constant-time secret compare) and the login helpers `createCsrfToken` and `startUserSession`. `maintenance.js` exports `isRegistrationBlocked`, `getLoginBlockReason` and the `checkRegistrationAllowed` middleware (503). `validators.js` exports `validateEvent`, `validateRegStatus`, `validateBotMessages` (400 with German messages).
+> TL;DR: Three small modules. `auth.js` exports `requireAuth` / `requireAdmin` (session-based, 401/403 JSON) plus `safeEqual` (constant-time secret compare) and the login helpers `createCsrfToken` and `startUserSession`. `maintenance.js` exports `isRegistrationBlocked`, `getLoginBlockReason`, `normalizeMaintenanceWindow` and the `checkRegistrationAllowed` middleware (503). `validators.js` exports `validateEvent`, `validateRegStatus`, `validateBotMessages` (400 with German messages).
 
 ## middleware/auth.js
 
@@ -31,6 +31,7 @@ see_also: [maintenance-mode, auth-session]
 |---|---|
 | `isRegistrationBlocked()` | `true` if `maintenanceSettings/config` has `registrationDisabled` or `panicMode`; read errors → `false` |
 | `getLoginBlockReason(isAdmin)` | `'panic_mode'` / `'maintenance_login_disabled'` / `null`; admins never blocked; shared by OAuth callback and dev persona login |
+| `normalizeMaintenanceWindow(start, end)` | start/end of a planned maintenance → `{ start, end }` as UTC ISO strings (`''` = none) or `{ error }` (German: unreadable date, end not after start); used by `PUT /api/admin/maintenance` |
 | `checkRegistrationAllowed` | middleware → 503 `{ error }` when registrations are blocked (used on `POST /api/events/:id/register`) |
 
 The Discord registration path calls `isRegistrationBlocked()` directly (`checkRegistrationConditions` in `bot/registration.js`).
