@@ -15,6 +15,7 @@ import { escapeHtml, renderMarkdownSafe, showConfirmDialog, showToast } from '..
 import { mountDiscordGuide, resetDiscordGuide } from '../pages/discord-guide.js';
 import { aiFieldChanged, baseUrlPlaceholder, loadAiPanel, providerOptions, resetAiBehaviour } from './system-ai.js';
 import { loadPluginsPanel } from './system-plugins.js';
+import { loadServiceStatusCard } from './system-services.js';
 import { categoryOf, clearDirtyCategories, dirtyCategories, markCategoryDirty, showSystemCategory } from './system-nav.js';
 
 // Label and hint of each key, in the order of the page
@@ -142,7 +143,7 @@ export async function showSystemSection(param) {
     await loadAiPanel();
     // A failed load is tried again with the next category
     if (!(await loadSettings())) page.open = false;
-    await Promise.all([loadUpdateStatus(), loadPrivacyEditor(), loadBootTextCard()]);
+    await Promise.all([loadUpdateStatus(), loadServiceStatusCard(), loadPrivacyEditor(), loadBootTextCard()]);
 }
 
 const DATABASE_NAMES = { postgresql: 'PostgreSQL', sqlite: 'SQLite (eingebaut)' };

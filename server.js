@@ -19,6 +19,7 @@ const { getBootSettings, resolveBootText, BOOT_TEXT_DEFAULT } = require('./utils
 const { createCalendarRouter } = require('./routes/calendar');
 const { startPollScheduler, stopPollScheduler } = require('./utils/pollStore');
 const { startArchiveScheduler, stopArchiveScheduler } = require('./utils/eventArchive');
+const { serviceMonitor, startServiceMonitor } = require('./utils/serviceStatus');
 const { startOfferScheduler, stopOfferScheduler } = require('./utils/waitlistOffers');
 const { startUpdateCheck, stopUpdateCheck } = require('./utils/updateCheck');
 const { createCsrfToken, createRoleRefresh } = require('./middleware/auth');
@@ -242,7 +243,7 @@ if (IS_DEBUG) {
 // ── Setup mode (#138) ───────────────────────────────────────────────────
 // A fresh installation answers only the setup wizard and the endpoints the
 // start page needs until the wizard is completed
-const SETUP_OPEN_PATHS = ['/api/csrf-token', '/api/server-info', '/api/maintenance/status', '/api/privacy', '/api/updates'];
+const SETUP_OPEN_PATHS = ['/api/csrf-token', '/api/server-info', '/api/maintenance/status', '/api/status', '/api/privacy', '/api/updates'];
 app.use((req, res, next) => {
     if (!isSetupRequired()) return next();
     const pathname = lowerPath(req);
@@ -295,6 +296,17 @@ app.get('/api/maintenance/status', async (req, res) => {
     } catch (err) {
         console.error('Maintenance status error:', err);
         res.json({ active: false });
+    }
+});
+
+// Public service status (utils/serviceStatus.js): which service has a problem right now,
+// with a German message for members; details only in /api/admin/system/service-status
+app.get('/api/status', (req, res) => {
+    try {
+        res.json(serviceMonitor().publicSnapshot());
+    } catch (err) {
+        console.error('Service status error:', err);
+        res.status(500).json({ error: 'Der Dienststatus konnte nicht geladen werden.' });
     }
 });
 
@@ -393,6 +405,9 @@ async function start() {
     // Start Discord bot
     startBot(process.env.DISCORD_BOT_TOKEN);
 
+    // Watch Discord, bot, database and AI (every minute; members and admins see problems)
+    startServiceMonitor();
+
     // Start reminder scheduler (checks every 5 min)
     startReminderScheduler();
     startPollScheduler();
@@ -427,6 +442,7 @@ function gracefulShutdown(signal) {
         stopArchiveScheduler();
         stopOfferScheduler();
         stopUpdateCheck();
+        serviceMonitor().stop();
         await store.close().catch((err) => console.error('⚠️ Datenbank konnte nicht sauber geschlossen werden:', err.message));
         console.log('✅ Bot, Scheduler & Datenbank gestoppt. Auf Wiedersehen!');
         process.exit(0);

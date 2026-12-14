@@ -36,6 +36,8 @@ see_also: [event-lifecycle, maintenance-mode, discord-integration, api-index]
 | GET | `/boot-text` | `routes/adminSystem.js`: `{ mode, customText }` of `getBootSettings()` (`utils/bootText.js`) | — |
 | PUT | `/boot-text` | `{ mode: 'dems'\|'server'\|'custom', customText }` → `saveBootSettings` (no password: cosmetic); 400 „Ungültige Auswahl für den Boot-Screen.“, „Bitte gib einen Text für den Boot-Screen ein.“ (own text empty), „Der Text für den Boot-Screen darf höchstens 24 Zeichen lang sein.“ → `{ success, mode, customText }` | `UPDATE_BOOT_TEXT` (`{ mode }`) |
 | GET | `/system/invite-url` | `{ url }` of `buildBotInviteUrl(DISCORD_CLIENT_ID)`; 400 without a valid client id | — |
+| GET | `/system/service-status` | `serviceMonitor().adminSnapshot()` of `utils/serviceStatus.js`: `{ overall, checkedAt, services: [{ id, label, state, detail, since, checkedAt, latencyMs }] }`; 500 „Der Dienststatus konnte nicht geladen werden.“ ([service-status](../concepts/service-status.md)) | — |
+| POST | `/system/service-status/check` | runs every check now (`runChecks()`), same answer; 500 „Die Dienste konnten nicht geprüft werden.“ | — |
 | GET | `/system/update-status` | `getUpdateStatus()` of `utils/updateCheck.js`: `{ enabled, reason, current, latest, updateAvailable, switchToLatest, releaseUrl, checkedAt, channel, commit }`, answered from memory (never waits for GitHub); 500 „Versionsinfo konnte nicht geladen werden.“ | — |
 | GET | `/roles` | guild roles (`getGuildRoles`) | — |
 | GET | `/channels` | guild channels for location autocomplete | — |

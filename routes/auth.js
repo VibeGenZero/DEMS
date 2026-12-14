@@ -8,6 +8,7 @@ const { debugLog } = require('../utils/debugLog');
 const { DISCORD_API, discordFetch } = require('../utils/discordFetch');
 const { privacyStateOf } = require('../middleware/privacy');
 const { isDemsAdmin, isGuildAdministrator } = require('../utils/adminAccess');
+const { reportServiceResult } = require('../utils/serviceStatus');
 
 /**
  * Whether the logged-in user is owner or "Administrator" of the guild, read from
@@ -79,11 +80,18 @@ router.get('/discord/callback', async (req, res) => {
             })
         });
 
+        // Discord itself has a problem (5xx, rate limit): tell the member and the status monitor
+        if (tokenRes.status >= 500 || tokenRes.status === 429) {
+            console.error('Token exchange failed: Discord answered', tokenRes.status);
+            reportServiceResult('discordLogin', { ok: false, detail: `Token-Austausch: HTTP ${tokenRes.status}` });
+            return res.redirect('/?error=discord_unavailable');
+        }
         const tokenData = await tokenRes.json();
         if (!tokenData.access_token) {
             console.error('Token exchange failed:', tokenData);
             return res.redirect('/?error=token_failed');
         }
+        reportServiceResult('discordLogin', { ok: true });
 
         // Fetch user info
         const userRes = await discordFetch(`${DISCORD_API}/users/@me`, {
@@ -147,6 +155,11 @@ router.get('/discord/callback', async (req, res) => {
         res.redirect('/#events');
     } catch (err) {
         console.error('OAuth2 callback error:', err);
+        // fetch throws on network errors (Discord unreachable); everything else is our own error
+        if (err instanceof TypeError && /fetch failed/i.test(err.message)) {
+            reportServiceResult('discordLogin', { ok: false, detail: 'Discord nicht erreichbar' });
+            return res.redirect('/?error=discord_unavailable');
+        }
         res.redirect('/?error=server_error');
     }
 });

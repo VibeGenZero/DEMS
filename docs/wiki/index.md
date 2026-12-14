@@ -22,7 +22,7 @@ sources: [scripts/wiki-graph.js, docs/wiki/graph.json, CLAUDE.md]
 |---|---|
 | overview | [architecture](overview/architecture.md) · [directory-map](overview/directory-map.md) · [request-lifecycle](overview/request-lifecycle.md) |
 | module | [server](modules/server.md) · [routes-auth](modules/routes-auth.md) · [routes-events](modules/routes-events.md) · [routes-admin](modules/routes-admin.md) · [routes-user](modules/routes-user.md) · [routes-polls](modules/routes-polls.md) · [bot](modules/bot.md) · [data-layer](modules/data-layer.md) · [middleware](modules/middleware.md) · [utils](modules/utils.md) · [frontend-app](modules/frontend-app.md) · [frontend-markup](modules/frontend-markup.md) · [dev-mock-mode](modules/dev-mock-mode.md) · [landing-page](modules/landing-page.md) |
-| concept | [data-model](concepts/data-model.md) · [registration-flow](concepts/registration-flow.md) · [form-fields](concepts/form-fields.md) · [auth-session](concepts/auth-session.md) · [maintenance-mode](concepts/maintenance-mode.md) · [discord-integration](concepts/discord-integration.md) · [reminders-presence](concepts/reminders-presence.md) · [event-lifecycle](concepts/event-lifecycle.md) · [security](concepts/security.md) · [role-slots](concepts/role-slots.md) · [date-polls](concepts/date-polls.md) · [ai-integration](concepts/ai-integration.md) · [plugin-sdk](concepts/plugin-sdk.md) |
+| concept | [data-model](concepts/data-model.md) · [registration-flow](concepts/registration-flow.md) · [form-fields](concepts/form-fields.md) · [auth-session](concepts/auth-session.md) · [maintenance-mode](concepts/maintenance-mode.md) · [discord-integration](concepts/discord-integration.md) · [reminders-presence](concepts/reminders-presence.md) · [event-lifecycle](concepts/event-lifecycle.md) · [security](concepts/security.md) · [role-slots](concepts/role-slots.md) · [date-polls](concepts/date-polls.md) · [ai-integration](concepts/ai-integration.md) · [plugin-sdk](concepts/plugin-sdk.md) · [service-status](concepts/service-status.md) |
 | ops | [configuration](ops/configuration.md) · [docker](ops/docker.md) · [deployment](ops/deployment.md) · [testing](ops/testing.md) · [load-testing](ops/load-testing.md) · [ci](ops/ci.md) |
 | howto | [add-api-endpoint](howto/add-api-endpoint.md) · [add-event-field](howto/add-event-field.md) · [add-form-field-type](howto/add-form-field-type.md) · [add-bot-feature](howto/add-bot-feature.md) · [add-collection](howto/add-collection.md) · [run-and-debug](howto/run-and-debug.md) · [write-plugin](howto/write-plugin.md) · [plugin-studio](howto/plugin-studio.md) |
 | reference | [api-index](reference/api-index.md) · [glossary](reference/glossary.md) · [known-issues](reference/known-issues.md) · [conventions](reference/conventions.md) · [decisions](reference/decisions.md) |
@@ -45,6 +45,7 @@ sources: [scripts/wiki-graph.js, docs/wiki/graph.json, CLAUDE.md]
 | reminders / bot status / presence | reminders-presence |
 | login, sessions, admin rights | auth-session, routes-auth |
 | maintenance / panic mode | maintenance-mode |
+| service status, outage notice (Discord, OAuth, bot, database, AI) | service-status |
 | frontend UI change | frontend-app, frontend-markup |
 | colours, light/dark scheme | frontend-markup (tokens), frontend-app (`core/theme.js`) |
 | database / new collection | data-layer, data-model, add-collection |
@@ -125,6 +126,8 @@ sources: [scripts/wiki-graph.js, docs/wiki/graph.json, CLAUDE.md]
 | `utils/reminders.js` | utils, reminders-presence |
 | `utils/semver.js` | utils, deployment |
 | `utils/updateCheck.js` | utils, configuration, routes-admin |
+| `utils/serviceStatus.js` | service-status, utils |
+| `public/js/core/service-status.js`, `public/js/admin/system-services.js` | service-status, frontend-app |
 | `public/js/**`, `public/theme-boot.js`, `public/design-boot.js` | frontend-app, frontend-markup |
 | `public/js/core/plugins.js` | frontend-app, plugin-sdk, write-plugin |
 | `public/js/admin/system-plugins.js` | frontend-app, plugin-sdk |

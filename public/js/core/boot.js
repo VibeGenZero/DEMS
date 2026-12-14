@@ -10,6 +10,7 @@ import { handleRoute, restorePendingRoute } from './router.js';
 import { getErrorMessage, showError, showToast } from './ui.js';
 import { avatar } from './components.js';
 import { installRateLimitNotice } from './rate-limit-notice.js';
+import { startServiceStatus } from './service-status.js';
 import { checkSetupMode } from '../pages/setup.js';
 import { loadPrivacyLinks, settlePrivacyConsent } from '../pages/privacy.js';
 
@@ -167,6 +168,8 @@ export async function finishLoading() {
     // A policy the member has not accepted: only the consent dialog until they do (#138)
     await settlePrivacyConsent();
     await checkMaintenanceStatus();
+    // Login notice and banner when Discord, bot, database or AI have a problem
+    startServiceStatus();
     restorePendingRoute();
     handleRoute();
     window.addEventListener('hashchange', handleRoute);

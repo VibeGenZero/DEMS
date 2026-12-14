@@ -1,7 +1,7 @@
 /**
  * Admin "System" view (#138), mounted by routes/admin.js below /api/admin
  * (requireAuth + requireAdmin already applied there): the database-backed
- * configuration, the bot invite link and the privacy policy.
+ * configuration, the bot invite link, the service status and the privacy policy.
  */
 const express = require('express');
 const { safeEqual } = require('../middleware/auth');
@@ -16,6 +16,7 @@ const { selectStoreKind } = require('../db/config');
 const { PROVIDERS, isAiConfigured } = require('../ai/client');
 const { isFeatureOn } = require('../ai/settings');
 const { refreshAskIfSwitched } = require('../utils/askRefresh');
+const { serviceMonitor } = require('../utils/serviceStatus');
 
 const router = express.Router();
 
@@ -132,6 +133,33 @@ router.get('/system/invite-url', (req, res) => {
     } catch (err) {
         console.error('System invite URL error:', err);
         res.status(500).json({ error: 'Der Einladungslink konnte nicht erstellt werden.' });
+    }
+});
+
+/**
+ * GET /api/admin/system/service-status — live state of Discord login, Discord
+ * API, bot, database and AI with detail and "since" (utils/serviceStatus.js)
+ */
+router.get('/system/service-status', (req, res) => {
+    try {
+        res.json(serviceMonitor().adminSnapshot());
+    } catch (err) {
+        console.error('Service status error:', err);
+        res.status(500).json({ error: 'Der Dienststatus konnte nicht geladen werden.' });
+    }
+});
+
+/**
+ * POST /api/admin/system/service-status/check — run every check now ("Jetzt prüfen")
+ */
+router.post('/system/service-status/check', async (req, res) => {
+    try {
+        const monitor = serviceMonitor();
+        await monitor.runChecks();
+        res.json(monitor.adminSnapshot());
+    } catch (err) {
+        console.error('Service status check error:', err);
+        res.status(500).json({ error: 'Die Dienste konnten nicht geprüft werden.' });
     }
 });
 
