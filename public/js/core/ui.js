@@ -13,7 +13,8 @@ export function getErrorMessage(code) {
         'invalid_state': 'Die Anmeldung ist abgelaufen oder wurde nicht in diesem Browser gestartet. Bitte melde dich erneut an.',
         'server_error': 'Ein Serverfehler ist aufgetreten. Bitte versuche es später erneut.',
         'maintenance_login_disabled': 'Der Login ist wegen Wartungsarbeiten vorübergehend deaktiviert. Nur Admins können sich anmelden.',
-        'panic_mode': 'Das System befindet sich im Notfall-Lockdown. Der Login ist gesperrt.'
+        'panic_mode': 'Das System befindet sich im Notfall-Lockdown. Der Login ist gesperrt.',
+        'discord_unavailable': 'Discord ist gerade nicht erreichbar, deshalb klappt der Login im Moment nicht. Das liegt nicht an dir – bitte versuche es in ein paar Minuten erneut.'
     };
     return messages[code] || 'Ein unbekannter Fehler ist aufgetreten.';
 }
