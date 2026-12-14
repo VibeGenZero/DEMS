@@ -1,6 +1,26 @@
 {
-    "version": "3.7.2",
+    "version": "3.8.0",
     "releases": [
+        {
+            "version": "3.8.0",
+            "date": "2026-12-14",
+            "news": [
+                {
+                    "title": "📡 Dienst-Status: DEMS sagt, wenn etwas klemmt",
+                    "content": "DEMS behält jetzt die Dienste im Blick, von denen es abhängt: Discord-Login, Discord-API, den Discord-Bot, die Datenbank und den KI-Assistenten. Hat einer davon ein Problem, siehst du das sofort – auf der Login-Seite als Hinweis über dem Login-Knopf, nach dem Einloggen als Banner am unteren Bildschirmrand, das du für die Sitzung ausblenden kannst. So weißt du, warum der Login oder der Discord-Knopf gerade nicht klappt. Ist Discord beim Login nicht erreichbar, bekommst du eine verständliche Meldung statt eines Fehlers.",
+                    "highlight": true
+                },
+                {
+                    "title": "🩺 Dienste-Übersicht für Admins",
+                    "content": "Unter System › Übersicht zeigt die neue Karte „Dienste“ für jede Schnittstelle den Zustand, eine Erklärung und seit wann ein Problem besteht. Mit „Jetzt prüfen“ stößt du alle Prüfungen sofort an, sonst prüft DEMS jede Minute von selbst."
+                },
+                {
+                    "title": "🛠️ Geplante Wartung: Datum lässt sich wieder richtig eingeben",
+                    "content": "Start und Ende einer geplanten Wartung wählst du jetzt mit dem gewohnten Datumswähler von DEMS, „Leeren“ entfernt einen Wert. Die Zeiten werden mit Zeitzone gespeichert und stimmen damit für alle, ein Ende vor dem Start wird abgelehnt. Das Wartungsbanner erscheint auch ohne eigenen Text mit einem Standardhinweis, zeigt keine Sekunden mehr und verschwindet, sobald die Wartung vorbei ist.",
+                    "highlight": true
+                }
+            ]
+        },
         {
             "version": "3.7.2",
             "date": "2026-12-08",
