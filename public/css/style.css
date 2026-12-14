@@ -3527,6 +3527,11 @@ a#info-version {
   top: 96px;
 }
 
+@keyframes maintenance-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.85; }
+}
+
 /* Service status (core/service-status.js): at the bottom edge, so it never covers the
    maintenance banners below the navbar */
 .service-status-banner {
@@ -3556,11 +3561,6 @@ a#info-version {
 .service-status-dismiss {
   flex-shrink: 0;
   padding: 0;
-}
-
-@keyframes maintenance-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.85; }
 }
 
 .panic-lockdown-overlay {
