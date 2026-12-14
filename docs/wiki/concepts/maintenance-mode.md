@@ -16,7 +16,7 @@ see_also: [auth-session, registration-flow, middleware]
 | Setting | Server effect | UI effect (`checkMaintenanceStatus` in `public/js/admin/maintenance.js`) |
 |---|---|---|
 | `warningEnabled` + `warningText` | — | top warning banner |
-| `plannedMaintenance` + `plannedMaintenanceText` (+ start/end) | — | second banner with date range |
+| `plannedMaintenance` + `plannedMaintenanceText` (+ start/end) | start/end checked and stored as UTC ISO dates | second banner with date range (text falls back to „Geplante Wartungsarbeiten“; hidden once the end has passed) |
 | `loginDisabled` | non-admin OAuth/persona login → `/?error=maintenance_login_disabled` | error message after redirect |
 | `registrationDisabled` | web register → 503; Discord button → German error | — |
 | `panicMode` | sets warning + loginDisabled + registrationDisabled; login → `/?error=panic_mode`; ends every non-admin session at activation (admins keep theirs so they can deactivate the mode; logins during the lockdown are blocked anyway) | full-screen `#panic-lockdown-overlay` for non-admins |
@@ -39,3 +39,4 @@ see_also: [auth-session, registration-flow, middleware]
 - Sessions are stored in the database, so restarting the server does not log anyone out. Panic mode ends every existing non-admin session at activation (regression test `test/panicSessionInvalidation.test.js`); admin sessions stay, so an admin can deactivate the mode; an unreadable session record is deleted as well instead of failing the activation.
 - Without `ADMIN_RESET_PASSWORD` set, panic mode cannot be deactivated via UI (and the system reset is impossible). Dev mock mode defaults it to `dev`.
 - Read errors of the settings document fail open (login and registration allowed).
+- Start and end of a planned maintenance are entered with flatpickr (`maintenancePickers()`, option `static` so the calendar stays inside the dialog — appended to `<body>`, Bootstrap's focus trap would steal the focus from the hour/minute fields) and sent as `toISOString()`; the fields are read-only, „Leeren“ (`clearMaintenanceDate`) empties one (no `allowInput`: with it, a click outside the calendar re-reads the text and drops an hour typed in the calendar; browser test `e2e/maintenance.spec.js`). `PUT /api/admin/maintenance` runs them through `normalizeMaintenanceWindow` (400 on an unreadable date or an end at/before the start). Older versions stored the browser's local time without a zone (`2026-12-20T18:00`) from a native `datetime-local` field, which dropped a date without a time silently; such values are still read as local time and become ISO on the next save.

@@ -3527,6 +3527,12 @@ a#info-version {
   top: 96px;
 }
 
+/* Date pickers of the maintenance dialog open inside the dialog (flatpickr
+   `static`), else the dialog's focus trap takes the focus from the time fields */
+.maintenance-modal .flatpickr-wrapper {
+  display: block;
+}
+
 @keyframes maintenance-pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.85; }

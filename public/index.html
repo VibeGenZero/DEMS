@@ -2121,8 +2121,8 @@
   </div>
 
   <!-- Maintenance Modal -->
-  <div class="modal fade" id="maintenanceModal" tabindex="-1">
-    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+  <div class="modal fade maintenance-modal" id="maintenanceModal" tabindex="-1">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
       <div class="modal-content border-warning">
         <div class="modal-header border-0">
           <h5 class="modal-title text-warning"><i class="bi bi-tools me-2"></i>Wartungsmodus</h5>
@@ -2194,12 +2194,22 @@
             </div>
             <div class="row g-2 mb-2" id="maint-planned-fields">
               <div class="col-md-6">
-                <label class="form-label small">Start</label>
-                <input type="datetime-local" class="form-control glass-input" id="maint-planned-start">
+                <div class="d-flex justify-content-between align-items-baseline">
+                  <label class="form-label small" for="maint-planned-start">Start</label>
+                  <button type="button" class="btn btn-link btn-sm text-secondary text-decoration-none p-0" data-click="clearMaintenanceDate" data-field="start">
+                    <i class="bi bi-x-lg me-1" aria-hidden="true"></i>Leeren
+                  </button>
+                </div>
+                <input type="text" class="form-control glass-input" id="maint-planned-start" placeholder="Ohne Start" autocomplete="off" readonly>
               </div>
               <div class="col-md-6">
-                <label class="form-label small">Ende</label>
-                <input type="datetime-local" class="form-control glass-input" id="maint-planned-end">
+                <div class="d-flex justify-content-between align-items-baseline">
+                  <label class="form-label small" for="maint-planned-end">Ende</label>
+                  <button type="button" class="btn btn-link btn-sm text-secondary text-decoration-none p-0" data-click="clearMaintenanceDate" data-field="end">
+                    <i class="bi bi-x-lg me-1" aria-hidden="true"></i>Leeren
+                  </button>
+                </div>
+                <input type="text" class="form-control glass-input" id="maint-planned-end" placeholder="Ohne Ende" autocomplete="off" readonly>
               </div>
               <div class="col-12">
                 <label class="form-label small">Wartungshinweis</label>

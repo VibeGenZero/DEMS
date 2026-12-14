@@ -5,6 +5,69 @@ import { state } from '../core/state.js';
 import { registerActions } from '../core/actions.js';
 import { showToast } from '../core/ui.js';
 
+// Same picker as the event wizard and the polls (German, 24 h). `static` keeps the
+// calendar inside the dialog: appended to <body>, the dialog's focus trap would
+// take the focus away from the hour and minute fields. No `allowInput`: with it a click
+// outside the calendar re-reads the text field and drops an hour typed in the calendar.
+// "Leeren" (clearMaintenanceDate) empties a field (empty = no start / no end).
+const PICKER_CONFIG = { enableTime: true, dateFormat: 'Y-m-d H:i', time_24hr: true, locale: 'de', static: true };
+const DATE_FORMAT = { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' };
+const DEFAULT_PLANNED_TEXT = 'Geplante Wartungsarbeiten';
+
+let startPicker = null;
+let endPicker = null;
+
+/**
+ * The start and end pickers of the maintenance dialog, created on first use.
+ *
+ * @returns {{ start: Object, end: Object }} -> flatpickr instances.
+ */
+export function maintenancePickers() {
+    if (!startPicker) startPicker = flatpickr('#maint-planned-start', PICKER_CONFIG);
+    if (!endPicker) endPicker = flatpickr('#maint-planned-end', PICKER_CONFIG);
+    return { start: startPicker, end: endPicker };
+}
+
+/** Put a stored date (ISO, or the local time of older versions) into a picker; '' clears it. */
+function setPickerDate(picker, value) {
+    const date = value ? new Date(value) : null;
+    if (date && !Number.isNaN(date.getTime())) picker.setDate(date);
+    else picker.clear();
+}
+
+/** ISO date of a picker, '' when empty. */
+function pickerValue(picker) {
+    const date = picker.selectedDates[0];
+    return date ? date.toISOString() : '';
+}
+
+/** A stored date in German notation without seconds, '' when missing or unreadable. */
+function formatMaintenanceDate(value) {
+    const date = value ? new Date(value) : null;
+    return date && !Number.isNaN(date.getTime()) ? date.toLocaleString('de-DE', DATE_FORMAT) : '';
+}
+
+/**
+ * Text of the planned-maintenance banner, or null when there is nothing to show
+ * (switched off, or the maintenance is already over).
+ *
+ * @param {Object} data -> Public maintenance status.
+ * @param {Date} [now]
+ * @returns {string|null}
+ */
+export function plannedMaintenanceBannerText(data, now = new Date()) {
+    if (!data.plannedMaintenance) return null;
+    const endDate = data.plannedMaintenanceEnd ? new Date(data.plannedMaintenanceEnd) : null;
+    if (endDate && !Number.isNaN(endDate.getTime()) && endDate <= now) return null;
+    let text = (data.plannedMaintenanceText || '').trim() || DEFAULT_PLANNED_TEXT;
+    const start = formatMaintenanceDate(data.plannedMaintenanceStart);
+    const end = formatMaintenanceDate(data.plannedMaintenanceEnd);
+    if (start && end) text += ` (${start} — ${end})`;
+    else if (start) text += ` (ab ${start})`;
+    else if (end) text += ` (bis ${end})`;
+    return text;
+}
+
 
 // ═══════════════════════════════════════════════════════════
 // MAINTENANCE MODE (Wartungsmodus)
@@ -39,18 +102,11 @@ export async function checkMaintenanceStatus() {
             banner.style.display = 'none';
         }
 
-        // Planned maintenance banner
-        if (data.plannedMaintenance && data.plannedMaintenanceText) {
+        // Planned maintenance banner (also without its own text; gone once the end has passed)
+        const plannedBannerText = plannedMaintenanceBannerText(data);
+        if (plannedBannerText) {
             plannedBanner.style.display = 'block';
-            let text = data.plannedMaintenanceText;
-            if (data.plannedMaintenanceStart || data.plannedMaintenanceEnd) {
-                const start = data.plannedMaintenanceStart ? new Date(data.plannedMaintenanceStart).toLocaleString('de-DE') : '';
-                const end = data.plannedMaintenanceEnd ? new Date(data.plannedMaintenanceEnd).toLocaleString('de-DE') : '';
-                if (start && end) text += ` (${start} — ${end})`;
-                else if (start) text += ` (ab ${start})`;
-                else if (end) text += ` (bis ${end})`;
-            }
-            plannedText.textContent = text;
+            plannedText.textContent = plannedBannerText;
             // Stack below warning banner if both visible
             plannedBanner.style.top = (data.warningEnabled && data.warningText) ? '96px' : '56px';
         } else {
@@ -71,8 +127,9 @@ export async function showMaintenanceModal() {
         document.getElementById('maint-login-disabled').checked = data.loginDisabled;
         document.getElementById('maint-registration-disabled').checked = data.registrationDisabled;
         document.getElementById('maint-planned').checked = data.plannedMaintenance;
-        document.getElementById('maint-planned-start').value = data.plannedMaintenanceStart ? data.plannedMaintenanceStart.slice(0, 16) : '';
-        document.getElementById('maint-planned-end').value = data.plannedMaintenanceEnd ? data.plannedMaintenanceEnd.slice(0, 16) : '';
+        const pickers = maintenancePickers();
+        setPickerDate(pickers.start, data.plannedMaintenanceStart);
+        setPickerDate(pickers.end, data.plannedMaintenanceEnd);
         document.getElementById('maint-planned-text').value = data.plannedMaintenanceText || '';
 
         // Show/hide panic mode info
@@ -95,14 +152,22 @@ export async function showMaintenanceModal() {
 }
 
 export async function saveMaintenanceSettings() {
+    const pickers = maintenancePickers();
+    const plannedMaintenanceStart = pickerValue(pickers.start);
+    const plannedMaintenanceEnd = pickerValue(pickers.end);
+    if (plannedMaintenanceStart && plannedMaintenanceEnd && plannedMaintenanceEnd <= plannedMaintenanceStart) {
+        showToast('Das Ende der Wartung muss nach dem Start liegen.', 'warning');
+        return;
+    }
+
     const settings = {
         warningEnabled: document.getElementById('maint-warning-enabled').checked,
         warningText: document.getElementById('maint-warning-text').value,
         loginDisabled: document.getElementById('maint-login-disabled').checked,
         registrationDisabled: document.getElementById('maint-registration-disabled').checked,
         plannedMaintenance: document.getElementById('maint-planned').checked,
-        plannedMaintenanceStart: document.getElementById('maint-planned-start').value || '',
-        plannedMaintenanceEnd: document.getElementById('maint-planned-end').value || '',
+        plannedMaintenanceStart,
+        plannedMaintenanceEnd,
         plannedMaintenanceText: document.getElementById('maint-planned-text').value
     };
 
@@ -177,6 +242,7 @@ export async function deactivatePanicMode() {
 
 registerActions({
     showMaintenanceModal: () => showMaintenanceModal(),
+    clearMaintenanceDate: (el) => maintenancePickers()[el.dataset.field === 'end' ? 'end' : 'start'].clear(),
     saveMaintenanceSettings: () => saveMaintenanceSettings(),
     activatePanicMode: () => activatePanicMode(),
     deactivatePanicMode: () => deactivatePanicMode()
