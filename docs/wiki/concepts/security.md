@@ -3,7 +3,7 @@ id: security
 title: Security model and open audit findings
 type: concept
 tags: [security, csp, helmet, csrf, xss, rate-limit, audit, https]
-sources: [server.js, routes/adminPlugins.js, routes/pluginTheme.js, plugin-sdk/themeCss.js, plugin-sdk/theme.js, public/design-boot.js, routes/calendar.js, utils/calendarFeedStore.js, SECURITY.md, routes/setup.js, utils/setupState.js, docs/security/SECURITY_AUDIT_2026-04-22.md, ISSUE.md, routes/events.js, routes/user.js, utils/eventUtils.js, bot/threadSync.js, public/js/core/ui.js, public/js/core/actions.js, utils/trustProxy.js, utils/requestPath.js, utils/ipAddress.js, ai/addressGuard.js, utils/eventComments.js, compose.yaml]
+sources: [server.js, routes/adminPlugins.js, routes/pluginTheme.js, plugin-sdk/themeCss.js, plugin-sdk/theme.js, public/design-boot.js, routes/calendar.js, utils/calendarFeedStore.js, SECURITY.md, routes/setup.js, utils/setupState.js, docs/security/SECURITY_AUDIT_2026-04-22.md, routes/events.js, routes/user.js, utils/eventUtils.js, bot/threadSync.js, public/js/core/ui.js, public/js/core/actions.js, utils/trustProxy.js, utils/requestPath.js, utils/ipAddress.js, ai/addressGuard.js, utils/eventComments.js, compose.yaml]
 depends_on: [server]
 see_also: [auth-session, known-issues, deployment, plugin-sdk]
 ---
@@ -61,7 +61,7 @@ see_also: [auth-session, known-issues, deployment, plugin-sdk]
 | L-03 / L-04 | `parseTemplate` `$` patterns, CSV formula injection | fixed: `parseTemplate` inserts values literally (`utils/template.js`), CSV cells via `csvCell` with a leading apostrophe for `= + - @` (F-14) |
 | L-07 | logout via GET | fixed: `POST /auth/logout` with CSRF token (F-05) |
 
-Full report: `docs/security/SECURITY_AUDIT_2026-04-22.md`; older notes: `ISSUE.md`.
+Full report: `docs/security/SECURITY_AUDIT_2026-04-22.md`. The first review (2026-02-15, `ISSUE.md`) is fully resolved and was removed; it remains in the git history.
 
 ## Pentest 2026-10-25 (3.0.0-beta.3, issue #115) — status
 

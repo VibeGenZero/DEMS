@@ -3,7 +3,7 @@ id: decisions
 title: Decision log — specs, plans, audits
 type: reference
 tags: [decisions, adr, history, specs, plans, audit]
-sources: [docs/superpowers/specs, docs/superpowers/plans, docs/security/SECURITY_AUDIT_2026-04-22.md, ISSUE.md]
+sources: [docs/superpowers/specs, docs/superpowers/plans, docs/security/SECURITY_AUDIT_2026-04-22.md]
 see_also: [security, dev-mock-mode, docker]
 ---
 # Decision log — specs, plans, audits
@@ -12,7 +12,7 @@ see_also: [security, dev-mock-mode, docker]
 
 | Date | Decision | Why | Documents |
 |---|---|---|---|
-| 2026-02-15 | first security review | CSP, cookie flags, CSV injection findings | `ISSUE.md` |
+| 2026-02-15 | first security review | CSP, cookie flags, CSV injection findings (all fixed) | `ISSUE.md`, removed 2026-12; see git history |
 | 2026-04-10 | styling update: 24 h loading-screen gate, event-detail redesign (banner header, two-column layout, details sidebar, participants), new overview cards with gradient placeholders and series cards | modern, consistent event pages | [spec](../../superpowers/specs/2026-04-10-styling-update-design.md), [plan](../../superpowers/plans/2026-04-10-styling-update.md) |
 | 2026-04-11 | debug mode (`DEBUG_MODE`, request logging, `#debug` styling guide) | developer insight without production noise | [spec](../../superpowers/specs/2026-04-11-debug-mode-design.md), [plan](../../superpowers/plans/2026-04-11-debug-mode.md) |
 | 2026-04-22 | full security audit with PoC | 28 findings, status tracked in [security](../concepts/security.md) | [audit](../../security/SECURITY_AUDIT_2026-04-22.md) |
