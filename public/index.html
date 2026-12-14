@@ -142,6 +142,15 @@
       </div>
     </div>
 
+    <!-- SERVICE STATUS BANNER (core/service-status.js): a service DEMS depends on has a problem -->
+    <div id="service-status-banner" class="service-status-banner is-hidden" role="status">
+      <div class="container d-flex align-items-center justify-content-center gap-2 py-2">
+        <i class="bi bi-cloud-slash" aria-hidden="true"></i>
+        <span id="service-status-banner-text" class="service-status-text"></span>
+        <button type="button" class="btn btn-sm btn-link service-status-dismiss" data-click="dismissServiceBanner">Ausblenden</button>
+      </div>
+    </div>
+
     <!-- PANIC MODE LOCKDOWN OVERLAY -->
     <div id="panic-lockdown-overlay" class="panic-lockdown-overlay is-hidden">
       <div class="panic-lockdown-content text-center">
@@ -277,6 +286,9 @@
                 <li><i class="bi bi-check2-circle" aria-hidden="true"></i><span>Anmelden mit einem Klick, auf der Website oder direkt in Discord.</span></li>
                 <li><i class="bi bi-bell" aria-hidden="true"></i><span>Erinnerungen per Discord-DM, damit du nichts verpasst.</span></li>
               </ul>
+              <div class="alert alert-warning text-start is-hidden" id="login-service-notice" role="status">
+                <i class="bi bi-cloud-slash me-2" aria-hidden="true"></i><span id="login-service-notice-text"></span>
+              </div>
               <div class="login-actions">
                 <a href="/auth/discord" class="btn btn-discord btn-lg px-5 mb-3">
                   <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="currentColor" viewBox="0 0 16 16"
@@ -1091,6 +1103,17 @@
               <div class="glass-card system-card">
                 <h4 class="system-card-title"><i class="bi bi-activity me-2" aria-hidden="true"></i>Status</h4>
                 <div class="system-status-list" id="system-status-list"></div>
+              </div>
+              <div class="glass-card system-card" id="system-service-card">
+                <h4 class="system-card-title"><i class="bi bi-heart-pulse me-2" aria-hidden="true"></i>Dienste</h4>
+                <p class="text-secondary small">DEMS prüft jede Minute, ob Discord, der Bot, die Datenbank und die KI erreichbar sind. Mitglieder sehen bei einer Störung einen Hinweis.</p>
+                <div class="system-status-list" id="system-service-list"></div>
+                <div class="d-flex align-items-center gap-2 mt-3">
+                  <button type="button" class="btn btn-sm btn-outline-secondary" id="system-service-check" data-click="checkServicesNow">
+                    <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>Jetzt prüfen
+                  </button>
+                  <span class="text-secondary small" id="system-service-checked"></span>
+                </div>
               </div>
             </section>
             <section class="settings-panel is-hidden" id="system-panel-discord" aria-labelledby="system-panel-discord-title">

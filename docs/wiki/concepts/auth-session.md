@@ -30,6 +30,8 @@ sequenceDiagram
   S-->>B: session user (isNewUser once)
 ```
 
+Discord answering the token exchange with 5xx/429, or not reachable at all, redirects to `/?error=discord_unavailable` („Discord ist gerade nicht erreichbar …“) and reports the failure to the [service-status](service-status.md) monitor; a successful exchange reports success.
+
 ## Session
 
 - Store: `PersistentSessionStore` (`utils/sessionStore.js`) in the collection `sessions` → logins survive restarts and deploys. Write-through memory cache: the database is read only for sessions this process does not know yet (after a restart). No `touch` (express-session would call it on every unchanged request = one write each), so a session expires with its cookie, 24 h after its last change. One process only: the cache is the source of truth.

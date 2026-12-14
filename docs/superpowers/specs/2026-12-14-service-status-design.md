@@ -43,7 +43,8 @@ Dev mock mode makes no network requests: `discordApi` is `ok` with the detail
 
 - Login page: `#login-service-notice` (`.alert-warning`) above the login button when
   `discordLogin` or `discordApi` has a problem.
-- Logged in: `#service-status-banner` below the maintenance banners with the member
+- Logged in: `#service-status-banner` fixed at the bottom edge (the maintenance banners
+  sit below the navbar, so the two never cover each other) with the member
   message of each affected service; admins get a link to System › Übersicht. It can be
   hidden for the session ("Ausblenden"); a new problem shows it again.
 - OAuth callback: a network error or a 5xx/429 of Discord during the token exchange

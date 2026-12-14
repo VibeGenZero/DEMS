@@ -20,6 +20,7 @@ see_also: [request-lifecycle, add-api-endpoint]
 | GET | `/calendar/<token>.ics` (calendar subscription of one member, iCalendar; no session, the secret in the path is the key; own rate limits; unknown links 404) | — |
 | GET | `/api/csrf-token` | — |
 | GET | `/api/maintenance/status` | — |
+| GET | `/api/status` (service status for members: `{ overall, services: [{ id, label, state, message }] }`, [service-status](../concepts/service-status.md)) | — |
 | GET | `/api/privacy` (#138: current privacy policy `{ markdown, version, updatedAt }`, 404 without one) | — |
 | GET | `/api/server-info` (`{ serverName, iconUrl, guildId, debugMode, boot: { text } (boot screen text, `utils/bootText.js`; `DEM_SYSTEM` in the error fallback), ai: { memberAssistant, assistantName, teaserText, adminAssistant } }`; `ai` also in the error fallback, all off) | —
 | GET | `/api/updates` | — |
@@ -32,7 +33,7 @@ see_also: [request-lifecycle, add-api-endpoint]
 
 ## /api/setup — setup wizard (#138, `routes/setup.js`, [security](../concepts/security.md#first-run-setup-138))
 
-Only in setup mode (afterwards 409 `Die Einrichtung ist bereits abgeschlossen.`); `P` = session that entered the setup PIN (else 403). In setup mode every other `/api/*` and `/auth/*` path except `/api/csrf-token`, `/api/server-info`, `/api/maintenance/status`, `/api/privacy` and `/api/updates` answers 503 `{ error: 'DEMS ist noch nicht eingerichtet.', setupRequired: true }`.
+Only in setup mode (afterwards 409 `Die Einrichtung ist bereits abgeschlossen.`); `P` = session that entered the setup PIN (else 403). In setup mode every other `/api/*` and `/auth/*` path except `/api/csrf-token`, `/api/server-info`, `/api/maintenance/status`, `/api/status`, `/api/privacy` and `/api/updates` answers 503 `{ error: 'DEMS ist noch nicht eingerichtet.', setupRequired: true }`.
 
 | Method | Path | Guard |
 |---|---|---|
@@ -97,7 +98,7 @@ Only in setup mode (afterwards 409 `Die Einrichtung ist bereits abgeschlossen.`)
 | Method | Path |
 |---|---|
 | GET | `/api/admin/roles`, `/channels`, `/stats`, `/all-events`, `/import/discord-events` |
-| GET | `/api/admin/ai/settings`, `/api/admin/ai/usage` (AI integration), `/api/admin/system/settings`, `/system/invite-url` (#138), `/system/update-status` (newest GitHub release vs. running version), `/api/admin/boot-text` (`{ mode, customText }`) |
+| GET | `/api/admin/ai/settings`, `/api/admin/ai/usage` (AI integration), `/api/admin/system/settings`, `/system/invite-url` (#138), `/system/update-status` (newest GitHub release vs. running version), `/system/service-status` (service monitor, [service-status](../concepts/service-status.md)), `/api/admin/boot-text` (`{ mode, customText }`) |
 | PUT | `/api/admin/ai/settings` (behaviour settings, no password), `/api/admin/system/settings` (#138, needs `password` = admin reset password), `/api/admin/privacy` (#138, `{ markdown }`), `/api/admin/boot-text` (`{ mode, customText }`, no password) |
 | POST | `/api/admin/ai/test`, `/api/admin/ai/models` (typed, unsaved connection values; test always answers 200) |
 | POST | `/api/admin/ai/event-draft` (`{ message, draft, history }` → `{ patch, reply, questions }`), `/api/admin/ai/text` (`{ kind, draft }` → `{ text }`) — editor assistant, 404 while `adminAssistant` is off, nothing saved |
