@@ -3527,9 +3527,46 @@ a#info-version {
   top: 96px;
 }
 
+/* Date pickers of the maintenance dialog open inside the dialog (flatpickr
+   `static`), else the dialog's focus trap takes the focus from the time fields */
+.maintenance-modal .flatpickr-wrapper {
+  display: block;
+}
+
 @keyframes maintenance-pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.85; }
+}
+
+/* Service status (core/service-status.js): at the bottom edge, so it never covers the
+   maintenance banners below the navbar */
+.service-status-banner {
+  background: var(--warning-fill);
+  color: var(--on-warning);
+  font-size: var(--font-size-sm);
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: var(--z-banner);
+}
+
+.service-status-text {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-8);
+}
+
+.service-status-banner a,
+.service-status-banner .service-status-dismiss {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.service-status-dismiss {
+  flex-shrink: 0;
+  padding: 0;
 }
 
 .panic-lockdown-overlay {

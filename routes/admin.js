@@ -6,6 +6,7 @@ const {
     query, where, orderBy, writeBatch
 } = require('../firebaseAdmin');
 const { requireAuth, requireAdmin, safeEqual } = require('../middleware/auth');
+const { normalizeMaintenanceWindow } = require('../middleware/maintenance');
 const { csvCell } = require('../utils/csv');
 const { checkEventFields, validateEvent, validateRegStatus, validateBotMessages } = require('../middleware/validators');
 const { MAX_TEMPLATES, pickTemplateSettings, normalizeTemplateName, nameTaken } = require('../utils/eventTemplates');
@@ -2143,14 +2144,17 @@ router.put('/maintenance', async (req, res) => {
             plannedMaintenanceEnd, plannedMaintenanceText
         } = req.body;
 
+        const plannedWindow = normalizeMaintenanceWindow(plannedMaintenanceStart, plannedMaintenanceEnd);
+        if (plannedWindow.error) return res.status(400).json({ error: plannedWindow.error });
+
         const settings = {
             warningEnabled: !!warningEnabled,
             warningText: (warningText || '').substring(0, 500),
             loginDisabled: !!loginDisabled,
             registrationDisabled: !!registrationDisabled,
             plannedMaintenance: !!plannedMaintenance,
-            plannedMaintenanceStart: plannedMaintenanceStart || '',
-            plannedMaintenanceEnd: plannedMaintenanceEnd || '',
+            plannedMaintenanceStart: plannedWindow.start,
+            plannedMaintenanceEnd: plannedWindow.end,
             plannedMaintenanceText: (plannedMaintenanceText || '').substring(0, 500),
             updatedAt: new Date().toISOString(),
             updatedBy: req.session.user.id

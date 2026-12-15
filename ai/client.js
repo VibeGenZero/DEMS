@@ -87,7 +87,32 @@ function getAiClient({ admin = false, overrides = null, env = process.env } = {}
     if (entry.adapter === 'mock') adapter = mockAdapter.create(adapterArgs);
     else if (entry.adapter === 'anthropic') adapter = anthropicAdapter.create(adapterArgs);
     else adapter = openaiAdapter.create(adapterArgs);
-    return { provider: settings.provider, model: settings.model, chat: adapter.chat, listModels: adapter.listModels };
+    // Requests with the stored settings tell the status monitor how the provider is doing;
+    // a connection test with unsaved values does not
+    const chat = overrides ? adapter.chat : reportingChat(adapter.chat);
+    return { provider: settings.provider, model: settings.model, chat, listModels: adapter.listModels };
+}
+
+// Provider errors that say nothing about the provider's health (our own guard, an empty answer)
+const NOT_A_SERVICE_PROBLEM = new Set(['blocked_address', 'empty_answer']);
+
+/** chat() that reports success and provider failures to the service monitor (utils/serviceStatus.js). */
+function reportingChat(chat) {
+    return async (...args) => {
+        // Required here: the monitor loads this file for its AI check
+        const { reportServiceResult } = require('../utils/serviceStatus');
+        try {
+            const answer = await chat(...args);
+            reportServiceResult('ai', { ok: true });
+            return answer;
+        } catch (err) {
+            const code = err instanceof AiError ? err.code : 'unreachable';
+            if (!(err && err.name === 'AbortError') && !NOT_A_SERVICE_PROBLEM.has(code)) {
+                reportServiceResult('ai', { ok: false, detail: AI_ERROR_MESSAGES[code] || AI_ERROR_MESSAGES.provider_error });
+            }
+            throw err;
+        }
+    };
 }
 
 /**
