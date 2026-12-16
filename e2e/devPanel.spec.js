@@ -78,3 +78,37 @@ test('the release tile plans a maintenance and ends it', async ({ page }) => {
         await page.evaluate(() => window.dems.api('DELETE', '/api/dev/maintenance'));
     }
 });
+
+test('the css picker names the element and its tokens', async ({ page }) => {
+    const errors = watchErrors(page);
+    await loginAs(page, 'member');
+    const panel = await openPanel(page);
+    const tile = panel.locator('#dev-tile-picker');
+    await tile.locator('[data-click="devPick"]').click();
+    await expect(panel).toBeHidden();
+    // The picker takes the innermost element under the pointer: the name inside the brand link
+    const brand = page.locator('#nav-brand-name');
+    await brand.click();
+    await expect(panel).toBeVisible();
+    await expect(tile.locator('.dev-pick-selector')).toHaveText('#nav-brand-name');
+    await expect(tile.locator('.dev-pick-token').first()).toContainText('--');
+
+    await tile.locator('#dev-pick-style').fill('opacity: 0.5');
+    await tile.locator('[data-click="devPickApply"]').click();
+    expect(await brand.evaluate(element => getComputedStyle(element).opacity)).toBe('0.5');
+    await tile.locator('[data-click="devPickReset"]').click();
+    expect(await brand.evaluate(element => getComputedStyle(element).opacity)).toBe('1');
+    // Picking did not follow the link: the page is still the event overview
+    await expect(page.locator('#events-section')).toBeVisible();
+    expect(errors).toEqual([]);
+});
+
+test('Escape cancels picking and brings the panel back', async ({ page }) => {
+    await loginAs(page, 'member');
+    const panel = await openPanel(page);
+    await panel.locator('#dev-tile-picker [data-click="devPick"]').click();
+    await expect(panel).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeVisible();
+    await expect(page.locator('.dev-pick-outline')).toHaveCount(0);
+});

@@ -120,6 +120,55 @@
   color: var(--text-secondary);
 }
 
+/* CSS picker: outline while picking, sized by the script (CSSOM) */
+.dev-pick-outline {
+  position: fixed;
+  z-index: var(--z-overlay);
+  pointer-events: none;
+  border: 2px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--accent-tint-1);
+}
+
+.dev-pick-probe {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.dev-pick-selector {
+  display: block;
+  margin-bottom: var(--space-8);
+  color: var(--accent-text);
+  font-size: var(--font-size-xs);
+  word-break: break-all;
+}
+
+.dev-pick-table {
+  width: 100%;
+  margin-bottom: var(--space-8);
+  font-size: var(--font-size-xs);
+}
+
+.dev-pick-table th,
+.dev-pick-table td {
+  padding: var(--space-4) var(--space-8) var(--space-4) 0;
+  vertical-align: top;
+  color: var(--text-secondary);
+}
+
+.dev-pick-table .dev-pick-token {
+  color: var(--accent-text);
+}
+
+.dev-pick-table .dev-pick-raw {
+  color: var(--text-muted);
+}
+
+.dev-pick-actions {
+  margin-top: var(--space-8);
+}
+
 @media (max-width: 991.98px) {
   .dev-tile-wide {
     grid-column: auto;
