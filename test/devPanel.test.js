@@ -147,3 +147,26 @@ test('a reset reseeds and keeps the developer logged in', async () => {
     const events = await json(await client.request('/api/events'));
     assert.ok(events.data.some(event => String(event.id).startsWith('dev-event')));
 });
+
+test('the console page may eval, the app page may not', async () => {
+    const client = createClient(server.baseUrl);
+    const consolePage = await client.request('/dev/console/');
+    assert.equal(consolePage.status, 200);
+    const consoleCsp = consolePage.headers.get('content-security-policy');
+    assert.match(consoleCsp, /script-src 'self' 'unsafe-eval'/);
+    assert.match(consoleCsp, /frame-ancestors 'self'/);
+    assert.match(await consolePage.text(), /id="dev-console"/);
+
+    const script = await client.request('/dev/console/console.js');
+    assert.equal(script.status, 200);
+    assert.match(script.headers.get('content-security-policy'), /unsafe-eval/);
+
+    const appCsp = (await client.request('/')).headers.get('content-security-policy');
+    assert.doesNotMatch(appCsp, /unsafe-eval/);
+    assert.match(appCsp, /frame-src 'self'/);
+});
+
+test('the console page has no inline script or style', async () => {
+    const html = await (await createClient(server.baseUrl).request('/dev/console/')).text();
+    assert.doesNotMatch(html, /<style|\sstyle=|<script(?![^>]*\ssrc=)/);
+});

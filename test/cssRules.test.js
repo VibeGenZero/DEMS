@@ -8,7 +8,8 @@ const { readCss, parseRules, readTokens, RAW_VALUE_CHECKS } = require('./cssSour
 const CSS_DIR = path.join(REPO_ROOT, 'public', 'css');
 const INDEX_HTML = fs.readFileSync(path.join(REPO_ROOT, 'public', 'index.html'), 'utf8');
 // Stylesheets that build on the tokens and must not contain raw values
-const STYLED = ['components.css', 'style.css'].filter(name => fs.existsSync(path.join(CSS_DIR, name)));
+// The dev panel's stylesheets follow the same rules (paths relative to public/css)
+const STYLED = ['components.css', 'style.css', 'dev-panel.css', '../../dev/console/console.css'].filter(name => fs.existsSync(path.join(CSS_DIR, name)));
 // Stylesheets in the order index.html must load them
 const LOAD_ORDER = ['/vendor/bootstrap/bootstrap.min.css', '/css/tokens.css?v=3', '/css/components.css?v=3', '/css/style.css?v=3'];
 
