@@ -1,0 +1,99 @@
+/* Dev panel (public/js/dev/panel.js, dev mock mode only): loaded by the panel itself.
+   Values only from tokens.css; components from components.css. */
+
+/* Left edge above the service banner: the AI assistant bubble sits bottom right */
+.dev-panel-button {
+  position: fixed;
+  left: var(--space-16);
+  bottom: calc(var(--space-64) + var(--space-16));
+  z-index: var(--z-sticky);
+  box-shadow: var(--shadow-md);
+}
+
+.dev-panel-dialog {
+  max-width: min(1400px, 96vw);
+}
+
+.dev-panel-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  font-size: var(--font-size-lg);
+}
+
+.dev-panel .modal-header {
+  gap: var(--space-12);
+}
+
+.dev-panel .modal-header .btn-close {
+  margin-left: auto;
+}
+
+.dev-panel-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: var(--space-16);
+  align-items: start;
+}
+
+.dev-tile {
+  padding: var(--space-16);
+  min-width: 0;
+}
+
+.dev-tile-wide {
+  grid-column: span 2;
+}
+
+.dev-tile-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  margin: 0 0 var(--space-12);
+  font-size: var(--font-size-md);
+  color: var(--text-primary);
+}
+
+.dev-tile-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  margin-bottom: var(--space-8);
+}
+
+.dev-tile-label {
+  margin: var(--space-8) 0 var(--space-4);
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+
+.dev-tile-note {
+  margin: 0 0 var(--space-8);
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+}
+
+.dev-tile-error {
+  margin: 0;
+  color: var(--danger);
+}
+
+.dev-tile-pre {
+  max-height: 320px;
+  overflow: auto;
+  margin: 0 0 var(--space-8);
+  padding: var(--space-8);
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+@media (max-width: 991.98px) {
+  .dev-tile-wide {
+    grid-column: auto;
+  }
+}
