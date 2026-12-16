@@ -169,6 +169,74 @@
   margin-top: var(--space-8);
 }
 
+/* Code executor, API tester, request log */
+.dev-console-frame {
+  display: block;
+  width: 100%;
+  height: 320px;
+  margin-bottom: var(--space-8);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.dev-api-line {
+  flex-wrap: nowrap;
+}
+
+.dev-api-method {
+  width: auto;
+}
+
+.dev-api-body {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--font-size-xs);
+}
+
+.dev-api-status {
+  align-self: center;
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+}
+
+.dev-request-list {
+  max-height: 320px;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dev-request {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-4) 0;
+  border: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  background: none;
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+  text-align: left;
+}
+
+.dev-request:hover,
+.dev-request:focus-visible {
+  color: var(--text-primary);
+}
+
+.dev-request-line {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dev-request .dev-tile-note {
+  margin: 0;
+}
+
 @media (max-width: 991.98px) {
   .dev-tile-wide {
     grid-column: auto;

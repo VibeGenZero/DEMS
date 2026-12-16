@@ -112,3 +112,51 @@ test('Escape cancels picking and brings the panel back', async ({ page }) => {
     await expect(panel).toBeVisible();
     await expect(page.locator('.dev-pick-outline')).toHaveCount(0);
 });
+
+async function runInConsole(page, code) {
+    const frame = page.frameLocator('#dev-tile-console iframe');
+    // The console script marks the page once its listeners are in place
+    await expect(frame.locator('body[data-ready="true"]')).toHaveCount(1);
+    const input = frame.locator('#dev-console-input');
+    await input.fill(code);
+    await input.press('Enter');
+    return frame.locator('#dev-console-output li.dev-console-result').last();
+}
+
+test('the console runs code against the app', async ({ page }) => {
+    const errors = watchErrors(page);
+    await loginAs(page, 'member');
+    await openPanel(page);
+    await expect(await runInConsole(page, '1+1')).toHaveText('2');
+    const username = await page.evaluate(() => window.dems.state.currentUser.username);
+    await expect(await runInConsole(page, 'dems.state.currentUser.username')).toHaveText(JSON.stringify(username));
+    await expect(await runInConsole(page, 'await Promise.resolve(41) + 1')).toHaveText('42');
+    await expect(await runInConsole(page, '$("#user-name")')).toContainText('<span#user-name');
+    expect(errors).toEqual([]);
+});
+
+test('the console survives errors and cycles', async ({ page }) => {
+    await loginAs(page, 'member');
+    await openPanel(page);
+    await expect(await runInConsole(page, "throw new Error('kaputt')")).toHaveText('Error: kaputt');
+    await expect(await runInConsole(page, "Promise.reject(new Error('weg'))")).toHaveText('Error: weg');
+    await expect(await runInConsole(page, '(() => { const a = {}; a.a = a; return a; })()')).toContainText('[Zirkulär]');
+    await expect(await runInConsole(page, '2*3')).toHaveText('6');
+    await expect(await runInConsole(page, 'const x = 5; x * 2')).toHaveText('10');
+});
+
+test('the API tester sends and the request log records', async ({ page }) => {
+    await loginAs(page, 'member');
+    const panel = await openPanel(page);
+    const api = panel.locator('#dev-tile-api');
+    await api.locator('#dev-api-method').selectOption('GET');
+    await api.locator('#dev-api-path').fill('/api/events');
+    await api.locator('[data-click="devApiSend"]').click();
+    await expect(api.locator('.dev-api-status')).toContainText('200');
+    await expect(panel.locator('#dev-tile-requests')).toContainText('GET /api/events');
+
+    await api.locator('#dev-api-method').selectOption('POST');
+    await api.locator('#dev-api-body').fill('{kaputt');
+    await api.locator('[data-click="devApiSend"]').click();
+    await expect(api.locator('.dev-api-status')).toHaveText('Ungültiges JSON im Body.');
+});
