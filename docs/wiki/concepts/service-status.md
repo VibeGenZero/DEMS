@@ -3,7 +3,7 @@ id: service-status
 title: Service status monitor
 type: concept
 tags: [status, outage, discord, oauth, bot, database, ai, banner, monitoring]
-sources: [utils/serviceStatus.js, server.js, routes/adminSystem.js, routes/auth.js, ai/client.js, public/js/core/service-status.js, public/js/admin/system-services.js, test/serviceStatus.test.js, test/serviceStatusRoutes.test.js, test/serviceStatusView.test.js]
+sources: [utils/serviceStatus.js, dev/simulation.js, server.js, routes/adminSystem.js, routes/auth.js, ai/client.js, public/js/core/service-status.js, public/js/admin/system-services.js, test/serviceStatus.test.js, test/serviceStatusRoutes.test.js, test/serviceStatusView.test.js]
 depends_on: [server, routes-admin]
 see_also: [auth-session, maintenance-mode, discord-integration, ai-integration, frontend-app]
 ---
@@ -26,6 +26,8 @@ States `ok`, `degraded`, `down`, `unknown`, `off` (not configured; never shown t
 ## Runtime
 
 `createServiceMonitor({ checks, now, log, checkTimeoutMs })` (tests) and `serviceMonitor()` (the app's instance); `startServiceMonitor()` in `server.js` after the bot (every 60 s, `unref`), `serviceMonitor().stop()` in `gracefulShutdown`. `reportServiceResult(id, { ok, detail })` is the passive entry point.
+
+Dev mock mode: every check reports ok (no network). The dev panel simulates outages: `serviceMonitor()` wraps the checks with `wrapChecks` from `dev/simulation.js`; `PUT /api/dev/services/:id` sets `degraded`/`down` (detail „Simuliert (Dev-Panel)“) or clears with `ok` and runs the checks at once ([dev-mock-mode](../modules/dev-mock-mode.md#dev-panel)).
 
 ## API
 

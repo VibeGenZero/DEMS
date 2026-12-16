@@ -3,7 +3,7 @@ id: run-and-debug
 title: How to run and debug DEMS locally
 type: howto
 tags: [howto, local, development, debug, mock, docker, troubleshooting]
-sources: [package.json, dev/start.js, utils/debugLog.js, compose.dev.yaml, server.js]
+sources: [package.json, public/js/dev/panel.js, dev/start.js, utils/debugLog.js, compose.dev.yaml, server.js]
 depends_on: [configuration, dev-mock-mode]
 see_also: [docker, testing, known-issues]
 ---
@@ -30,6 +30,10 @@ Nodemon ignores `data/`, `public/`, `docs/`, `landing/`, `test/` — frontend ed
 ## Useful data in mock mode
 
 Personas `admin`, `raider`, `member`, `newbie` (`/auth/dev-login/<id>`); check-in code of the running event `DEMO42`; admin reset/panic password `dev`; event ids `dev-event-*` (see `EVENT_ID` in `dev/seedData.js`).
+
+## Dev panel (mock mode)
+
+`DEBUG_MODE=true npm run dev:mock` → log in with a persona → button at the left edge or `Ctrl+Shift+D`. One dialog, no submenus: switch persona, jump to any section, simulate service outages and a planned maintenance (tile „Neu in <Version>“), CSS picker with token matching, JavaScript console against the app (`dems.state`, `$`, `$$`, `await`), API tester with CSRF token, the app's last requests, toasts/theme/DB reset. Only in mock mode, never in production. Details and how a release adds its actions: [dev-mock-mode](../modules/dev-mock-mode.md#dev-panel).
 
 ## Debugging
 
