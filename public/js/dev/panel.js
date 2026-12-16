@@ -53,9 +53,12 @@ function modal() {
 export function hidePanel() {
     return new Promise(resolve => {
         const element = document.getElementById(PANEL_ID);
-        if (!element.classList.contains('show')) return resolve();
+        // _isShown is set at show() already; the class "show" only after the backdrop faded in
+        if (!modal()._isShown) return resolve();
         element.addEventListener('hidden.bs.modal', () => resolve(), { once: true });
-        modal().hide();
+        // Bootstrap ignores hide() while the dialog still fades in: hide once it is shown
+        if (modal()._isTransitioning) element.addEventListener('shown.bs.modal', () => modal().hide(), { once: true });
+        else modal().hide();
     });
 }
 
@@ -86,14 +89,21 @@ export async function refreshTile(id) {
     if (hadFocus && !body.contains(document.activeElement)) document.getElementById(PANEL_ID).focus();
 }
 
+/**
+ * Draw the tiles. The grid is built once; tiles with `keep` (the console
+ * iframe) are drawn only the first time, so their content survives reopening.
+ */
 function renderGrid() {
     const grid = document.getElementById('dev-panel-grid');
-    grid.innerHTML = tiles().map(tile => `
+    const firstTime = grid.childElementCount === 0;
+    if (firstTime) grid.innerHTML = tiles().map(tile => `
         <section class="card dev-tile${tile.wide ? ' dev-tile-wide' : ''}" id="dev-tile-${escapeHtml(tile.id)}">
           <h3 class="dev-tile-title"><i class="bi bi-${escapeHtml(tile.icon)}" aria-hidden="true"></i> ${escapeHtml(tile.title)}</h3>
           <div class="dev-tile-body"></div>
         </section>`).join('');
-    return Promise.all(tiles().map(tile => renderTile(tile, grid.querySelector(`#dev-tile-${tile.id} .dev-tile-body`))));
+    return Promise.all(tiles()
+        .filter(tile => firstTime || !tile.keep)
+        .map(tile => renderTile(tile, grid.querySelector(`#dev-tile-${tile.id} .dev-tile-body`))));
 }
 
 function openPanel() {

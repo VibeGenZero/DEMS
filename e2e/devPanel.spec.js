@@ -1,11 +1,11 @@
 /**
  * Dev panel (docs/superpowers/specs/2026-12-16-dev-panel-design.md): the
  * mock-mode toolbox opens from its button and Ctrl+Shift+D and shows every
- * tool at once.
+ * tool at once. Tests that change server state (simulated outage, planned
+ * maintenance) live in e2e/devPanelState.spec.js, which runs after all others.
  */
 const { test, expect } = require('@playwright/test');
 const { watchErrors, loginAs, waitForDialog } = require('./helpers');
-const { releases } = require('../updates.json');
 
 async function openPanel(page) {
     await page.locator('#dev-panel-button').click();
@@ -43,40 +43,6 @@ test('the jump tile opens a section', async ({ page }) => {
     await panel.locator('#dev-tile-jump [data-hash="#profile"]').click();
     await expect(panel).toBeHidden();
     await expect(page.locator('#profile-section')).toBeVisible();
-});
-
-test('simulating a Discord-API outage shows the member banner', async ({ page }) => {
-    const errors = watchErrors(page);
-    await loginAs(page, 'member');
-    const panel = await openPanel(page);
-    const tile = panel.locator('#dev-tile-release');
-    await expect(tile.locator('.dev-tile-title')).toContainText(`Neu in ${releases[0].version}`);
-    const row = tile.locator('[data-service="discordApi"]');
-    try {
-        await row.locator('[data-state="down"]').click();
-        await expect(row.locator('[data-state="down"]')).toHaveClass(/active/);
-        await page.keyboard.press('Escape');
-        await expect(panel).toBeHidden();
-        await expect(page.locator('#service-status-banner')).toBeVisible();
-        await expect(page.locator('#service-status-banner')).toContainText('Discord antwortet gerade nicht zuverlässig');
-    } finally {
-        await page.evaluate(() => window.dems.api('PUT', '/api/dev/services/discordApi', { state: 'ok' }));
-    }
-    expect(errors).toEqual([]);
-});
-
-test('the release tile plans a maintenance and ends it', async ({ page }) => {
-    await loginAs(page, 'member');
-    const panel = await openPanel(page);
-    const tile = panel.locator('#dev-tile-release');
-    try {
-        await tile.locator('[data-click="devMaintenance"][data-minutes="2"]').click();
-        await expect(tile).toContainText('Wartung geplant');
-        await page.keyboard.press('Escape');
-        await expect(page.locator('#planned-maintenance-banner')).toBeVisible();
-    } finally {
-        await page.evaluate(() => window.dems.api('DELETE', '/api/dev/maintenance'));
-    }
 });
 
 test('the css picker names the element and its tokens', async ({ page }) => {
@@ -159,4 +125,51 @@ test('the API tester sends and the request log records', async ({ page }) => {
     await api.locator('#dev-api-body').fill('{kaputt');
     await api.locator('[data-click="devApiSend"]').click();
     await expect(api.locator('.dev-api-status')).toHaveText('Ungültiges JSON im Body.');
+});
+
+test('the API tester refuses a body on GET and reports send errors in the tile', async ({ page }) => {
+    await loginAs(page, 'member');
+    const panel = await openPanel(page);
+    const api = panel.locator('#dev-tile-api');
+    await api.locator('#dev-api-method').selectOption('GET');
+    await api.locator('#dev-api-body').fill('{"a": 1}');
+    await api.locator('[data-click="devApiSend"]').click();
+    await expect(api.locator('.dev-api-status')).toHaveText('GET-Anfragen haben keinen Body.');
+
+    await api.locator('#dev-api-method').selectOption('POST');
+    await page.route('**/api/dev/state', route => route.abort());
+    await api.locator('#dev-api-path').fill('/api/dev/state');
+    await api.locator('[data-click="devApiSend"]').click();
+    await expect(api.locator('.dev-api-status')).toContainText('Fehler:');
+});
+
+test('a click right after opening still reaches the panel action', async ({ page }) => {
+    await loginAs(page, 'member');
+    // Open and close once, so the tiles exist when the dialog opens again
+    const panel = await openPanel(page);
+    await expect(panel.locator('#dev-tile-jump [data-hash="#profile"]')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#dev-panel')).toBeHidden();
+    // Click the jump button while the dialog still fades in (Playwright's own click would wait for it)
+    const clickedWhileOpening = await page.evaluate(() => {
+        document.getElementById('dev-panel-button').click();
+        const modal = window.bootstrap.Modal.getInstance(document.getElementById('dev-panel'));
+        const transitioning = modal._isTransitioning;
+        document.querySelector('#dev-tile-jump [data-hash="#profile"]').click();
+        return transitioning;
+    });
+    expect(clickedWhileOpening).toBe(true);
+    await expect(page.locator('#profile-section')).toBeVisible();
+    await expect(page.locator('#dev-panel')).toBeHidden();
+});
+
+test('the console keeps its output when the panel is closed and opened again', async ({ page }) => {
+    await loginAs(page, 'member');
+    await openPanel(page);
+    await expect(await runInConsole(page, '20+22')).toHaveText('42');
+    await page.locator('#dev-panel .btn-close').click();
+    await expect(page.locator('#dev-panel')).toBeHidden();
+    await openPanel(page);
+    const frame = page.frameLocator('#dev-tile-console iframe');
+    await expect(frame.locator('#dev-console-output li.dev-console-result').last()).toHaveText('42');
 });

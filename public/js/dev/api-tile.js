@@ -79,7 +79,8 @@ function renderRequests() {
 }
 
 export const API_TILES = [
-    { id: 'console', title: 'Code-Ausführer', icon: 'terminal', wide: true, render: renderConsole },
+    // keep: the iframe is drawn once, so the console output survives closing the panel
+    { id: 'console', title: 'Code-Ausführer', icon: 'terminal', wide: true, keep: true, render: renderConsole },
     { id: 'api', title: 'API-Tester', icon: 'send', render: renderApi },
     { id: 'requests', title: 'Letzte Requests', icon: 'activity', render: renderRequests }
 ];
@@ -102,14 +103,24 @@ async function sendRequest() {
             return refreshTile('api');
         }
     }
+    if (body !== undefined && tester.method === 'GET') {
+        tester.status = 'GET-Anfragen haben keinen Body.';
+        tester.answer = '';
+        return refreshTile('api');
+    }
     if (!tester.path.startsWith('/')) {
         tester.status = 'Der Pfad muss mit / beginnen.';
         tester.answer = '';
         return refreshTile('api');
     }
-    const { status, ms, data } = await devApi(tester.method, tester.path, body);
-    tester.status = `${status} · ${ms} ms`;
-    tester.answer = typeof data === 'string' ? data : JSON.stringify(data, null, 2);
+    try {
+        const { status, ms, data } = await devApi(tester.method, tester.path, body);
+        tester.status = `${status} · ${ms} ms`;
+        tester.answer = typeof data === 'string' ? data : JSON.stringify(data, null, 2);
+    } catch (err) {
+        tester.status = `Fehler: ${err.message}`;
+        tester.answer = '';
+    }
     return refreshTile('api');
 }
 
