@@ -92,6 +92,34 @@
   word-break: break-word;
 }
 
+.dev-release-item {
+  padding: var(--space-12) 0;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.dev-release-title {
+  margin: 0 0 var(--space-4);
+  font-size: var(--font-size-sm);
+  color: var(--text-primary);
+}
+
+.dev-service-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
+.dev-service-row .dev-tile-row {
+  margin-bottom: var(--space-4);
+}
+
+.dev-service-name {
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+}
+
 @media (max-width: 991.98px) {
   .dev-tile-wide {
     grid-column: auto;

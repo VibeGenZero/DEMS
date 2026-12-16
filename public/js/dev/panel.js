@@ -79,7 +79,11 @@ async function renderTile(tile, body) {
 export async function refreshTile(id) {
     const tile = tiles().find(entry => entry.id === id);
     const body = document.querySelector(`#dev-tile-${id} .dev-tile-body`);
-    if (tile && body) await renderTile(tile, body);
+    if (!tile || !body) return;
+    const hadFocus = body.contains(document.activeElement);
+    await renderTile(tile, body);
+    // The focused button is gone with the redraw: keep the focus in the dialog, so Escape still closes it
+    if (hadFocus && !body.contains(document.activeElement)) document.getElementById(PANEL_ID).focus();
 }
 
 function renderGrid() {
