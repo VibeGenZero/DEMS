@@ -258,6 +258,8 @@ app.use(privacyGate);
 // ── Routes ──────────────────────────────────────────────────────────────
 // Dev mock mode: persona login instead of Discord OAuth2 (see dev/devAuth.js)
 if (IS_MOCK_MODE) app.use('/auth', require('./dev/devAuth'));
+// Dev mock mode: the API behind the dev panel (dev/devRoutes.js)
+if (IS_MOCK_MODE) app.use('/api/dev', require('./dev/devRoutes'));
 app.use('/auth', require('./routes/auth'));
 app.use('/api/events', require('./routes/eventAsk'));
 app.use('/api/events', require('./routes/events'));
@@ -330,7 +332,8 @@ app.get('/api/server-info', async (req, res) => {
         info = { serverName: 'DEMS', iconUrl: null, guildId: '', debugMode, boot: { text: BOOT_TEXT_DEFAULT } };
         ai = { memberAssistant: false, assistantName: '', teaserText: '', adminAssistant: false };
     }
-    res.json({ ...info, ai });
+    // The frontend loads the dev panel only on this flag (public/js/dev/panel.js)
+    res.json({ ...info, ai, ...(IS_MOCK_MODE ? { devMock: true } : {}) });
 });
 
 // Privacy policy of this installation (#138): public, linked from the login page
