@@ -127,7 +127,7 @@ test('hook list matches plugin-sdk/hooks', () => {
 
 test('guard: official plugins scan to their manifest', () => {
   const order = Object.keys(PERMISSIONS);
-  for (const name of ['badges', 'custom-design', 'event-feedback', 'event-submissions']) {
+  for (const name of ['badges', 'custom-design', 'event-feedback', 'event-submissions', 'spielesuche']) {
     const dir = path.join(__dirname, '..', 'plugins', name);
     const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'plugin.json'), 'utf8'));
     const { sources } = readPluginSourcesSync(dir);

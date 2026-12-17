@@ -100,7 +100,10 @@ function realOrResolved(dir) {
     try {
         return fs.realpathSync(dir);
     } catch {
-        return path.resolve(dir);
+        // Compare missing upload folders under the same canonical parent (e.g. /tmp on macOS).
+        const absolute = path.resolve(dir);
+        const parent = path.dirname(absolute);
+        return parent === absolute ? absolute : path.join(realOrResolved(parent), path.basename(absolute));
     }
 }
 
@@ -231,6 +234,7 @@ function createPluginHost({
             routes: record.routes,
             disableCallbacks: record.disableCallbacks,
             isRegistering: () => attempt.open,
+            setGroups(provider,commands = []) { record.groups = {provide:provider,commands:structuredClone(commands)}; },
             setProfileProvider: provider => { record.profileProvider = provider; },
             recordCollection: async coll => {
                 const current = state.normalizeState(record.state || {}).collections;
@@ -738,6 +742,8 @@ function createPluginHost({
             const record = records.get(id);
             return record && record.entry ? record.entry : null;
         },
+        groupProviders: () => [...records.values()].filter(r => r.groups && isEnabled(r.id))
+            .map(r => ({ id: r.id, ...r.groups, settings: () => state.readSettings(r.id) })),
         /** @returns {import('./context').RouteDef[]} */
         routesOf: id => {
             const record = records.get(id);

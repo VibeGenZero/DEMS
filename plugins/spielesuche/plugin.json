@@ -1,0 +1,79 @@
+{
+  "id": "spielesuche",
+  "name": "Spielesuche",
+  "version": "1.1.0",
+  "sdk": 1.2,
+  "description": "Mitspieler finden, Runden planen und private Sprach- und Textkanäle in Discord nutzen. Für Räume braucht der Bot Kanäle verwalten und Rollen verwalten.",
+  "author": "DEMS",
+  "server": "server.js",
+  "client": "client.js",
+  "permissions": [
+    "members:read",
+    "discord:groups",
+    "discord:dm",
+    "discord:roles",
+    "discord:channel"
+  ],
+  "settings": [
+    {
+      "key": "board",
+      "type": "channel",
+      "label": "Kanal für Spielesuchen"
+    },
+    {
+      "key": "rooms",
+      "type": "boolean",
+      "label": "Private Text- und Sprachkanäle pro Runde erstellen"
+    },
+    {
+      "key": "role",
+      "type": "role",
+      "label": "Frei wählbare Mitspieler-Rolle"
+    },
+    {
+      "key": "ping",
+      "type": "boolean",
+      "label": "Mitspieler-Rolle bei neuen Suchen einmal erwähnen"
+    },
+    {
+      "key": "log",
+      "type": "channel",
+      "label": "Privater Moderationskanal"
+    },
+    {
+      "key": "modRole",
+      "type": "role",
+      "label": "Moderationsrolle für Sperren und Meldungen"
+    },
+    {
+      "key": "threshold",
+      "type": "number",
+      "label": "Rufwarnung ab diesem negativen Wert · leer zum Ausschalten"
+    },
+    {
+      "key": "funAi",
+      "type": "boolean",
+      "label": "Fun-KI im privaten Textkanal bei Erwähnung aktivieren"
+    },
+    {
+      "key": "prompt",
+      "type": "textarea",
+      "label": "Anweisungen für die Fun-KI"
+    },
+    {
+      "key": "chance",
+      "type": "number",
+      "label": "Zufällige KI-Antworten in Prozent · 0 bis 100"
+    },
+    {
+      "key": "history",
+      "type": "number",
+      "label": "KI-Kontext in Nachrichten · 1 bis 50, Standard 1"
+    },
+    {
+      "key": "panel",
+      "type": "channel",
+      "label": "Kanal für die Schnellsuche mit Spielauswahl"
+    }
+  ]
+}

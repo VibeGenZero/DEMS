@@ -6,6 +6,7 @@ const { isThreadSyncEnabled } = require('../utils/threadSync');
 
 const BASE_INTENTS = [
     GatewayIntentBits.Guilds,
+    GatewayIntentBits.GuildVoiceStates,
     GatewayIntentBits.GuildMembers,
     GatewayIntentBits.GuildMessages,
     GatewayIntentBits.DirectMessages,
@@ -14,7 +15,7 @@ const BASE_INTENTS = [
 
 // The comment sync (B-16) reads thread messages: that needs the privileged Message
 // Content intent, which must be switched on in the Developer Portal first, otherwise
-// Discord refuses the login. So it is requested only with DISCORD_THREAD_SYNC=true.
+// Discord refuses the login. Request it only for opt-in thread sync or group chat history.
 // The partials let edits and deletions of messages from before a restart arrive.
 const client = new Client({ intents: BASE_INTENTS, partials: [] });
 
@@ -28,7 +29,7 @@ const client = new Client({ intents: BASE_INTENTS, partials: [] });
 function applyGatewayOptions(threadSync = isThreadSyncEnabled()) {
     client.options.intents = new IntentsBitField([
         ...BASE_INTENTS,
-        ...(threadSync ? [GatewayIntentBits.MessageContent] : [])
+        ...(threadSync || process.env.DISCORD_GROUP_CHAT_CONTENT === 'true' ? [GatewayIntentBits.MessageContent] : [])
     ]).freeze();
     client.options.partials = threadSync ? [Partials.Message, Partials.Channel] : [];
 }

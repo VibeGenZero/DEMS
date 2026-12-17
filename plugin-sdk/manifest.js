@@ -9,12 +9,12 @@
 
 /** SDK major version this DEMS release supports. */
 const SDK_VERSION = 1;
-/** Newest minor of that major: 1.1 adds registrations, roles, member search and profile badges. */
-const SDK_MINOR = 1;
+/** Newest minor of that major: 1.2 adds official Discord group providers. */
+const SDK_MINOR = 2;
 /** Values `plugin.json` may name as `sdk`; 1.x plugins only add to 1.0, so every one of them runs. */
-const SDK_VERSIONS = Object.freeze([1, 1.1]);
+const SDK_VERSIONS = Object.freeze([1, 1.1, 1.2]);
 
-/** Known permissions of SDK 1.1 with the German label shown to admins. */
+/** Known permissions of SDK 1.2 with the German label shown to admins. */
 const PERMISSIONS = Object.freeze({
     'events:read': 'Events lesen',
     'events:draft': 'Events für das Team vorbereiten',
@@ -24,10 +24,11 @@ const PERMISSIONS = Object.freeze({
     network: 'Verbindungen ins Internet aufbauen',
     theme: 'Aussehen der ganzen Seite ändern',
     'registrations:read': 'Anmeldungen lesen',
+    'discord:groups': 'Gruppensuchen und private Discord-Kanäle verwalten',
     'discord:roles': 'Discord-Rollen vergeben und entziehen'
 });
 
-/** Permissions a manifest may only declare with `sdk: 1.1`. */
+/** Permissions a manifest may declare from `sdk: 1.1`. */
 const SDK_1_1_PERMISSIONS = Object.freeze(['registrations:read', 'discord:roles']);
 
 /** Allowed `settings[].type` values. */
@@ -161,6 +162,7 @@ function validateManifest(raw, folderName, { fileExists }) {
             return invalid(`Unbekannte Berechtigung ${String(permission)}.`);
         }
     }
+    if (raw.sdk < 1.2 && permissions.includes('discord:groups')) return invalid('Gruppensuchen brauchen SDK 1.2.');
     const newer = raw.sdk === 1 && permissions.find(permission => SDK_1_1_PERMISSIONS.includes(permission));
     if (newer) return invalid(`Die Berechtigung „${newer}“ braucht SDK 1.1.`);
 

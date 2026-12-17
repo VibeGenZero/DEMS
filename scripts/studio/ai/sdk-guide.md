@@ -1,6 +1,6 @@
 # DEMS plugin SDK — guide
 
-The type description after this guide is the exact list of `ctx` and `ui` members. Use nothing else: no DEMS files, no database, no Discord client, no `fetch` to DEMS APIs.
+Use only the typed ctx and ui APIs. No DEMS imports, database, Discord client or direct API requests.
 
 ## Folder and files
 
@@ -25,7 +25,7 @@ The type description after this guide is the exact list of `ctx` and `ui` member
   "settings": [{ "key": "notifyChannel", "type": "channel", "label": "Kanal für Hinweise" }] }
 ```
 
-- `id` `^[a-z][a-z0-9-]{2,31}$` = folder name. `version` `x.y.z`. `sdk` is the number `1` or `1.1`; use `1.1` (required for `registrations:read`, `discord:roles`).
+- `id` `^[a-z][a-z0-9-]{2,31}$` = folder. `version` `x.y.z`. Use numeric `sdk` 1.1 for custom plugins.
 - `name` required ≤ 40 chars, `description` ≤ 200, `author` ≤ 60, German. `server`/`client` must name existing files (no `..`, `\`, `:`, leading `/`); omit the field when there is no such file.
 - `permissions`: names from the table below; every one the code uses, nothing more.
 - `settings[]`: `{ key, type, label, help?, required?, options? }`; `key` `^[a-zA-Z][a-zA-Z0-9]{0,31}$`, unique; `type` `text`, `textarea`, `number`, `boolean`, `select` (needs `options`: strings or `{ value, label }`), `channel`, `role` or `secret`. Admins fill them in System › Plugins; DEMS draws and validates the form.
@@ -40,6 +40,7 @@ The type description after this guide is the exact list of `ctx` and `ui` member
 | `registrations:read` | `ctx.registrations.list`, hook `registration.checkedIn` (sdk 1.1) |
 | `discord:dm` | `ctx.discord.sendDM` |
 | `discord:channel` | `ctx.discord.sendChannelMessage` |
+| `discord:groups` | Official only (1.2). |
 | `discord:roles` | `ctx.discord.listRoles`, `addRole`, `removeRole` (sdk 1.1) |
 | `theme` | `ctx.theme.*`, `ui.theme.*` |
 | `network` | server code using `fetch`, `WebSocket` or `http`/`https`/`http2`/`net`/`dgram`/`tls` |

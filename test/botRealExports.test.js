@@ -302,3 +302,42 @@ test('plugin roles: a role with a moderation right in a channel overwrite is ref
     }
 });
 
+
+test('group resources survive restart, follow membership and are removed after closure', async () => {
+    assert.equal(await bot.syncGroups(), false);
+    const { reconcile } = require('../bot/groups');
+    const cache = new Map();
+    const deleted = [];
+    const board = {
+        send: async payload => {
+            assert.deepEqual(payload.allowedMentions.parse, []);
+            return {id:'post'};
+        },
+        messages:{delete:async id => deleted.push(id)}
+    };
+    const guild = {
+        id:'guild',members:{me:{id:'bot'}},
+        channels:{
+            cache,fetch:async id => id === 'board' ? board : cache.get(id),
+            delete:async id => deleted.push(id),
+            create:async options => {
+                const room = {id:String(cache.size), permissions:options.permissionOverwrites,
+                    permissionOverwrites:{set:async value => {room.permissions=value;}}};
+                cache.set(room.id,room);
+                return room;
+            }
+        }
+    };
+    let saved = {};
+    const run = group => reconcile(guild,'key',structuredClone(saved),group,value => {saved=structuredClone(value);});
+    const group = {members:['host','guest'],channel:'board',rooms:true,text:'Test',id:'id',plugin:'spielesuche'};
+    await run(group);
+    await run({...group,members:['host']});
+    assert.equal(cache.size,2);
+    for (const room of cache.values()) {
+        assert.deepEqual(room.permissions.map(o=>o.id),['guild','bot','host']);
+        assert.deepEqual(room.permissions[0].deny,['ViewChannel']);
+    }
+    await run(null);
+    assert.deepEqual(deleted,['0','1','post']);
+});

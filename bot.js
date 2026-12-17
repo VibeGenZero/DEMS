@@ -43,6 +43,7 @@ const { listPluginRoles, setPluginRole } = require('./bot/pluginRoles');
 wireClient();
 
 module.exports = {
+    syncGroups: require('./bot/groups').syncGroups,
     client,
     startBot,
     restartBot,

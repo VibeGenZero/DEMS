@@ -156,7 +156,7 @@ async function registerSlashCommands() {
         const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_BOT_TOKEN);
         await rest.put(
             Routes.applicationGuildCommands(client.user.id, process.env.DISCORD_GUILD_ID),
-            { body: buildSlashCommands() }
+            { body: [...buildSlashCommands(), ...require('./groups').commands()] }
         );
         console.log('✅ Slash Commands registriert');
     } catch (err) {

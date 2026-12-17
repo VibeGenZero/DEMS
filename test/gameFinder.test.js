@@ -1,0 +1,161 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+test('only one member takes the final seat and only the host closes', async () => {
+    const tables = {};
+    const table = (key) => (tables[key] ||= new Map());
+    let provider;
+    const data = {
+        list: async (key) => [...table(key).values()],
+        get: async (key, id) => table(key).get(id),
+        set: async (key, id, value) => table(key).set(id, { ...value, id }),
+        delete: async (key, id) => table(key).delete(id)
+    };
+    require('../plugins/spielesuche/server').register({
+        data,
+        hooks: { on() {} },
+        routes: { get() {}, post() {} },
+        settings: { get: async () => ({}) },
+        discord: { sendDM: async () => true, groups: (fn) => (provider = fn) },
+        httpError: (_, msg) => new Error(msg)
+    });
+    const act = (userId, action, id) => provider({ userId, name: userId, action, id, game: 'Portal', size: 2 });
+    await act('a', 'create');
+    const [{ id }] = await provider();
+    const results = await Promise.allSettled(['b', 'c'].map((user) => act(user, 'join', id)));
+    assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+    await assert.rejects(act('b', 'close', id));
+    await act('a', 'close', id);
+    assert.deepEqual(await provider(), []);
+});
+
+test('only fellow players can rate once per round', async () => {
+    const { rate } = require('../plugins/spielesuche/community');
+    const records = new Map();
+    const db = { get: async (_, id) => records.get(id), set: async (_, id, v) => records.set(id, v) };
+    const group = { id: 'round', start: new Date(0).toISOString(), players: [{ userId: 'a' }, { userId: 'b' }] };
+    const vote = (user) => rate(db, group, user, 'b', 1);
+    await assert.rejects(vote('c'));
+    await assert.rejects(vote('b'));
+    await vote('a');
+    await assert.rejects(vote('a'));
+});
+
+function fixture(settings = {}) {
+    const tables = {};
+    const table = (key) => (tables[key] ||= new Map());
+    const data = {
+        list: async (key) => [...table(key).values()],
+        get: async (key, id) => table(key).get(id),
+        set: async (key, id, value) => table(key).set(id, { ...value, id }),
+        update: async (key, id, patch) => Object.assign(table(key).get(id), patch),
+        delete: async (key, id) => table(key).delete(id)
+    };
+    let provider;
+    const routes = {};
+    require('../plugins/spielesuche/server').register({
+        data,
+        hooks: { on() {} },
+        routes: { get: (k, fn, h) => (routes[k] = h), post: (k, fn, h) => (routes[k] = h) },
+        settings: { get: async () => settings },
+        audit: async () => {},
+        discord: { groups: (fn) => (provider = fn), sendDM: async () => true },
+        httpError: (_, msg) => new Error(msg)
+    });
+    const play = (action, body = {}, id = 'alice') =>
+        routes['/play']({ user: { id, name: id }, body: { action, ...body } });
+    return { snapshot: () => provider(), play, board: () => routes['/board']({ user: { id: 'alice' } }), provider };
+}
+
+test('everyone gets all template slots, 20 watches, color, unlimited server searches and Spotlight', async () => {
+    const { snapshot, play, board } = fixture({ rooms: true });
+    const game = { game: 'Portal', size: 2, platform: 'PC', duration: '30m', voice: false };
+    for (const title of ['A', 'B', 'C']) await play('save', { ...game, title });
+    assert.equal((await board()).templates.length, 3);
+    await play('watch', { game: Array.from({ length: 20 }, (_, i) => 'Game ' + i).join(',') });
+    await play('color', { color: '#123ABC' });
+    await play('launch', { title: 'B' });
+    const [{ id, color, voice }] = await snapshot();
+    assert.equal(color, 0x123abc);
+    assert.equal(voice, false);
+    await assert.rejects(play('spotlight', { id }, 'bob'));
+    await play('spotlight', { id });
+    await play('voice', { id });
+    assert.equal((await snapshot())[0].spotlight, true);
+    assert.equal((await snapshot())[0].voice, true);
+    for (let i = 0; i < 20; i++) await play('create', game, 'other' + i);
+    assert.equal((await snapshot()).length, 21);
+});
+
+test('planned games use preregistration, validate links and protect profile settings', async () => {
+    const { play, snapshot, board } = fixture({ rooms: true });
+    const game = { game: 'Portal', size: 2, start: '+2h' };
+    await assert.rejects(play('create', { ...game, shop: 'https://store.steampowered.com.fake.test' }));
+    await play('profile', { tags: 'Private', showTags: false });
+    await play('create', game);
+    const [post] = await snapshot();
+    assert.equal(post.rooms, false);
+    await play('join', { id: post.id }, 'bob');
+    await play('kick', { id: post.id, target: 'bob' });
+    assert.equal((await board()).games[0].players.length, 1);
+    assert.ok(!JSON.stringify(await snapshot()).includes('Private'));
+    await assert.rejects(play('close', { id: post.id, admin: true }, 'bob'));
+});
+
+test('Discord drafts are private and consumed once, with server-side permissions', async () => {
+    const { provider, board } = fixture();
+    const alice = { userId: 'alice', name: 'Alice' };
+    const preview = await provider({ ...alice, command: 'spielersuche', options: { spiel: 'Portal', max: 2 } });
+    assert.equal((await board()).games.length, 0);
+    const confirm = { ...alice, id: preview.id, action: 'confirm' };
+    await assert.rejects(provider({ ...confirm, userId: 'bob' }));
+    await provider(confirm);
+    await assert.rejects(provider(confirm));
+    assert.equal((await board()).games.length, 1);
+    await assert.rejects(provider({ ...alice, command: 'setup', options: { räume: true } }));
+    await assert.rejects(provider({ ...alice, command: 'reset', options: { bestätigung: 'SPIELESUCHE' } }));
+    assert.equal((await board()).games.length, 1);
+});
+
+test('Discord button ratings remain available after consecutive games', async () => {
+    const { play, provider, board } = fixture();
+    const create = async (user) => {
+        await play('create', { game: 'Portal', size: 2 }, user);
+        const [{ id }] = (await board()).games;
+        await play('join', { id }, 'bob');
+        await play('close', { id }, user);
+        return id;
+    };
+    const first = await create('alice');
+    await create('eve');
+    const vote = { userId: 'bob', name: 'Bob', action: 'up', id: first, target: 'alice' };
+    await provider(vote);
+    await assert.rejects(provider(vote));
+    assert.equal((await board()).summary.score, 1);
+});
+
+test('preset catalog and slash command parameters are valid', () => {
+    const { defaults, validate } = require('../plugins/spielesuche/game');
+    const { commands } = require('../plugins/spielesuche/commands');
+    assert.equal(defaults.length, 20);
+    for (const preset of defaults) validate(preset, (ok, message) => assert.ok(ok, message));
+    const verify = (options) => {
+        assert.equal(new Set(options.map((o) => o.name)).size, options.length);
+        let optional = false;
+        for (const o of options) {
+            assert.ok(o.name.length <= 32 && o.description.length <= 100);
+            if (!o.required) optional = true;
+            else assert.equal(optional, false);
+            if (o.options) verify(o.options);
+        }
+    };
+    verify(commands);
+});
+
+test('autocomplete matches a seeded game and the user’s previous searches', async () => {
+    const { provider, play } = fixture();
+    const search = (term) => provider({ action: 'autocomplete', userId: 'alice', value: term });
+    assert.ok((await search('mine')).includes('Minecraft'));
+    await play('create', { game: 'Eigene Runde', size: 3 });
+    assert.deepEqual(await search('eigene'), ['Eigene Runde']);
+});

@@ -3,13 +3,13 @@ id: plugin-sdk
 title: Plugin SDK — architecture, lifecycle, security model
 type: concept
 tags: [plugins, plugin-sdk, extensions, ctx, ui, hooks, permissions, trust, privacy, safe-mode, sdk-1]
-sources: [plugin-sdk, utils/checkin.js, plugins/event-submissions, plugins/custom-design, plugins/badges, plugins/event-feedback, routes/plugins.js, routes/pluginStatic.js, routes/pluginTheme.js, routes/adminPlugins.js, routes/pluginUploadStore.js, public/design-boot.js, public/js/core/plugins.js, public/js/core/pluginTheme.js, public/js/core/passwordDialog.js, public/js/admin/system-plugins.js, routes/user.js, server.js, test/pluginClientGuards.test.js, docs/superpowers/specs/2026-11-19-plugin-sdk-design.md, docs/superpowers/specs/2026-11-20-custom-design-plugin-design.md]
+sources: [plugin-sdk, utils/checkin.js, plugins/event-submissions, plugins/custom-design, plugins/badges, plugins/event-feedback, plugins/spielesuche, test/gameDiscord.test.js, test/gameFinder.test.js, routes/plugins.js, routes/pluginStatic.js, routes/pluginTheme.js, routes/adminPlugins.js, routes/pluginUploadStore.js, public/design-boot.js, public/js/core/plugins.js, public/js/core/pluginTheme.js, public/js/core/passwordDialog.js, public/js/admin/system-plugins.js, routes/user.js, server.js, test/pluginClientGuards.test.js, docs/superpowers/specs/2026-11-19-plugin-sdk-design.md, docs/superpowers/specs/2026-11-20-custom-design-plugin-design.md]
 depends_on: [server, data-layer]
 see_also: [write-plugin, security, frontend-app, bot, data-model, api-index, event-lifecycle]
 ---
 # Plugin SDK — architecture, lifecycle, security model
 
-> TL;DR: A plugin is one folder with a `plugin.json` (+ optional `server.js`, `client.js`, `client.css`, `assets/`). Official plugins come from `<app>/plugins` (shipped in the image, chip „Offiziell“), custom ones from `PLUGINS_DIR` (default `data/plugins`, on the volume). Plugins run **in the DEMS process without a sandbox**, but reach DEMS only through a permission-checking `ctx` (server) and `ui` (browser) with plain-data in/out, so isolation can be added later. `plugin-sdk/host.js` discovers, validates and loads them at startup (`register(ctx)` with 5 s timeout), admins switch them in System › Plugins (custom: trust dialog + reset password + audit log) and, only with `PLUGINS_UPLOAD=true`, upload, replace and remove custom `.dems` packages there (reset password), `PLUGINS_SAFE_MODE=true` runs no plugin code (plugins can then only be switched off). SDK 1.0 = routes, own data (reserved `userId` → purged on account deletion), settings, seven hooks, rate-limited DMs/channel posts, a tab page, the event editor prefilled with an origin. SDK 1.1 (`sdk: 1.1`) adds `ctx.registrations` + hook `registration.checkedIn` (`registrations:read`), guarded Discord roles (`discord:roles`), `ctx.members.search` and `ctx.profile.badges` (plugin badges on the member's profile). Writing one: [write-plugin](../howto/write-plugin.md).
+> TL;DR: A plugin is one folder with a `plugin.json` (+ optional `server.js`, `client.js`, `client.css`, `assets/`). Official plugins come from `<app>/plugins` (shipped in the image, chip „Offiziell“), custom ones from `PLUGINS_DIR` (default `data/plugins`, on the volume). Plugins run **in the DEMS process without a sandbox**, but reach DEMS only through a permission-checking `ctx` (server) and `ui` (browser) with plain-data in/out, so isolation can be added later. `plugin-sdk/host.js` discovers, validates and loads them at startup (`register(ctx)` with 5 s timeout), admins switch them in System › Plugins (custom: trust dialog + reset password + audit log) and, only with `PLUGINS_UPLOAD=true`, upload, replace and remove custom `.dems` packages there (reset password), `PLUGINS_SAFE_MODE=true` runs no plugin code (plugins can then only be switched off). SDK 1.0 = routes, own data (reserved `userId` → purged on account deletion), settings, seven hooks, rate-limited DMs/channel posts, a tab page, the event editor prefilled with an origin. SDK 1.1 (`sdk: 1.1`) adds `ctx.registrations` + hook `registration.checkedIn` (`registrations:read`), guarded Discord roles (`discord:roles`), `ctx.members.search` and `ctx.profile.badges` (plugin badges on the member's profile). SDK 1.2 adds official group providers and the Spielesuche plugin. Writing one: [write-plugin](../howto/write-plugin.md).
 
 Spec: [2026-11-19-plugin-sdk-design](../../superpowers/specs/2026-11-19-plugin-sdk-design.md) (#155). Where this page and the spec differ, this page follows the code.
 
@@ -18,7 +18,7 @@ Spec: [2026-11-19-plugin-sdk-design](../../superpowers/specs/2026-11-19-plugin-s
 | Part | File | Does |
 |---|---|---|
 | entry | `plugin-sdk/index.js` | `initPlugins(options)` (once, in `server.js` after migrations, system config and AI settings, before `listen`; a failure never blocks the start), `pluginHost()` for routes |
-| manifest | `plugin-sdk/manifest.js` | `validateManifest(raw, folder, { fileExists })`, `PERMISSIONS` (with German labels), `SETTING_TYPES`, `SDK_VERSION = 1`, `SDK_MINOR = 1`, `SDK_VERSIONS = [1, 1.1]`, `SDK_1_1_PERMISSIONS` |
+| manifest | `plugin-sdk/manifest.js` | `validateManifest(raw, folder, { fileExists })`, `PERMISSIONS` (with German labels), `SETTING_TYPES`, `SDK_VERSION = 1`, `SDK_MINOR = 2`, `SDK_VERSIONS = [1, 1.1, 1.2]`, `SDK_1_1_PERMISSIONS` |
 | discovery | `plugin-sdk/discovery.js` | `discoverPlugins({ officialDir, customDir })`: every sub-folder (or directory link) with `plugin.json`, dot folders (`.incoming-*`, `.old-*`) skipped; official first; a custom folder with an official id → „Ungültig: Die ID gehört einem offiziellen Plugin.“; a valid custom plugin gets `permissionCheck` (its code read, never run, by the permission scanner: `missing`, `unused`, `warnings`, `tooBig`) |
 | host | `plugin-sdk/host.js` | lifecycle, on/off, admin views (`views.js`), settings validation, data delete, `purgeUser`, `wipeAllData`, `reportError`; one write chain per plugin (state writes are read-merge-write) |
 | state | `plugin-sdk/state.js` | `pluginState/<id>` and `pluginSettings/<id>` (see [data-model](data-model.md)) |
@@ -34,7 +34,7 @@ Spec: [2026-11-19-plugin-sdk-design](../../superpowers/specs/2026-11-19-plugin-s
 | admin API | `routes/adminPlugins.js`, `routes/pluginUploadStore.js` | `GET /api/admin/plugins`, `PUT …/:id/enabled`, `PUT …/:id/settings`, `DELETE …/:id/data`; with `PLUGINS_UPLOAD=true` also `POST …/upload/check`, `POST …/upload/install`, `DELETE …/:id` (checked uploads wait in memory: 10 min, 3 per session, 20 in all, taken once) — see [routes-admin](../modules/routes-admin.md) |
 | browser | `public/js/core/plugins.js`, `public/js/core/passwordDialog.js` | `loadPlugins()` (after the privacy consent), the `ui` object, pages at `#p/<id>`, navbar tabs, core reset password dialog `#passwordModal` — see [frontend-app](../modules/frontend-app.md) |
 | admin UI | `public/js/admin/system-plugins.js` | System › Plugins (cards, switch, trust dialog `#pluginTrustModal`, settings, „Daten löschen“) |
-| reference plugins | `plugins/event-submissions/`, `plugins/custom-design/`, `plugins/badges/`, `plugins/event-feedback/` | „Event einreichen“, „Design anpassen“, „Badges“ and „Event-Feedback“ (official; the last two use SDK 1.1, see below) |
+| reference plugins | `plugins/event-submissions/`, `plugins/custom-design/`, `plugins/badges/`, `plugins/event-feedback/`, `plugins/spielesuche/` | „Event einreichen“, „Design anpassen“, „Badges“, „Event-Feedback“ and „Spielesuche“ (official) |
 
 ```mermaid
 flowchart LR
@@ -69,9 +69,9 @@ flowchart LR
 
 Status chips (`plugin-sdk/views.js`): `off` Aus, `on` An, `error` Fehler: …, `confirm` Bestätigung nötig, `invalid` Ungültig: <Grund>, `incompatible` Inkompatibel (SDK <n>), `orphaned` Verwaist, `safe` Abgesicherter Modus aktiv, `restart` Neustart nötig (an upload replaced the folder after its code had been loaded; switching on is refused until DEMS restarts, and its card shows a disabled switch and opens no trust dialog). A runtime error (route 500, hook throw) keeps the plugin on and shows `lastError` + time as a warning line; the message limit shows „Nachrichtengrenze erreicht (bis HH:MM)“, the role limit „Rollengrenze erreicht (bis HH:MM)“ (both joined with „ · “).
 
-## Permissions (SDK 1.1)
+## Permissions (SDK 1.2)
 
-`plugin.json` names `sdk: 1` or `sdk: 1.1` (`SDK_VERSIONS` in `plugin-sdk/manifest.js`); 1.1 only adds to 1.0, so every 1.x plugin runs. The two 1.1 permissions need `sdk: 1.1`, else „Ungültig: Die Berechtigung „…“ braucht SDK 1.1.“ (`SDK_1_1_PERMISSIONS`). Known limit: DEMS 3.4.x shows a `sdk: 1.1` manifest as „Ungültig: SDK-Version fehlt.“
+`plugin.json` names `sdk: 1`, `sdk: 1.1` or `sdk: 1.2` (`SDK_VERSIONS` in `plugin-sdk/manifest.js`); 1.1 only adds to 1.0, so every 1.x plugin runs. The two 1.1 permissions need at least `sdk: 1.1`, else „Ungültig: Die Berechtigung „…“ braucht SDK 1.1.“ (`SDK_1_1_PERMISSIONS`). Known limit: DEMS 3.4.x shows a `sdk: 1.1` manifest as „Ungültig: SDK-Version fehlt.“
 
 A missing permission throws `PluginPermissionError` („Dem Plugin fehlt die Berechtigung „…“.“). In-process this is a guard rail, not a wall.
 
@@ -85,9 +85,10 @@ A missing permission throws `PluginPermissionError` („Dem Plugin fehlt die Ber
 | `theme` | `ctx.theme.saveDraft/discardDraft/publish/clear`, `ui.theme.showPreview/hidePreview/reload/isStandardMode` | „Aussehen der ganzen Seite ändern“ |
 | `network` | nothing in `ctx`; declares internet access | „Verbindungen ins Internet aufbauen“ |
 | `registrations:read` (SDK 1.1) | `ctx.registrations.list`, hook `registration.checkedIn` | „Anmeldungen lesen“ |
+| `discord:groups` (SDK 1.2) | `ctx.discord.groups` for official plugins | „Gruppensuchen und private Discord-Kanäle verwalten“ |
 | `discord:roles` (SDK 1.1) | `ctx.discord.listRoles/addRole/removeRole` | „Discord-Rollen vergeben und entziehen“ |
 
-Routes, own data, own settings, `member.deleted`, the page/tab, `ctx.audit` and `ctx.log` need no permission. Not in SDK 1.1 (planned 1.2): Discord commands/buttons/modals, `ctx.schedule`, event page panel, registration status hooks.
+Routes, own data, own settings, `member.deleted`, the page/tab, `ctx.audit` and `ctx.log` need no permission. Not in SDK 1.2: arbitrary Discord commands/buttons/modals, `ctx.schedule`, event page panel, registration status hooks.
 
 ## Hooks
 
@@ -186,3 +187,18 @@ Admin-side rules (reset password for secrets, audit actions, secrets only as `{ 
 ## Type description
 
 `plugin-sdk/types/dems-plugin.d.ts` declares `ctx` (`DemsServerContext`) and `ui` (`DemsClientUi`) with German JSDoc and `@permission` tags for editor completion (plugin studio). `test/pluginTypes.test.js` fails when it drifts from the real objects (member paths two levels deep) or when a tag disagrees with the permission scanner; add a member to the SDK and to the `.d.ts` together.
+
+## SDK 1.2 and Spielesuche
+
+Official plugins with `discord:groups` register `ctx.discord.groups(provider, commands)` during registration. The host exposes only enabled providers. The bot requests an array of active resources without arguments or supplies an interaction with user, roles, admin status, command, options, action and target. The bot accepts settings changes only from DEMS administrators and saves validated manifest settings. DM and log actions use a restricted set of buttons (invite, rating, reputation alert) and the existing permission checks and quotas. Custom plugins cannot register a group provider.
+
+### Setup and usage
+
+The Spielesuche board groups rounds by start time, with active rounds first and planned rounds below. Each section counts matching rounds and disappears when empty. The board refreshes every 30 seconds. Members can search by game or platform and filter by active rounds, future starts, free seats or their own rounds. Quick start preloads one of the catalog games. New round opens a separate form with optional scheduling and personal templates. Switching between board, form, profile, rankings and administration keeps the draft until submission or leaving the plugin. Host controls live under the round's management disclosure. The profile includes game alerts, squad, Discord role and feedback. Only admins see the management section.
+
+- In System → Plugins enable Spielesuche. Configure an announcement channel and optionally an interface channel, private rooms, a self-service role, initial role mention and a private log channel. Alternatively run `/setup` as a DEMS administrator. Missing board and interface channels are created by the bot. The role guard applies and the moderation role must differ from the self-service role.
+- The web page and Discord share one roster. `/spielersuche`, `/spielersuche-planen`, `/sucheliste`, `/wiedersuche` and `/verlaengern` cover creation, discovery and scheduling. A member can lead one search at a time, with 2–50 seats and 10 minutes to 24 hours per initial search. No server-wide plan limit. A new search can start once per minute per host. Scheduled groups support early registration. The bot opens rooms at the start. Time options include +2h, 20:00 in the server time zone and ISO timestamps.
+- `/vorlage` manages three named personal templates plus the previous search. The catalog starts with 20 games. Admins edit shared presets on the web page. `/squad`, `/watchlist` and `/rolle` control up to ten invitees, twenty watched games and a role. DMs require a known DEMS member and enabled notifications.
+- `/spotlight` promotes a round for one hour, `/farbe` sets its embed color. `/profil`, `/gamertag`, `/rangliste`, `/account` expose profile, visibility and stats. All options are free of entitlement checks. A participant may vote once per peer per game after the start, including for 24 hours after closure. The board and DMs support voting.
+- `/report` and the website collect feedback. `/spielersuche-bann`, `/spielersuche-unbann`, `/spielersuche-bannliste` support moderation. Administrators manage the moderator role, log channel and reputation threshold using `/setmodrole`, `/setlogkanal`, `/setrufschwelle`. Alerts have a 24-hour cooldown per member. `/restart` refreshes the interface. `/reset` with confirmation ends searches, deletes setup-owned channels and clears plugin settings. It does not remove shared roles, pre-existing channels or member data.
+- The web admin area handles reports, bans and statistics. Per-member data export and erasure also require the admin reset password. The plugin uses userId for purge and removes references in other members' squads, reviews and votes on member.deleted. Closed game metrics store game, platform, start and headcount. Rating opportunities expire after 24 hours. DEMS handles authentication, bot identity, provider configuration and auditing. No separate MongoDB, payment service, web accounts or guild selector.

@@ -24,6 +24,7 @@ let clientWired = false;
  * bot.js calls it when it is loaded.
  */
 function wireClient() {
+    setInterval(() => require('./groups').syncGroups(), 15000).unref();
     if (clientWired) return;
     clientWired = true;
 
@@ -35,6 +36,7 @@ function wireClient() {
         state.startedAt = new Date();
         settleBotStart(true);
         await registerSlashCommands();
+        void require('./groups').syncGroups();
         logBotInviteUrl();
         await applyBotSettings();
     });
@@ -47,6 +49,7 @@ function wireClient() {
 
     // Comment ↔ thread sync (B-16); the handlers return at once without DISCORD_THREAD_SYNC
     client.on(Events.MessageCreate, (message) => {
+        void require('./groupChat').onMessage(message);
         handleThreadMessage(message).catch(err => console.error('Thread message sync error:', err.message));
     });
     client.on(Events.MessageUpdate, (oldMessage, newMessage) => {

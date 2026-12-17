@@ -482,6 +482,10 @@ async function setScheduledEventStatus(event, target) {
 }
 
 module.exports = {
+    async syncGroups() {
+        mockLog('Spielrunden und private Kanäle abgeglichen');
+        return true;
+    },
     startBot,
     restartBot,
     whenBotSettled,

@@ -178,7 +178,7 @@ async function defaultUserExists(userId) {
  * @returns {{ sendDM: Function, sendChannelMessage: Function, listRoles: Function, addRole: Function, removeRole: Function }}
  */
 function createDiscordApi({
-    pluginId, permissions, readSettings, settingsSchema, limiter, log,
+    official = false, registerGroups, pluginId, permissions, readSettings, settingsSchema, limiter, log,
     sendDm = defaultSendDm, sendChannel = defaultSendChannel, userExists = defaultUserExists,
     setRole = defaultSetRole, listRoles = defaultListRoles, now = Date.now
 }) {
@@ -187,6 +187,19 @@ function createDiscordApi({
 
     function requirePermission(permission) {
         if (!granted.has(permission)) throw new PluginPermissionError(permission);
+    }
+
+    function payload(text,link,group) {
+        const message = buildPayload(text,link);
+        if (!group || !official || !granted.has('discord:groups') || !/^[a-zA-Z0-9-]{1,36}$/.test(group.id)) return message;
+        const row = (...buttons) => new ActionRowBuilder().addComponents(buttons.map(([action,label,style,target=''])=>
+            new ButtonBuilder().setStyle(style).setLabel(label.slice(0,80))
+                .setCustomId(['group',pluginId,action,group.id,target].join(':'))));
+        if (group.kind==='invite') message.components=[row(['join','Dabei',ButtonStyle.Success])];
+        if (group.kind==='alert') message.components=[row(['modBan','Sperren',ButtonStyle.Danger],['ignore','Ignorieren',ButtonStyle.Secondary])];
+        if (group.kind==='rating') message.components=group.players.slice(0,4).filter(p=>isSnowflake(p.userId)).map(p=>
+            row(['up','+1 '+p.name,ButtonStyle.Success,p.userId],['down','−1 '+p.name,ButtonStyle.Danger,p.userId]));
+        return message;
     }
 
     /** Take from the budget; a refusal warns at most once per window and kind. */
@@ -250,6 +263,10 @@ function createDiscordApi({
     }
 
     return {
+        groups(provider,commands) {
+            requirePermission('discord:groups');
+            registerGroups(provider,commands);
+        },
         /**
          * Send a DM to a member DEMS knows.
          *
@@ -257,7 +274,7 @@ function createDiscordApi({
          * @param {{ text: string, link?: { label: string, url: string } }} message
          * @returns {Promise<boolean>} -> True when the DM was sent.
          */
-        async sendDM(userId, { text, link } = {}) {
+        async sendDM(userId, { text, link, group } = {}) {
             requirePermission('discord:dm');
             const what = 'Direktnachricht';
             const report = async (result, reason) => studioEmit('dm', pluginId, {
@@ -278,7 +295,7 @@ function createDiscordApi({
                     await report('dropped', limitReason());
                     return false;
                 }
-                const sent = (await sendDm(userId, buildPayload(text, link))) === true;
+                const sent = (await sendDm(userId, payload(text,link,group))) === true;
                 await report(sent ? 'sent' : 'dropped', sent ? null : DM_NOT_DELIVERED);
                 return sent;
             } catch (err) {
@@ -295,7 +312,7 @@ function createDiscordApi({
          * @param {{ text: string, link?: { label: string, url: string } }} message
          * @returns {Promise<boolean>} -> True when the message was posted.
          */
-        async sendChannelMessage(settingKey, { text, link } = {}) {
+        async sendChannelMessage(settingKey, { text, link, group } = {}) {
             requirePermission('discord:channel');
             const what = 'Kanalnachricht';
             const report = (result, reason) => studioEmit('channel', pluginId, {
@@ -322,7 +339,7 @@ function createDiscordApi({
                     report('dropped', limitReason());
                     return false;
                 }
-                const sent = (await sendChannel(channelId, buildPayload(text, link))) === true;
+                const sent = (await sendChannel(channelId, payload(text,link,group))) === true;
                 report(sent ? 'sent' : 'dropped', sent ? null : POST_NOT_DELIVERED);
                 return sent;
             } catch (err) {

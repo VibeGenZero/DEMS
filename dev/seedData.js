@@ -816,12 +816,47 @@ function buildFeedback(clock) {
     };
 }
 
+/** The first player leads each round. Keep all login personas free to host their own. */
+function buildGameFinder(now) {
+    const clock = createClock(now);
+    const games = {};
+    const seats = {};
+    const nextHour = HOUR - now.getTime() % HOUR;
+    function round(slug, game, platform, size, offset, players, note, spotlight = false) {
+        const gameId = 'dev-game-' + slug;
+        games[gameId] = {
+            game, platform, size, note, shop: '', voice: true, duration: '3h',
+            host: players[0].userId, planned: offset > 0,
+            start: clock.offset(offset), end: clock.offset(offset + 3 * HOUR),
+            ...(spotlight ? { boostUntil: clock.offset(45 * MINUTE) } : {})
+        };
+        for (const { userId, displayName } of players) {
+            seats[gameId + '_' + userId] = { gameId, userId, name: displayName };
+        }
+    }
+
+    round('minecraft', 'Minecraft', 'PC · Java Edition', 6, -15 * MINUTE,
+        [people.kira, people.mori, people.jonas], 'Wir bauen ein Dorf am See. Neue Mitspieler sind willkommen!', true);
+    round('valorant', 'Valorant', 'PC', 5, -40 * MINUTE,
+        [people.aylin, people.lena, people.ben, people.dennis], 'Noch ein Platz für unsere Ranglistenrunde auf Silber.');
+    round('fortnite', 'Fortnite', 'Crossplay', 4, -25 * MINUTE,
+        [people.chiara, people.tom, people.elif, people.felix], 'Viererteam für Null Bauen.');
+    round('rocket', 'Rocket League', 'Crossplay', 3, nextHour + 2 * HOUR,
+        [people.ben, people.tom], 'Entspanntes 3 gegen 3 zum Aufwärmen.');
+    round('stardew', 'Stardew Valley', 'PC · Steam', 4, nextHour + 5 * HOUR,
+        [people.elif, people.mori, people.greta], 'Neue Farm im Koop. Wer kümmert sich um die Tiere?');
+    round('among-us', 'Among Us', 'PC & Mobil', 10, nextHour + DAY,
+        [people.felix, people.lena], 'Wir spielen auf The Skeld und erklären die Aufgaben vor dem Start.');
+    return { games, seats };
+}
+
 function buildPluginSeedData(now = new Date()) {
     const clock = createClock(now);
     return {
         'event-submissions': { submissions: buildSubmissions(clock) },
         badges: buildBadges(clock),
-        'event-feedback': buildFeedback(clock)
+        'event-feedback': buildFeedback(clock),
+        spielesuche: buildGameFinder(now)
     };
 }
 
@@ -841,7 +876,7 @@ function buildSeedData(now = new Date()) {
 }
 
 module.exports = {
-    buildSeedData, buildPluginSeedData, SUBMISSION_ID, EVENT_ID, SERIES_EVENT_IDS, CHECKIN_CODE, RAID_SLOT_ID, POLL_ID, EVENT_BANNERS,
+    buildSeedData, buildPluginSeedData, buildGameFinder, SUBMISSION_ID, EVENT_ID, SERIES_EVENT_IDS, CHECKIN_CODE, RAID_SLOT_ID, POLL_ID, EVENT_BANNERS,
     // Document builders, shared with the load-test volume (dev/volumeData.js)
     createClock, buildEvent, buildRegistration
 };

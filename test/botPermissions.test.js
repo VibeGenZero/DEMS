@@ -54,3 +54,7 @@ test('the invite asks for the rights of the comment sync (B-16)', () => {
     assert.equal(permissions.has(Flags.ManageWebhooks), true, 'ManageWebhooks');
     assert.equal(permissions.has(Flags.ManageMessages), true, 'ManageMessages');
 });
+
+test('Spotlight can pin the active search', () => {
+    assert.ok(permissionsOf(buildBotInviteUrl('123')).has(Flags.PinMessages));
+});

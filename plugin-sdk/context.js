@@ -235,6 +235,12 @@ function createContext({ entry, host }) {
         registrations: createRegistrationsApi({ granted }),
         members: createMembersApi({ granted }),
         discord: createDiscordApi({
+            official,
+            registerGroups(provider,commands) {
+                requireOpen();
+                if (!official || typeof provider !== 'function') throw new Error('Nur offizielle Plugins dürfen Gruppen verwalten.');
+                host.setGroups(provider,commands);
+            },
             pluginId: id,
             permissions: manifest.permissions,
             readSettings: () => state.readSettings(id),
