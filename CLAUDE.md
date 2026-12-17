@@ -15,6 +15,7 @@ The project knowledge graph is in **`docs/wiki/`**. Entry point: **`docs/wiki/in
 | Discord bot | `docs/wiki/modules/bot.md`, `docs/wiki/concepts/discord-integration.md` |
 | frontend | `docs/wiki/modules/frontend-app.md`, `docs/wiki/modules/frontend-markup.md` |
 | run, debug, test | `docs/wiki/howto/run-and-debug.md`, `docs/wiki/ops/testing.md` |
+| dev panel (debug popup in mock mode, simulate new release features) | `docs/wiki/modules/dev-mock-mode.md` (section Dev panel) |
 | config, Docker, deploy | `docs/wiki/ops/configuration.md`, `docs/wiki/ops/docker.md`, `docs/wiki/ops/deployment.md` |
 | CI pipeline (GitHub Actions), GitLab runner | `docs/wiki/ops/ci.md` |
 | load tests (k6, `loadtest/`, load-test accounts, `dev:volume`) | `docs/wiki/ops/load-testing.md` |

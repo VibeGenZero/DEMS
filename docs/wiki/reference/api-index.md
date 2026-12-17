@@ -22,7 +22,7 @@ see_also: [request-lifecycle, add-api-endpoint]
 | GET | `/api/maintenance/status` | — |
 | GET | `/api/status` (service status for members: `{ overall, services: [{ id, label, state, message }] }`, [service-status](../concepts/service-status.md)) | — |
 | GET | `/api/privacy` (#138: current privacy policy `{ markdown, version, updatedAt }`, 404 without one) | — |
-| GET | `/api/server-info` (`{ serverName, iconUrl, guildId, debugMode, boot: { text } (boot screen text, `utils/bootText.js`; `DEM_SYSTEM` in the error fallback), ai: { memberAssistant, assistantName, teaserText, adminAssistant } }`; `ai` also in the error fallback, all off) | —
+| GET | `/api/server-info` (`{ serverName, iconUrl, guildId, debugMode, boot: { text } (boot screen text, `utils/bootText.js`; `DEM_SYSTEM` in the error fallback), ai: { memberAssistant, assistantName, teaserText, adminAssistant } }`; `ai` also in the error fallback, all off; `devMock: true` only in dev mock mode) | —
 | GET | `/api/updates` | — |
 | GET / HEAD | `/plugins/:pluginId/<client.js\|client.css\|assets/<name>>` (client files of switched-on plugins, `routes/pluginStatic.js`; allow-list, creates no session; anything else plain 404) | — |
 | GET | `/theme.css` (published stylesheets of enabled plugins with `theme`, `routes/pluginTheme.js`; re-checked with `checkThemeCss`, ETag + `Cache-Control: no-cache`, creates no session; empty in safe mode) | — |
@@ -30,6 +30,20 @@ see_also: [request-lifecycle, add-api-endpoint]
 | GET | `/api/plugins` (client list of switched-on plugins: `[{ id, name, version, official, permissions, client, css }]`; `[]` in safe mode or before the host is ready) | U |
 | any | `/api/plugins/:pluginId/{*splat}` (dispatcher for `ctx.routes.*`, `routes/plugins.js`; off or unknown plugin 404 `Plugin nicht gefunden.`, unknown route 404 `Nicht gefunden.`, routes with `password: true` also check `req.body.password` against `ADMIN_RESET_PASSWORD` and strip it before the handler) | U or A, per route `access` |
 | GET | `/{*splat}` (SPA fallback) | — |
+
+## /api/dev — dev panel (mock mode only)
+
+Mounted only with `DEV_MOCK=true` (`dev/devRoutes.js`, [dev-mock-mode](../modules/dev-mock-mode.md#dev-panel)); every persona (U), mutations need CSRF.
+
+| Method | Path | Guard |
+|---|---|---|
+| GET | `/api/dev/state` (`{ simulations, services: <admin snapshot>, maintenance: { plannedMaintenance, plannedMaintenanceStart, plannedMaintenanceEnd }, release: <newest updates.json release> }`) | U |
+| PUT | `/api/dev/services/:id` (body `{ state: 'ok'\|'degraded'\|'down' }`; 400 „Unbekannter Dienst oder Zustand.“) | U |
+| POST | `/api/dev/services/check` (runs every check) | U |
+| POST | `/api/dev/maintenance` (body `{ startInMinutes ≥ 0, durationMinutes > 0 }`; 400 „Ungültige Minutenangabe.“) | U |
+| DELETE | `/api/dev/maintenance` | U |
+| POST | `/api/dev/reset` (wipe + reseed, sessions stay; `{ counts }`) | U |
+| GET | `/dev/console/` (code executor page, own CSP with `'unsafe-eval'`) | — |
 
 ## /api/setup — setup wizard (#138, `routes/setup.js`, [security](../concepts/security.md#first-run-setup-138))
 

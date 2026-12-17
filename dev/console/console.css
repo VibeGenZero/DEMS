@@ -1,0 +1,63 @@
+/* Dev console (dev/console/index.html): values only from public/css/tokens.css */
+.dev-console-page {
+  margin: 0;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+}
+
+.dev-console {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  height: 100vh;
+  box-sizing: border-box;
+  padding: var(--space-8);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--font-size-sm);
+}
+
+.dev-console-output {
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.dev-console-output li {
+  padding: var(--space-4) 0;
+  border-bottom: 1px solid var(--border-subtle);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.dev-console-echo {
+  color: var(--text-muted);
+}
+
+.dev-console-echo::before {
+  content: "> ";
+}
+
+.dev-console-result {
+  color: var(--text-primary);
+}
+
+.dev-console-result.is-error {
+  color: var(--danger);
+}
+
+.dev-console-label {
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.dev-console-input {
+  resize: vertical;
+  padding: var(--space-8);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font: inherit;
+}

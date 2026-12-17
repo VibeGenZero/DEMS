@@ -137,6 +137,7 @@ sources: [scripts/wiki-graph.js, docs/wiki/graph.json, CLAUDE.md]
 | `public/js/pages/profile-calendar.js` | frontend-app, routes-user |
 | `public/index.html`, `public/css/tokens.css`, `public/css/components.css`, `public/css/style.css` | frontend-markup |
 | `dev/*` | dev-mock-mode |
+| `public/js/dev/*`, `public/css/dev-panel.css`, `dev/console/*`, `dev/devRoutes.js`, `dev/simulation.js` (dev panel) | dev-mock-mode, run-and-debug |
 | `test/*` | testing |
 | `e2e/*`, `playwright.config.js` | testing |
 | `loadtest/*`, `dev/volume.js`, `dev/volumeData.js` | load-testing, dev-mock-mode |

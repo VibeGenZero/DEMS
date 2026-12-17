@@ -336,7 +336,9 @@ let appMonitor = null;
 function serviceMonitor() {
     if (!appMonitor) {
         const { IS_MOCK_MODE } = require('../dev/mockMode');
-        appMonitor = createServiceMonitor({ checks: appChecks({ mockMode: IS_MOCK_MODE }) });
+        const checks = appChecks({ mockMode: IS_MOCK_MODE });
+        // Mock mode: the dev panel can simulate outages (dev/simulation.js)
+        appMonitor = createServiceMonitor({ checks: IS_MOCK_MODE ? require('../dev/simulation').wrapChecks(checks) : checks });
     }
     return appMonitor;
 }
