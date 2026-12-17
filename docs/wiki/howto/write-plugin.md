@@ -2,7 +2,7 @@
 id: write-plugin
 title: How to write a plugin
 type: howto
-tags: [howto, plugins, plugin-sdk, manifest, ctx, ui, hooks, settings, discord, privacy]
+tags: [howto, plugins, plugin-sdk, codex, dems-plugin, manifest, ctx, ui, hooks, settings, discord, privacy]
 sources: [scripts/plugin.js, plugins/event-submissions, plugins/custom-design, plugin-sdk/manifest.js, plugin-sdk/context.js, plugin-sdk/data.js, plugin-sdk/discord.js, plugin-sdk/theme.js, plugin-sdk/themeCss.js, public/js/core/plugins.js, public/js/core/pluginTheme.js, public/js/core/passwordDialog.js, test/pluginClientGuards.test.js]
 depends_on: [plugin-sdk]
 see_also: [security, frontend-app, bot, data-model, api-index, docker]
@@ -12,6 +12,22 @@ see_also: [security, frontend-app, bot, data-model, api-index, docker]
 > TL;DR: Make a folder `<id>/` with `plugin.json` (id = folder name, `sdk: 1` or `1.1`, version `x.y.z`, permissions, settings), a CommonJS `server.js` exporting `register(ctx)` (routes with a mandatory `access`, `ctx.data`, `ctx.settings`, `ctx.hooks`, `ctx.discord`) and an ES module `client.js` exporting `register(ui)` (`ui.addPage` with a tab, `ui.actions.register`, `ui.api`, `ui.helpers`). Touch DEMS only through `ctx`/`ui`, store the member's Discord id in `userId`, write German texts, no inline styles/handlers, tokens and Bootstrap Icons only. Put the folder into `PLUGINS_DIR` (`/app/data/plugins` in Docker), restart, switch it on in System › Plugins. The reference is `plugins/event-submissions/` („Event einreichen“).
 
 Background (lifecycle, hooks, security model): [plugin-sdk](../concepts/plugin-sdk.md).
+
+## Codex skill
+
+The optional [`dems-plugin` skill](https://github.com/VibeGenZero/DEMS-Landingpage/blob/main/skills/dems-plugin/SKILL.md) helps Codex scaffold, review, test and package custom plugins against the SDK in your checkout. Install it from the project root where you use Codex.
+
+```sh
+npx skills@1.11.0 add VibeGenZero/DEMS-Landingpage --skill dems-plugin -a codex
+```
+
+For manual installation, extract the [skill ZIP](https://dems.mori-takahashi.de/dems-plugin.zip) into `.agents/skills/` so that `.agents/skills/dems-plugin/SKILL.md` exists. The ZIP belongs in your development project. Only the resulting `.dems` package goes into DEMS.
+
+Start a new Codex session in the project and try this prompt.
+
+> Use $dems-plugin to create a team roster plugin. Let members edit only their own entries. Test that another member cannot change them, then run the plugin check.
+
+Review the generated code and requested permissions before building. Use [Plugin Studio](plugin-studio.md) to test the member and admin views with mock data.
 
 ## 1. Folder
 
