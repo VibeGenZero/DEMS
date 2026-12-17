@@ -13,6 +13,8 @@ see_also: [security, docker, run-and-debug, ai-integration]
 
 Background: [write-plugin](write-plugin.md) (the plugin itself), [plugin-sdk](../concepts/plugin-sdk.md) (lifecycle, hooks), [dev-mock-mode](../modules/dev-mock-mode.md) (the DEMS the preview runs).
 
+If you use Codex alongside Studio, [install the optional DEMS plugin skill](write-plugin.md#codex-skill) in your development project. Save open tabs before letting Codex edit the same files on disk.
+
 ## Start
 
 `npm run plugin:studio` (short for `npm run plugin -- studio`; a port goes as `npm run plugin:studio -- --port <n>`, default 3100). The CLI prints the start link and opens the default browser. The start page offers „Neues Plugin“ (id and parent folder, same scaffold as `plugin new`; the parent folder must exist), „Plugin öffnen“ (full folder path; official plugins are refused with „Offizielle Plugins entwickelst du direkt mit npm run dev:mock.“) and the last 10 opened plugins (stored in `%APPDATA%/dems-studio/recent.json`, else `$XDG_CONFIG_HOME` or `~/.config/dems-studio/recent.json`; folders that are gone are greyed with „Entfernen“). Ctrl+C stops the studio and the DEMS child.
