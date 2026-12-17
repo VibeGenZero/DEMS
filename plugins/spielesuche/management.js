@@ -2,6 +2,7 @@ const collections = [
     'seats',
     'stats',
     'alerts',
+    'spotlights',
     'votes',
     'squads',
     'history',

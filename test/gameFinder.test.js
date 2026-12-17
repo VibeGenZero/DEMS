@@ -87,6 +87,60 @@ test('everyone gets all template slots, 20 watches, color, unlimited server sear
     assert.equal((await snapshot()).length, 21);
 });
 
+test('Spotlight cooldown starts after the hour and is shared by the website and Discord', async (t) => {
+    const now = Date.parse('2026-12-17T14:00:00Z');
+    t.mock.timers.enable({ apis: ['Date'], now });
+    const { play, board, provider } = fixture({ spotlightCooldown: '30' });
+    const discord = () => provider({ userId: 'alice', name: 'Alice', command: 'spotlight' });
+    await play('create', { game: 'Portal', duration: '3h' });
+    const [{ id }] = (await board()).games;
+    await play('spotlight', { id });
+    await assert.rejects(discord(), /bereits aktiv/);
+    t.mock.timers.tick(60 * 60000);
+    assert.equal((await board()).spotlightReadyAt, new Date(now + 90 * 60000).toISOString());
+    await assert.rejects(discord(), /30 Min/);
+    t.mock.timers.tick(30 * 60000 - 1);
+    await assert.rejects(play('spotlight', { id }), /1 Min/);
+    t.mock.timers.tick(1);
+    assert.equal((await board()).spotlightReadyAt, null);
+    await discord();
+    assert.equal((await board()).games[0].spotlight, true);
+});
+
+test('closing a round early starts the host cooldown without blocking anyone else', async (t) => {
+    const now = Date.parse('2026-12-17T14:00:00Z');
+    t.mock.timers.enable({ apis: ['Date'], now });
+    const settings = { spotlightCooldown: '60' };
+    const { play, board, provider } = fixture(settings);
+    await play('create', { game: 'Portal' });
+    const [{ id }] = (await board()).games;
+    await provider({ userId: 'alice', name: 'Alice', command: 'spotlight' });
+    t.mock.timers.tick(5 * 60000);
+    await play('close', { id });
+    await play('create', { game: 'Minecraft' });
+    const [next] = (await board()).games;
+    await assert.rejects(play('spotlight', { id: next.id }), /60 Min/);
+    await play('create', { game: 'Rocket League' }, 'bob');
+    await provider({ userId: 'bob', name: 'Bob', command: 'spotlight' });
+    delete settings.spotlightCooldown;
+    assert.equal((await board()).spotlightReadyAt, null);
+    await play('spotlight', { id: next.id });
+});
+
+test('late cleanup of a short game counts from its scheduled end', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-17T14:00:00Z') });
+    const { play, board } = fixture({ spotlightCooldown: '15' });
+    await play('create', { game: 'Portal', duration: '10m' });
+    const [{ id }] = (await board()).games;
+    await play('spotlight', { id });
+    t.mock.timers.tick(20 * 60000);
+    await play('create', { game: 'Portal 2' });
+    const [next] = (await board()).games;
+    await assert.rejects(play('spotlight', { id: next.id }), /5 Min/);
+    t.mock.timers.tick(5 * 60000);
+    await play('spotlight', { id: next.id });
+});
+
 test('planned games use preregistration, validate links and protect profile settings', async () => {
     const { play, snapshot, board } = fixture({ rooms: true });
     const game = { game: 'Portal', size: 2, start: '+2h' };

@@ -15,8 +15,19 @@ exports.register = function register(ctx) {
         if (!ok) throw ctx.httpError(status, message);
     }
     const profiles = require('./profile').profiles(ctx, check);
+    async function spotlightReadyAt(group, settings) {
+        if (!group || group.spotlight || !settings.spotlightCooldown) return null;
+        const endedAt = group.boostUntil || (await db.get('spotlights', group.host))?.endedAt;
+        const ready = Date.parse(endedAt) + Number(settings.spotlightCooldown) * 60000;
+        return ready > Date.now() ? iso(ready) : null;
+    }
     async function remove(group) {
         if (group.players.some((p) => p.userId === group.host)) {
+            // Carry the actual end across rounds, including early closure and delayed cleanup.
+            if (group.boostUntil && (await ctx.settings.get()).spotlightCooldown) {
+                const endedAt = iso(Math.min(Date.now(), Date.parse(group.end), Date.parse(group.boostUntil)));
+                await db.set('spotlights', group.host, { userId: group.host, endedAt });
+            }
             await db.set('metrics', group.id, require('./management').metrics(group));
         }
         if (
@@ -263,6 +274,11 @@ exports.register = function register(ctx) {
             }
             if (action === 'spotlight') {
                 check(!group.spotlight, 'Spotlight ist bereits aktiv.');
+                const readyAt = await spotlightReadyAt(group, settings);
+                if (readyAt) {
+                    const minutes = Math.ceil((Date.parse(readyAt) - Date.now()) / 60000);
+                    check(minutes <= 0, 'Spotlight ist in ' + minutes + ' Min. wieder verfügbar.', 429);
+                }
                 await db.update('games', id, { boostUntil: iso(Date.now() + hour) });
                 return 'Spotlight für eine Stunde aktiviert.';
             }
@@ -338,6 +354,7 @@ exports.register = function register(ctx) {
                 .sort((a, b) => b.until.localeCompare(a.until));
             return {
                 games,
+                spotlightReadyAt: await spotlightReadyAt(games.find((g) => g.host === user.id), settings),
                 template: await db.get('templates', user.id),
                 templates: await profiles.templates(user.id),
                 presets: await profiles.presets(),

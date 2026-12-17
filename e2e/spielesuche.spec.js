@@ -1,6 +1,20 @@
 const { test, expect } = require('@playwright/test');
 const { loginAs } = require('./helpers');
 
+test('an admin can set the Spotlight cooldown in the plugin settings', async ({ page, isMobile }) => {
+    await loginAs(page, 'admin');
+    await page.goto('/#system/plugins');
+    const cooldown = page.getByLabel('Spotlight-Cooldown pro Mitglied');
+    await expect(cooldown).toBeVisible();
+    if (isMobile) return; // Only one browser writes the shared server setting.
+    await cooldown.selectOption({ label: '30 Minuten' });
+    const saved = page.waitForResponse(r => r.url().endsWith('/api/admin/plugins/spielesuche/settings') && r.ok());
+    await page.locator('[data-click=savePluginSettings][data-plugin-id=spielesuche]').click();
+    await saved;
+    await page.reload();
+    await expect(cooldown).toHaveValue('30');
+});
+
 test('filter the mock rounds by start, availability and membership', async ({ page }) => {
     await loginAs(page, 'admin');
     await page.goto('/#p/spielesuche');

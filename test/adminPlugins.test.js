@@ -68,6 +68,23 @@ test('the admin list shows every plugin with its status and public setting value
     assert.deepEqual(body.plugins.find(plugin => plugin.id === PLUGIN).settingsValues, {});
 });
 
+test('admins can configure and clear a validated Spotlight cooldown', async () => {
+    const admin = await loginAs('admin');
+    const save = spotlightCooldown => admin.send('PUT', '/api/admin/plugins/spielesuche/settings', {
+        values: { spotlightCooldown }
+    });
+    const read = async () => {
+        const { plugins } = await (await admin.request('/api/admin/plugins')).json();
+        return plugins.find(plugin => plugin.id === 'spielesuche').settingsValues.spotlightCooldown;
+    };
+    assert.equal(await read(), undefined);
+    assert.equal((await save('30')).status, 200);
+    assert.equal((await save('-1')).status, 400);
+    assert.equal(await read(), '30');
+    assert.equal((await save('')).status, 200);
+    assert.equal(await read(), undefined);
+});
+
 test('a bad switch request answers 400, an unknown plugin 404', async () => {
     const admin = await loginAs('admin');
     const bad = await admin.send('PUT', `/api/admin/plugins/${IDLE_PLUGIN}/enabled`, { enabled: 'ja' });

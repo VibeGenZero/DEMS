@@ -88,6 +88,12 @@ export function register(ui) {
             )
             .join('');
     }
+    function spotlightControl(g) {
+        if (g.spotlight) return '';
+        if (data.spotlightReadyAt)
+            return `<span class="sg-muted">${icon('clock')} Spotlight wieder verfügbar am ${date(data.spotlightReadyAt)} Uhr</span>`;
+        return button('spotlight', 'Spotlight · 1 Std.', g.id, 'outline-primary');
+    }
     function card(g, planned) {
         const host = g.host === ui.user.id;
         const joined = g.players.some((p) => p.userId === ui.user.id);
@@ -95,7 +101,7 @@ export function register(ui) {
         const controls = host
             ? button('extend30', '+30 Min.', g.id) +
               button('extend', '+1 Stunde', g.id) +
-              (g.spotlight ? '' : button('spotlight', 'Spotlight · 1 Std.', g.id, 'outline-primary')) +
+              spotlightControl(g) +
               (data.rooms
                   ? g.voice === false
                       ? button('voice', 'Sprachraum öffnen', g.id)
