@@ -264,6 +264,7 @@ test('the Discord post and the board share the wording, the seat count and avata
     assert.equal(post.comment, 'Mikro bitte');
     assert.equal(post.hostAvatar, avatar);
     assert.equal(post.count, 1);
+    assert.equal(post.vacancy, '1 Platz frei');
     const [game] = (await board()).games;
     assert.equal(game.subtitle, post.subtitle);
     assert.equal(game.comment, post.comment);

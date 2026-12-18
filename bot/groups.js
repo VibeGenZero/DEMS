@@ -6,6 +6,7 @@ function providers() {
     return require('../plugin-sdk').pluginHost().groupProviders();
 }
 const interactions = require('./groupInteractions');
+const views = require('./groupViews');
 const chat = require('./groupChat');
 function commands() {
     return providers().flatMap((p) => p.commands);
@@ -31,6 +32,30 @@ async function ignoreMissing(fn) {
     } catch (error) {
         if (![10003, 10008].includes(error.code)) throw error;
     }
+}
+
+// Discord: unknown message (deleted meanwhile) and invalid form body (an
+// embed message from before 1.5 that cannot become Components V2).
+const GONE = 10008;
+const NOT_V2 = 50035;
+
+/**
+ * Edit a bot message in place or send it again when it is gone or cannot be
+ * converted; `content: null` and `embeds: []` turn an old message into V2.
+ *
+ * @returns {Promise<{ id: string }>} -> The id of the message that now shows the payload.
+ */
+async function editOrSend(channel, id, payload) {
+    if (id) {
+        try {
+            await channel.messages.edit(id, { ...payload, content: null, embeds: [] });
+            return { id };
+        } catch (error) {
+            if (error.code === NOT_V2) await ignoreMissing(() => channel.messages.delete(id));
+            else if (error.code !== GONE) throw error;
+        }
+    }
+    return { id: (await channel.send(payload)).id };
 }
 
 // Resource IDs come only from Discord create/send responses, never from plugin data.
@@ -135,20 +160,8 @@ async function updateRooms(guild, key, saved, group, save, trace) {
         trace('Rundenchat abschließen', saved.textId, 'Kanal ansehen und Nachrichten senden');
         await ignoreMissing(async () => {
             const room = await fetch(saved.textId);
-            const payload = {
-                content: 'Die Runde ist beendet. Dieser Chat wird <t:' + Math.floor(Date.parse(saved.deleteTextAt) / 1000) + ':R> gelöscht.',
-                components: [], embeds: [], allowedMentions: { parse: [] }
-            };
-            if (saved.controlId) {
-                try {
-                    await room.messages.edit(saved.controlId, payload);
-                } catch (error) {
-                    if (error.code !== 10008) throw error;
-                    delete saved.controlId;
-                }
-            }
+            saved.controlId = (await editOrSend(room, saved.controlId, views.chatClosed(saved.deleteTextAt))).id;
             if (saved.reminderId) await ignoreMissing(() => room.messages.delete(saved.reminderId));
-            if (!saved.controlId) await room.send(payload);
         });
         saved.chatClosed = true;
         await save(saved);
@@ -159,18 +172,10 @@ async function updateRooms(guild, key, saved, group, save, trace) {
         const room = await fetch(saved.textId);
         const voice = saved.voiceId ? await fetch(saved.voiceId) : null;
         if (voice && voiceName) refreshVoiceName(voice, voiceName);
-        const panel = interactions.controls(group, voice);
+        const panel = views.controls(group, voice);
         const signature = JSON.stringify(panel);
         if (!saved.controlId || saved.controls !== signature) {
-            if (saved.controlId) {
-                try {
-                    await room.messages.edit(saved.controlId, panel);
-                } catch (error) {
-                    if (error.code !== 10008) throw error;
-                    delete saved.controlId;
-                }
-            }
-            if (!saved.controlId) saved.controlId = (await room.send(panel)).id;
+            saved.controlId = (await editOrSend(room, saved.controlId, panel)).id;
             saved.controls = signature;
             await save(saved);
         }
@@ -182,7 +187,7 @@ async function updateRooms(guild, key, saved, group, save, trace) {
         const remaining = Date.parse(group.end) - Date.now();
         if (remaining > 0 && remaining <= 600000 && saved.reminderEnd !== group.end) {
             trace('Spielzeit erinnern', saved.textId, 'Kanal ansehen und Nachrichten senden');
-            saved.reminderId = (await room.send(interactions.reminder(group))).id;
+            saved.reminderId = (await room.send(views.reminder(group))).id;
             saved.reminderEnd = group.end;
             await save(saved);
         }
@@ -194,14 +199,14 @@ async function updateRooms(guild, key, saved, group, save, trace) {
 async function updateBoard(guild, saved, group, save, trace) {
     const fetch = id => guild.channels.fetch(id);
     if (saved.message && saved.channel !== group?.channel) {
-        if (!group && saved.roundEnd && saved.signature) {
+        if (!group && saved.roundEnd) {
             const board = await fetch(saved.channel).catch(error => {
                 if (error.code !== 10003) throw error;
             });
             // Close the public controls even if a separate unpin permission is missing.
             if (board && !saved.closed) {
-                trace('Spielesuche abschließen', saved.channel, 'Kanal ansehen, Nachrichten senden und Links einbetten');
-                await ignoreMissing(() => board.messages.edit(saved.message, interactions.endedAnnouncement(saved)));
+                trace('Spielersuche abschließen', saved.channel, 'Kanal ansehen, Nachrichten senden und Links einbetten');
+                await ignoreMissing(() => board.messages.edit(saved.message, { ...views.endedPost(saved), content: null, embeds: [] }));
                 saved.closed = true;
                 await save(saved);
             }
@@ -218,9 +223,9 @@ async function updateBoard(guild, saved, group, save, trace) {
         await save(saved);
     }
     if (!group?.channel) return true;
-    const payload = interactions.announcement(group);
+    const payload = group.panel ? views.panel(group) : views.post(group);
     const signature = JSON.stringify(payload);
-    trace('Spielesuche veröffentlichen', group.channel, 'Kanal ansehen, Nachrichten senden und Links einbetten');
+    trace('Spielersuche veröffentlichen', group.channel, 'Kanal ansehen, Nachrichten senden und Links einbetten');
     const board = await fetch(group.channel);
     const pin = async () => {
         if (!!group.spotlight === !!saved.pinned) return;
@@ -234,28 +239,37 @@ async function updateBoard(guild, saved, group, save, trace) {
         await pin();
         return true;
     }
+    // The role mention is a line above the container: it pings on the first send only and stays on edits.
+    const withIntro = (allowedMentions) => saved.intro
+        ? { ...payload, components: [views.text(saved.intro), ...payload.components], allowedMentions }
+        : payload;
     if (saved.message) {
         try {
-            await board.messages.edit(saved.message, payload);
+            await board.messages.edit(saved.message, { ...withIntro({ parse: [] }), content: null, embeds: [] });
         } catch (error) {
-            if (error.code !== 10008) throw error;
+            if (error.code === NOT_V2) await ignoreMissing(() => board.messages.delete(saved.message));
+            else if (error.code !== GONE) throw error;
             delete saved.message;
         }
     }
     if (!saved.message) {
+        let mentions = { parse: [] };
         if (
             !saved.announced &&
             group.pingRole &&
             (await require('./pluginRoles').listPluginRoles()).some((r) => r.id === group.pingRole)
         ) {
-            payload.content = '<@&' + group.pingRole + '>';
-            payload.allowedMentions.roles = [group.pingRole];
+            saved.intro = '<@&' + group.pingRole + '>';
+            mentions = { parse: [], roles: [group.pingRole] };
         }
-        saved.message = (await board.send(payload)).id;
+        saved.message = (await board.send(withIntro(mentions))).id;
         saved.announced = true;
         saved.pinned = false;
     }
-    if (group.game && group.end) saved.roundEnd = group.end;
+    if (group.game && group.end) {
+        saved.roundEnd = group.end;
+        saved.summary = { game: group.game, subtitle: group.subtitle || group.platform || '', size: group.size, count: group.members.length, start: group.start };
+    }
     Object.assign(saved, { channel: group.channel, signature });
     await save(saved);
     await pin();

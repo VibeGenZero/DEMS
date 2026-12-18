@@ -1,5 +1,5 @@
 const defaults = require('./presets.json');
-const { describe } = require('./labels');
+const { describe, vacancy } = require('./labels');
 const hour = 3600000;
 const durations = { '10m': 10, '20m': 20, '30m': 30, '1h': 60, '3h': 180, '24h': 1440 };
 const shops = new Set([
@@ -67,6 +67,7 @@ function post(g, settings, hostAvatar = '') {
     return {
         ...describe(g),
         count: g.players.length,
+        vacancy: vacancy(g.players.length, g.size),
         hostAvatar: discordAvatar(hostAvatar),
         id: g.id,
         channel: settings.board || '',
