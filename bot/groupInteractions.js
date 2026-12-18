@@ -3,9 +3,10 @@ const { state } = require('./client');
 const { getTimezone } = require('../utils/timezone');
 
 const row = (components) => ({ type: 1, components });
-const button = (prefix, [action, label, style], id = '') => ({
+const button = (prefix, [action, label, style, disabled = false], id = '') => ({
     type: 2,
     style,
+    disabled,
     label,
     custom_id: prefix + action + ':' + id
 });
@@ -30,6 +31,12 @@ function reply(result, plugin) {
     const prefix = 'group:' + plugin + ':';
     const components = [];
     if (result.buttons?.length) components.push(row(result.buttons.map((b) => button(prefix, b, result.id))));
+    if (result.guests) {
+        for (let i = 0; i < result.guests.length; i += 25) {
+            components.push(select(prefix + 'kick:' + result.id + ':' + i, 'Mitglied entfernen · ' + (i + 1) + '–' + Math.min(i + 25, result.guests.length),
+                result.guests.slice(i, i + 25).map(guest => choice(guest.name || guest.id, guest.id))));
+        }
+    }
     if (result.join)
         components.push(
             ...menus(
@@ -94,6 +101,7 @@ function interfaceEmbed(group) {
             { name: 'Weitere Optionen', value: [
                 '`/spielersuche` · Suche selbst gestalten',
                 '`/spielersuche-planen` · Runde mit Voranmeldung planen',
+                '`/runde verwalten` · Eigene Runde steuern',
                 '`/profil` · Profil und Sichtbarkeit verwalten'
             ].join('\n') },
             { name: 'Aktive Runden', value: String(group.activeCount || 0), inline: true },
@@ -104,39 +112,40 @@ function interfaceEmbed(group) {
     };
 }
 
+const stamp = (time, format = 't') => '<t:' + Math.floor(Date.parse(time) / 1000) + ':' + format + '>';
+
 function roundEmbed(group) {
-    const full = group.members.length >= group.size;
-    const game = escapeMarkdown(group.game);
-    const fields = [
-        { name: 'Spiel', value: game },
-        { name: 'Plattform', value: escapeMarkdown(group.platform || 'Offen'), inline: true },
-        { name: 'Ersteller', value: '<@' + group.host + '>', inline: true },
-        { name: 'Status', value: full ? 'Voll' : group.scheduled ? 'Voranmeldung' : 'Offen', inline: true }
-    ];
-    const stamp = time => '<t:' + Math.floor(Date.parse(time) / 1000) + ':f>';
-    if (group.start && group.end) fields.push({ name: 'Spielzeit', value: stamp(group.start) + ' – ' + stamp(group.end) });
+    const free = group.size - group.members.length;
+    const vacancy = free > 0 ? free + (free === 1 ? ' Platz frei' : ' Plätze frei') : 'Voll';
+    const when = group.scheduled ? 'Start ' + stamp(group.start, 'f') : group.end ? 'bis ' + stamp(group.end) : '';
+    const fields = [];
     const comments = [];
+    let mode = '';
     for (const part of (group.note || '').split(' · ')) {
         const option = /^(Modus|Erfahrung|Ziel|Rolle|Klasse|Schwierigkeit|Aktivitaet|Teamgroesse|Schiffstyp): (.+)$/i.exec(part);
-        if (option && fields.length < 8) fields.push({ name: option[1], value: escapeMarkdown(option[2]), inline: true });
+        if (option?.[1].toLowerCase() === 'modus') mode = option[2];
+        else if (option && fields.length < 3) fields.push({ name: option[1], value: escapeMarkdown(option[2]), inline: true });
         else if (part) comments.push(part);
     }
-    // Even 50 mentions must fit within Discord's per-field limit.
-    const heading = 'Teilnehmer (' + group.members.length + ' / ' + group.size + ')';
-    for (let i = 0; i < group.members.length; i += 30) {
-        const value = group.members.slice(i, i + 30).map(id => '<@' + id + '>').join(' ');
-        fields.push({ name: i ? 'Weitere Teilnehmer' : heading, value });
+    // Skip repeated preset prefixes such as "Battle Royale – Squad".
+    const note = comments.map(part => mode && part.startsWith(mode + ' – ') ? part.slice(mode.length + 3) : part)
+        .filter(part => part !== mode).join(' · ');
+    const members = [group.host, ...group.members.filter(id => id !== group.host)];
+    for (let i = 0; i < members.length; i += 30) {
+        const value = members.slice(i, i + 30).map(id => '<@' + id + '>' + (id === group.host ? ' · Spielleitung' : '')).join('\n');
+        fields.push({ name: i ? 'Weitere Teilnehmer' : 'Teilnehmer (' + members.length + '/' + group.size + ')', value });
     }
-    if (comments.length) fields.push({ name: 'Kommentar', value: escapeMarkdown(comments.join(' · ')) });
-    const tags = group.members.filter(id => group.tags?.[id]).map(id => '<@' + id + '> · ' + escapeMarkdown(group.tags[id]));
+    const tags = members.filter(id => group.tags?.[id]).map(id => '<@' + id + '> · ' + escapeMarkdown(group.tags[id]));
     if (tags.length) fields.push({ name: 'Gamertags', value: tags.join('\n').slice(0, 1024) });
-    if (group.shop) fields.push({ name: 'Shoplink', value: '[Zum Shop](<' + new URL(group.shop).href + '>)' });
-    const title = group.scheduled ? 'Geplante Runde' : 'Spielersuche';
+    const shop = group.shop ? '[Zum Shop](<' + new URL(group.shop).href + '>)' : '';
+    if (note || shop) fields.push({ name: note ? 'Hinweis' : 'Spiel', value: [escapeMarkdown(note), shop].filter(Boolean).join(' ') });
     return {
-        title: (group.spotlight ? 'Spotlight · ' : '') + title + ' – ' + game,
+        author: { name: [group.spotlight && 'Spotlight', group.scheduled && 'Geplant'].filter(Boolean).join(' · ') || 'Spielersuche' },
+        title: escapeMarkdown(group.game),
+        description: escapeMarkdown([mode, group.platform].filter(Boolean).join(' · ') || 'Alle Plattformen') +
+            '\n\n**' + vacancy + '**' + (when ? ' · ' + when : ''),
         color: group.spotlight ? 0xf1c40f : group.scheduled ? 0x5865f2 : group.color ?? 0x1abc9c,
-        fields,
-        footer: group.stats ? { text: 'Spielleitung · ' + group.stats.hosted + ' Suchen · ' + group.stats.joined + ' Teilnahmen' } : undefined
+        fields
     };
 }
 
@@ -154,9 +163,7 @@ function announcement(group) {
         const full = group.members.length >= group.size;
         const buttons = [
             ['join', full ? 'Runde voll' : group.scheduled ? 'Voranmelden' : 'Ich bin dabei', 3],
-            ['leave', 'Verlassen', 2],
-            ['extend', '+1 Std.', 2],
-            ['close', 'Beenden', 4]
+            ['leave', group.scheduled ? 'Abmelden' : 'Verlassen', 2]
         ];
         if (group.report) buttons.push(['report', 'Melden', 2]);
         components.push(row(buttons.map(b => button(prefix, b, group.id))));
@@ -169,56 +176,56 @@ function announcement(group) {
 function endedAnnouncement(saved) {
     const payload = JSON.parse(saved.signature);
     const embed = payload.embeds[0];
-    embed.title = 'Spielersuche beendet';
+    // Older stored payloads keep the game name in the first field.
+    embed.title = embed.author ? embed.title + ' · Spielersuche beendet' : 'Spielersuche beendet';
+    const details = embed.author && embed.description?.split('\n\n')[0];
+    delete embed.author;
+    delete embed.description;
     embed.color = 0x979c9f;
     delete embed.footer;
     embed.fields = embed.fields.filter(field => field.name !== 'Gamertags');
     const status = embed.fields.find(field => field.name === 'Status');
-    status.value = Date.parse(saved.roundEnd) <= Date.now() ? 'Abgelaufen' : 'Vorzeitig beendet';
+    const reason = Date.parse(saved.roundEnd) <= Date.now() ? 'Abgelaufen' : 'Vorzeitig beendet';
+    if (status) status.value = reason;
+    else embed.description = [details, reason].filter(Boolean).join('\n\n');
     payload.components[0].components = payload.components[0].components
-        .filter(item => /:(join|leave|close):/.test(item.custom_id))
+        .filter(item => /:(join|leave):/.test(item.custom_id))
         .map(item => ({ ...item, disabled: true }));
     return payload;
 }
 
 function controls(group, voice) {
     const prefix = 'group:' + group.plugin + ':';
-    const buttons = [
-        ['extend30', '+30 Min.', 2],
-        ['extend', '+1 Std.', 2],
-        ['spotlight', 'Spotlight', 1],
-        voice ? ['endVoice', 'Sprachraum schließen', 2] : ['voice', 'Sprachraum öffnen', 3],
-        ['close', 'Beenden', 4]
-    ];
-    const components = [row(buttons.map((b) => button(prefix, b, group.id)))];
-    const guests = group.members.filter((id) => id !== group.host);
-    for (let i = 0; i < guests.length; i += 25) {
-        components.push(
-            select(
-                prefix + 'kick:' + group.id + ':' + i,
-                'Mitglied entfernen · nur Spielleitung',
-                guests.slice(i, i + 25).map((id) => choice(group.names?.[id] || id, id))
-            )
-        );
-    }
-    const occupants = voice?.members ? [...voice.members.values()].map((m) => m.displayName) : [];
+    const buttons = [];
+    const occupants = Array.from(voice?.members?.values() || [], m => escapeMarkdown(m.displayName));
+    if (voice) buttons.push({
+        type: 2, style: 5, label: 'Zum Sprachraum',
+        url: 'https://discord.com/channels/' + process.env.DISCORD_GUILD_ID + '/' + voice.id
+    });
+    buttons.push(button(prefix, ['manage', 'Runde verwalten', 2], group.id));
+    const description = [
+        'Die Runde läuft bis ' + stamp(group.end) + '.',
+        '**Spielleitung** · <@' + group.host + '>',
+        voice ? '**Sprachraum** · <#' + voice.id + '> · ' + (occupants.join(', ') || 'leer').slice(0, 1400) : 'Kein Sprachraum',
+        (group.spotlight ? 'Spotlight aktiv · ' : '') + group.members.length + ' von ' + group.size + ' Plätzen belegt',
+        group.ai ? 'Fun-KI aktiv. Bei Erwähnung oder konfiguriertem Zufall können Nachrichten dieses Kanals an den KI-Anbieter gehen.' : ''
+    ].filter(Boolean).join('\n\n');
     return {
-        content: [
-            '**' + group.game + '** · Leitung <@' + group.host + '>',
-            voice ? 'Sprachraum <#' + voice.id + '> · ' + (occupants.join(', ') || 'leer') : 'Kein Sprachraum',
-            group.ai
-                ? 'Fun-KI aktiv. Bei Erwähnung oder konfiguriertem Zufall können Nachrichten dieses Kanals an den KI-Anbieter gehen.'
-                : ''
-        ]
-            .filter(Boolean)
-            .join('\n')
-            .slice(0, 2000),
-        components,
+        content: null,
+        embeds: [{ author: { name: 'Privater Rundenchat' }, title: escapeMarkdown(group.game), description, color: 0x5865f2 }],
+        components: [row(buttons)], allowedMentions: { parse: [] }
+    };
+}
+
+function reminder(group) {
+    return {
+        content: 'Die Runde endet in spätestens 10 Minuten (' + stamp(group.end) + '). Möchtet ihr weiterspielen?',
+        components: [row([button('group:' + group.plugin + ':', ['duration', 'Verlängern', 1], group.id)])],
         allowedMentions: { parse: [] }
     };
 }
 
-async function handle(interaction, providers, sync) {
+async function handle(interaction, providers, sync, joinedRoom) {
     if (!state.isReady || (interaction.guildId && interaction.guildId !== process.env.DISCORD_GUILD_ID)) return false;
     const autocomplete = interaction.isAutocomplete?.();
     const slash = autocomplete || interaction.isChatInputCommand?.();
@@ -336,8 +343,13 @@ async function handle(interaction, providers, sync) {
             );
             result = result.reset ? 'Spielesuche zurückgesetzt und deaktiviert. Richte sie unter System → Plugins neu ein.' : 'Einstellungen gespeichert.';
         }
+        const needsSync = !result.roomFor;
+        if (result.roomFor) {
+            const room = await joinedRoom(provider.id, result.roomFor, userId).catch(() => null);
+            result = result.text + (room ? ' Zum Rundenchat → <#' + room + '>' : ' Der Rundenchat ist gerade nicht erreichbar.');
+        }
         await interaction.editReply(reply(result, provider.id));
-        void sync(result.refresh ? provider.id : undefined);
+        if (needsSync) void sync(result.refresh ? provider.id : undefined);
     } catch (error) {
         if (!interaction.deferred) return false;
         const message = [50001, 50013].includes(error.code)
@@ -347,4 +359,4 @@ async function handle(interaction, providers, sync) {
     }
     return true;
 }
-module.exports = { handle, reply, announcement, endedAnnouncement, controls };
+module.exports = { handle, reply, announcement, endedAnnouncement, controls, reminder };

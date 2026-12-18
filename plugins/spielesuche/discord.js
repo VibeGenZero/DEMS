@@ -2,7 +2,7 @@ const { commands, settingsPatch } = require('./commands');
 const { clean, validate } = require('./game');
 const { rankings } = require('./community');
 
-function discord(ctx, { check, active, profiles, act, ban, remove, feedback }) {
+function discord(ctx, { check, active, profiles, act, ban, remove, feedback, spotlightReadyAt }) {
     const db = ctx.data;
     const pending = new Map();
     const preview = (userId, game) => {
@@ -78,7 +78,7 @@ function discord(ctx, { check, active, profiles, act, ban, remove, feedback }) {
             pending.delete(id);
             if (action === 'cancel') return 'Abgebrochen.';
             const note = [draft.game.note, ...Object.entries(draft.selection || {}).map(([key, value]) => key + ': ' + value)].filter(Boolean).join(' · ');
-            return play('create', { ...draft.game, note });
+            return (await play('create', { ...draft.game, note })) + ' Mit /runde verwalten kannst du die Runde anpassen oder beenden.';
         }
         if (action === 'feedback') return feedback(input);
         if (action === 'modBan' || action === 'ignore') {
@@ -95,6 +95,48 @@ function discord(ctx, { check, active, profiles, act, ban, remove, feedback }) {
         }
         const games = await active();
         const own = games.find((g) => g.host === userId);
+        if (command === 'runde' || ['manage', 'duration', 'participants', 'close', 'confirmClose', 'cancelClose'].includes(action)) {
+            const round = command === 'runde'
+                ? games.find(g => g.host === (o.leitung || userId))
+                : games.find(g => g.id === id);
+            check(round, 'Keine passende Spielrunde gefunden.');
+            const owner = round.host === userId;
+            check(owner || mod, 'Nur die Spielleitung oder die Moderation darf diese Runde verwalten.', 403);
+            const menu = (text, buttons) => ({ id: round.id, text, buttons });
+            if (action === 'confirmClose') return play('close', { id: round.id });
+            if (action === 'close') return menu('„' + round.game + '“ für alle beenden? Die Suche wird geschlossen.', [
+                ['cancelClose', 'Abbrechen', 2], ['confirmClose', 'Runde beenden', 4]
+            ]);
+            if (action === 'participants') {
+                const guests = round.players.filter(p => p.userId !== round.host);
+                return { ...menu(guests.length ? 'Wen möchtest du entfernen?' : 'Keine weiteren Teilnehmer.', [['manage', 'Zurück', 2]]),
+                    guests: guests.map(p => ({ id: p.userId, name: p.name })) };
+            }
+            if (action === 'duration') {
+                check(owner, 'Nur die Spielleitung darf verlängern.', 403);
+                return menu('Wie lange möchtest du verlängern?', [
+                    ['extend10', '+10 Min.', 2], ['extend30', '+30 Min.', 2], ['extend', '+1 Stunde', 1]
+                ]);
+            }
+            const buttons = [];
+            const lines = ['**' + round.game + ' verwalten**', 'Ende <t:' + Math.floor(Date.parse(round.end) / 1000) + ':f>'];
+            if (owner) {
+                const ready = await spotlightReadyAt(round, settings);
+                buttons.push(['duration', 'Verlängern', 1], ['spotlight', 'Spotlight', 2, !!(ready || round.spotlight)]);
+                if (ready) lines.push('Spotlight wieder verfügbar <t:' + Math.floor(Date.parse(ready) / 1000) + ':R>.');
+                if (round.spotlight) lines.push('Spotlight aktiv.');
+                if (settings.rooms) buttons.push(round.voice === false ? ['voice', 'Sprachraum öffnen', 2] : ['endVoice', 'Sprachraum schließen', 2]);
+            }
+            buttons.push(['participants', 'Teilnehmer', 2], ['close', 'Runde beenden', 4]);
+            return menu(lines.join('\n'), buttons);
+        }
+        if (action === 'join' || action === 'chooseJoin') {
+            const gameId = action === 'chooseJoin' ? input.value : id;
+            const round = games.find(g => g.id === gameId);
+            const text = await play('join', { id: gameId });
+            if (Date.parse(round.start) > Date.now()) return 'Du bist vorgemerkt. Zum Start erhältst du eine Erinnerung.';
+            return settings.rooms ? { text, roomFor: gameId } : text;
+        }
         const game = {
             game: o.spiel,
             platform: o.plattform,
@@ -229,7 +271,7 @@ function discord(ctx, { check, active, profiles, act, ban, remove, feedback }) {
                 check(admin, 'Nur für Administratoren.', 403);
                 return { refresh: true, text: 'Interface wird aktualisiert.' };
             default:
-                if (action === 'chooseJoin') return play('join', { id: input.value });
+                if (action === 'extend10') return play('extend', { id, duration: '10m' });
                 if (action === 'extend30') return play('extend', { id, duration: '30m' });
                 return play(action, { id, target: input.target || input.value, duration: input.duration });
         }

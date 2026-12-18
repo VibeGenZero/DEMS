@@ -66,6 +66,12 @@ test('exports SDK_VERSION, PERMISSIONS and SETTING_TYPES', () => {
     assert.deepEqual(SETTING_TYPES, ['text', 'textarea', 'number', 'boolean', 'select', 'channel', 'category', 'role', 'secret']);
 });
 
+test('setting groups are optional and have bounded, non-empty headings', () => {
+    const field = { key: 'timeout', label: 'Dauer', type: 'number', group: 'Kanäle' };
+    assert.equal(validate({ settings: [field] }).manifest.settings[0].group, 'Kanäle');
+    for (const group of [false, ' ', 'x'.repeat(61)]) assert.equal(validate({ settings: [{ ...field, group }] }).ok, false);
+});
+
 test('accepts the spec manifest and returns a normalized copy', () => {
     const input = specManifest();
     const result = validateManifest(input, 'event-submissions', options);

@@ -45,6 +45,7 @@ const CLIENT_CSS = 'client.css';
  * @property {string} type -> One of `SETTING_TYPES`.
  * @property {string} label -> German label.
  * @property {string} help -> German help text (`''` when absent).
+ * @property {string} [group] -> Optional German heading shared by related settings.
  * @property {boolean} required -> Whether the admin must fill it in.
  * @property {Array<string|{value: string, label: string}>} [options] -> Choices of a `select`.
  */
@@ -107,6 +108,11 @@ function normalizeSetting(raw) {
     if (help !== undefined && typeof help !== 'string') return null;
     if (required !== undefined && typeof required !== 'boolean') return null;
     const setting = { key, type, label, help: help || '', required: required === true };
+    if (raw.group !== undefined) {
+        const group = readText(raw.group, 60, true);
+        if (!group || !group.trim()) return null;
+        setting.group = group;
+    }
     if (type === 'select') {
         if (!Array.isArray(options) || options.length === 0 || !options.every(isValidOption)) return null;
         setting.options = options.map((option) => (typeof option === 'string' ? option : { value: option.value, label: option.label }));

@@ -132,10 +132,10 @@ exports.register = function register(ctx) {
                 await remove(group);
                 if (group.host !== userId) await ctx.audit('group.close', userId, 'Fremde Runde beendet', id);
             } else {
-                check(group.host !== userId, 'Bitte beende die Runde.');
+                check(group.host !== userId, 'Du leitest die Runde. Öffne „Runde verwalten“ oder nutze /runde verwalten.');
                 await db.delete('seats', id + '_' + userId);
             }
-            return 'Runde verlassen oder beendet.';
+            return action === 'close' ? 'Runde beendet.' : 'Runde verlassen.';
         }
         check(!(await db.get('bans', userId)), 'Du bist für die Spielesuche gesperrt.', 403);
         const response = await profiles.personal(input, admin);
@@ -325,7 +325,7 @@ exports.register = function register(ctx) {
     }
     ctx.hooks.on('member.deleted', (event) => serial(() => cleanup(event)));
     require('./management').management(ctx, { check, serial, active, cleanup });
-    const discord = require('./discord').discord(ctx, { check, active, profiles, act, ban, remove, feedback });
+    const discord = require('./discord').discord(ctx, { check, active, profiles, act, ban, remove, feedback, spotlightReadyAt });
     ctx.discord.groups(
         (input) =>
             serial(async () => {
@@ -350,10 +350,15 @@ exports.register = function register(ctx) {
             }),
         discord.commands
     );
+    ctx.routes.get('/members', { access: 'member' }, async ({ query, user }) => {
+        const matches = await ctx.members.search(clean(query.q));
+        return matches.filter(member => member.id !== user.id);
+    });
     ctx.routes.get('/board', { access: 'member' }, ({ user }) =>
         serial(async () => {
             const settings = await ctx.settings.get();
             const games = await active();
+            const squad = (await db.get('squads', user.id))?.ids || [];
             const history = (await db.list('history'))
                 .filter((r) => r.userId === user.id && Date.parse(r.until) > Date.now())
                 .sort((a, b) => b.until.localeCompare(a.until));
@@ -366,8 +371,9 @@ exports.register = function register(ctx) {
                 profile: await profiles.preferences(user.id),
                 summary: await profiles.visible(user.id, true),
                 history,
-                rankings: await rankings(db),
-                squad: (await db.get('squads', user.id))?.ids || [],
+                rankings: await rankings(db, id => ctx.members.get(id)),
+                squad,
+                squadMembers: await Promise.all(squad.map(async id => (await ctx.members.get(id)) || { id, name: 'Unbekanntes Mitglied' })),
                 watch: (await db.get('watch', user.id))?.game || '',
                 role: !!settings.role,
                 rooms: !!settings.rooms,

@@ -1,6 +1,6 @@
 const { ChannelType, OverwriteType } = require('discord.js');
 const { state } = require('./client');
-const { db, doc, collection, getDocs, setDoc, deleteDoc } = require('../firebaseAdmin');
+const { db, doc, collection, getDoc, getDocs, setDoc, deleteDoc } = require('../firebaseAdmin');
 
 function providers() {
     return require('../plugin-sdk').pluginHost().groupProviders();
@@ -11,7 +11,18 @@ function commands() {
     return providers().flatMap((p) => p.commands);
 }
 function handleGroup(interaction) {
-    return interactions.handle(interaction, providers, syncGroups);
+    return interactions.handle(interaction, providers, syncGroups, joinedRoom);
+}
+
+// A join may overlap the periodic sync. Wait for that pass, then reconcile
+// the new roster before disclosing the private channel to the joining user.
+async function joinedRoom(plugin, id, userId) {
+    if (!state.isReady) return null;
+    if (inFlight) await inFlight;
+    await syncGroups();
+    const record = (await getDoc(doc(db, 'discordGroups', plugin + '_' + id))).data();
+    if (!record?.textId || record.deleteTextAt || !record.members?.split(',').includes(userId)) return null;
+    return record.textId;
 }
 
 async function ignoreMissing(fn) {
@@ -24,21 +35,62 @@ async function ignoreMissing(fn) {
 
 // Resource IDs come only from Discord create/send responses, never from plugin data.
 async function reconcile(guild, key, saved, group, save, trace = () => {}) {
+    // A missing permission in a private room must not leave the board stale.
+    // Likewise failed board updates must not block chat and voice cleanup.
+    let done, roomFailure, operation;
+    try {
+        done = await updateRooms(guild, key, saved, group, save, (...args) => { operation = args; });
+    } catch (error) {
+        roomFailure = error;
+    }
+    await updateBoard(guild, saved, group, save, trace);
+    if (roomFailure) {
+        if (operation) trace(...operation);
+        throw roomFailure;
+    }
+    return done;
+}
+
+// Discord may queue renames. Coalesce roster changes without delaying
+// permission edits, reminders or the public post behind a cosmetic update.
+const renaming = new Set();
+function refreshVoiceName(voice, name) {
+    if (!state.isReady || voice.name === name || !voice.setName || renaming.has(voice.id)) return;
+    renaming.add(voice.id);
+    voice.setName(name).catch(error => {
+        if (error.code !== 10003) console.warn('Sprachraum konnte nicht umbenannt werden:', error.code || error.name);
+    }).finally(() => renaming.delete(voice.id));
+}
+
+async function updateRooms(guild, key, saved, group, save, trace) {
     const fetch = (id) => guild.channels.fetch(id);
     if (saved.textId) chat.channels.delete(saved.textId);
-    let voiceOccupied = false;
+    let waiting = false;
+    if (group?.rooms && saved.chatGrace !== (group.chatGrace ?? 0)) {
+        saved.chatGrace = group.chatGrace ?? 0;
+        await save(saved);
+    }
+    if (!group && saved.textId && saved.chatGrace > 0 && !saved.deleteTextAt) {
+        saved.deleteTextAt = new Date(Date.now() + saved.chatGrace * 60000).toISOString();
+        await save(saved);
+    }
+    const voiceName = group?.game && group.size ? group.game + ' · ' + group.members.length + '/' + group.size : '';
     for (const [field, type] of [
         ['textId', ChannelType.GuildText],
         ['voiceId', ChannelType.GuildVoice]
     ]) {
         if (!group?.rooms || (field === 'voiceId' && group.voice === false)) {
+            if (field === 'textId' && !group && saved.textId && Date.parse(saved.deleteTextAt) > Date.now()) {
+                waiting = true;
+                continue;
+            }
             if (
                 !group &&
                 field === 'voiceId' &&
                 saved[field] &&
                 guild.channels.cache.get(saved[field])?.members?.size
             ) {
-                voiceOccupied = true;
+                waiting = true;
                 continue;
             }
             if (saved[field]) {
@@ -59,9 +111,15 @@ async function reconcile(guild, key, saved, group, save, trace = () => {}) {
         ];
         if (saved[field] && !guild.channels.cache.has(saved[field])) delete saved[field];
         if (!saved[field]) {
-            if (field === 'textId') delete saved.controlId;
-            trace('Privaten Raum erstellen', null, 'Kanäle verwalten, Kanal ansehen, Nachrichten senden, Nachrichtenverlauf anzeigen und Verbinden');
-            const room = await guild.channels.create({ name: 'runde-' + key.slice(-6), type, ...(group.category ? { parent: group.category } : {}), permissionOverwrites });
+            if (field === 'textId') {
+                delete saved.controlId;
+                delete saved.reminderId;
+                delete saved.reminderEnd;
+            }
+            trace('Privaten Raum erstellen', group.category || null, 'Kanäle verwalten, Kanal ansehen, Nachrichten senden, Links einbetten, Nachrichtenverlauf anzeigen und Verbinden');
+            const game = group.game?.toLowerCase().replace(/[^a-z0-9äöüß]+/g, '-').replace(/^-|-$/g, '');
+            const name = type === ChannelType.GuildVoice && voiceName ? voiceName : 'runde-' + (game || key.slice(-6));
+            const room = await guild.channels.create({ name, type, ...(group.category ? { parent: group.category } : {}), permissionOverwrites });
             saved[field] = room.id;
             await save(saved);
         } else if (saved.members !== group.members.join()) {
@@ -73,6 +131,68 @@ async function reconcile(guild, key, saved, group, save, trace = () => {}) {
         saved.members = group.members.join();
         await save(saved);
     }
+    if (!group && saved.textId && saved.deleteTextAt && !saved.chatClosed) {
+        trace('Rundenchat abschließen', saved.textId, 'Kanal ansehen und Nachrichten senden');
+        await ignoreMissing(async () => {
+            const room = await fetch(saved.textId);
+            const payload = {
+                content: 'Die Runde ist beendet. Dieser Chat wird <t:' + Math.floor(Date.parse(saved.deleteTextAt) / 1000) + ':R> gelöscht.',
+                components: [], embeds: [], allowedMentions: { parse: [] }
+            };
+            if (saved.controlId) {
+                try {
+                    await room.messages.edit(saved.controlId, payload);
+                } catch (error) {
+                    if (error.code !== 10008) throw error;
+                    delete saved.controlId;
+                }
+            }
+            if (saved.reminderId) await ignoreMissing(() => room.messages.delete(saved.reminderId));
+            if (!saved.controlId) await room.send(payload);
+        });
+        saved.chatClosed = true;
+        await save(saved);
+    }
+    if (waiting) return false;
+    if (group?.host && saved.textId) {
+        trace('Raumsteuerung veröffentlichen', saved.textId, 'Kanal ansehen, Nachrichten senden und Links einbetten');
+        const room = await fetch(saved.textId);
+        const voice = saved.voiceId ? await fetch(saved.voiceId) : null;
+        if (voice && voiceName) refreshVoiceName(voice, voiceName);
+        const panel = interactions.controls(group, voice);
+        const signature = JSON.stringify(panel);
+        if (!saved.controlId || saved.controls !== signature) {
+            if (saved.controlId) {
+                try {
+                    await room.messages.edit(saved.controlId, panel);
+                } catch (error) {
+                    if (error.code !== 10008) throw error;
+                    delete saved.controlId;
+                }
+            }
+            if (!saved.controlId) saved.controlId = (await room.send(panel)).id;
+            saved.controls = signature;
+            await save(saved);
+        }
+        if (saved.reminderId && saved.reminderEnd !== group.end) {
+            await ignoreMissing(() => room.messages.delete(saved.reminderId));
+            delete saved.reminderId;
+            await save(saved);
+        }
+        const remaining = Date.parse(group.end) - Date.now();
+        if (remaining > 0 && remaining <= 600000 && saved.reminderEnd !== group.end) {
+            trace('Spielzeit erinnern', saved.textId, 'Kanal ansehen und Nachrichten senden');
+            saved.reminderId = (await room.send(interactions.reminder(group))).id;
+            saved.reminderEnd = group.end;
+            await save(saved);
+        }
+        if (group.ai) chat.track(saved.textId, group.plugin, group.id);
+    }
+    return true;
+}
+
+async function updateBoard(guild, saved, group, save, trace) {
+    const fetch = id => guild.channels.fetch(id);
     if (saved.message && saved.channel !== group?.channel) {
         if (!group && saved.roundEnd && saved.signature) {
             const board = await fetch(saved.channel).catch(error => {
@@ -96,27 +216,6 @@ async function reconcile(guild, key, saved, group, save, trace = () => {}) {
         delete saved.roundEnd;
         delete saved.message;
         await save(saved);
-    }
-    if (voiceOccupied) return false;
-    if (group?.host && saved.textId) {
-        trace('Raumsteuerung veröffentlichen', saved.textId, 'Kanal ansehen und Nachrichten senden');
-        const room = await fetch(saved.textId);
-        const panel = interactions.controls(group, saved.voiceId ? await fetch(saved.voiceId) : null);
-        const signature = JSON.stringify(panel);
-        if (!saved.controlId || saved.controls !== signature) {
-            if (saved.controlId) {
-                try {
-                    await room.messages.edit(saved.controlId, panel);
-                } catch (error) {
-                    if (error.code !== 10008) throw error;
-                    delete saved.controlId;
-                }
-            }
-            if (!saved.controlId) saved.controlId = (await room.send(panel)).id;
-            saved.controls = signature;
-            await save(saved);
-        }
-        if (group.ai) chat.track(saved.textId, group.plugin, group.id);
     }
     if (!group?.channel) return true;
     const payload = interactions.announcement(group);
@@ -163,7 +262,7 @@ async function reconcile(guild, key, saved, group, save, trace = () => {}) {
     return true;
 }
 
-let busy = false;
+let inFlight;
 let lastCommands;
 // Keep only the last failed operation per resource, until the next successful reconciliation.
 const denied = new Map();
@@ -176,8 +275,16 @@ function permissionFailures(guildId) {
 }
 
 async function syncGroups(refresh) {
-    if (!state.isReady || busy) return false;
-    busy = true;
+    if (!state.isReady || inFlight) return false;
+    inFlight = runSync(refresh);
+    try {
+        return await inFlight;
+    } finally {
+        inFlight = null;
+    }
+}
+
+async function runSync(refresh) {
     try {
         const enabled = providers();
         const signature = enabled.map((p) => p.id).join();
@@ -201,7 +308,11 @@ async function syncGroups(refresh) {
                 const ref = doc(store, key);
                 const previous = old.get(key) || {};
                 // Disabling or resetting a provider removes its posts without archiving them.
-                if (previous.roundEnd && !enabled.some(p => key.startsWith(p.id + '_'))) delete previous.roundEnd;
+                if (!enabled.some(p => key.startsWith(p.id + '_'))) {
+                    delete previous.roundEnd;
+                    delete previous.chatGrace;
+                    delete previous.deleteTextAt;
+                }
                 if (refresh && key === refresh + '_panel') delete previous.signature;
                 const done = await reconcile(guild, key, previous, wanted.get(key), (value) => setDoc(ref, value), trace);
                 if (done && !wanted.has(key)) await deleteDoc(ref);
@@ -229,8 +340,6 @@ async function syncGroups(refresh) {
     } catch (error) {
         console.warn('Gruppenabgleich fehlgeschlagen:', error.message);
         return false;
-    } finally {
-        busy = false;
     }
 }
 

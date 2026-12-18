@@ -34,7 +34,9 @@ const EXPECTED_COUNTS = {
     'plugin:event-feedback:answers': 2,
     'plugin:event-feedback:requests': 1,
     'plugin:spielesuche:games': 6,
-    'plugin:spielesuche:seats': 18
+    'plugin:spielesuche:seats': 18,
+    'plugin:spielesuche:stats': 6,
+    'plugin:spielesuche:votes': 6
 };
 
 async function countDocs(name) {
@@ -337,13 +339,27 @@ test('an older dev database gets Spielesuche once and keeps its edits and plugin
     await seedIfEmpty();
     assert.equal((await getDoc(marker)).data().seededAt, seededAt);
     assert.deepEqual((await getDoc(manual)).data(), { game: 'Eigene Runde' });
-    assert.deepEqual((await getDoc(state)).data(), { enabled: false, collections: ['profiles', 'games', 'seats'] });
+    assert.deepEqual((await getDoc(state)).data(), { enabled: false, collections: ['profiles', 'games', 'seats', 'stats', 'votes'] });
     assert.equal(await countDocs('plugin:spielesuche:games'), 7);
     assert.equal(await countDocs('plugin:spielesuche:seats'), 18);
     const seat = (await getDocs(collection(db, 'plugin:spielesuche:seats'))).docs[0];
     await deleteDoc(seat.ref);
     assert.equal(await seedIfEmpty(), null);
     assert.equal((await getDoc(seat.ref)).exists(), false);
+});
+
+test('the mock ranking backfill preserves existing statistics and runs once', async () => {
+    const marker = doc(db, 'devMeta', 'seed');
+    await setDoc(marker, { seededAt: '2025-01-01', spielesucheSeededAt: '2025-01-01' });
+    const stats = (await getDocs(collection(db, 'plugin:spielesuche:stats'))).docs;
+    await setDoc(stats[0].ref, { hosted: 42 });
+    await deleteDoc(stats[1].ref);
+    await seedIfEmpty();
+    assert.equal((await getDoc(stats[0].ref)).data().hosted, 42);
+    assert.ok((await getDoc(stats[1].ref)).exists());
+    await deleteDoc(stats[1].ref);
+    await seedIfEmpty();
+    assert.ok(!(await getDoc(stats[1].ref)).exists());
 });
 
 test('the seed refuses to run outside the dev mock mode', () => {

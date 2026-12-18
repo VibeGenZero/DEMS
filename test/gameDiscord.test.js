@@ -42,8 +42,16 @@ test('registration, slash preview, confirmation, AI scope and disable use the re
     assert.match(preview.content, /Portal/);
     const created = await send('button', preview.components[0].components[0].custom_id);
     assert.match(created.content, /erstellt/);
+    assert.match(created.content, /\/runde verwalten/);
     const [post] = await host.groupProviders()[0].provide();
     assert.deepEqual(post.members, [userId]);
+    const manage = await send('button', 'group:spielesuche:manage:' + post.id);
+    assert.match(manage.content, /Portal verwalten/);
+    const close = manage.components[0].components.find(b => b.label === 'Runde beenden');
+    const question = await send('button', close.custom_id);
+    assert.match(question.content, /für alle beenden/);
+    await send('button', question.components[0].components[0].custom_id);
+    assert.equal((await host.groupProviders()[0].provide())[0].id, post.id);
     chat.track('room', 'spielesuche', post.id);
     const replies = [];
     const message = {
@@ -227,6 +235,8 @@ test('closing a game keeps the original message with a grey summary and disabled
     const closed = calls[1];
     assert.equal(calls.at(-1), 'unpin');
     assert.match(closed.embeds[0].title, /beendet/);
+    assert.match(closed.embeds[0].description, /PC/);
+    assert.doesNotMatch(closed.embeds[0].description, /Platz frei/);
     assert.equal(closed.components[0].components.every(b => b.disabled), true);
     assert.deepEqual(closed.allowedMentions.parse, []);
 });
@@ -275,4 +285,67 @@ test('reset clears the required channel settings and turns the plugin off', asyn
     await assert.rejects(host.setEnabled('spielesuche', true), /Pflichtfeld/);
     await require('../plugin-sdk/state').writeSettings('spielesuche', { board: userId, panel: userId });
     await assert.rejects(host.setEnabled('spielesuche', true), /verschiedene Kanäle/);
+});
+
+test('public posts and shared controls keep destructive actions private', () => {
+    const { announcement, controls } = require('../bot/groupInteractions');
+    const game = { id: 'id', game: 'Portal', plugin: 'spielesuche', host: userId, members: [userId], size: 2,
+        report: true, end: new Date(Date.now()+60000).toISOString() };
+    const board = announcement(game);
+    assert.deepEqual(board.components[0].components.map(b => b.label), ['Ich bin dabei', 'Verlassen', 'Melden']);
+    assert.equal(JSON.stringify(board.embeds).split('Portal').length, 2);
+    const room = controls(game, null);
+    assert.match(JSON.stringify(room), /Runde verwalten/);
+    assert.doesNotMatch(JSON.stringify(room), /Beenden|:kick:|:close:/);
+});
+
+test('one reminder per deadline, delayed chat deletion across restarts and occupied voice protection', async t => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    const messages = [], deleted = [];
+    const room = { send: async body => { messages.push(body); return { id: 'msg' }; }, messages: { edit: async () => {}, delete: async () => {} } };
+    const voice = { id: 'voice', members: new Map([['1', { displayName: 'Player' }]]) };
+    const cache = new Map([['text', room], ['voice', voice]]);
+    const guild = { id: 'guild', members: { me: { id: 'bot' } }, channels: { cache, fetch: async id => cache.get(id), delete: async id => deleted.push(id) } };
+    const game = { id: 'id', plugin: 'spielesuche', host: userId, game: 'Portal', members: [userId], size: 2,
+        rooms: true, end: new Date(Date.now()+600000).toISOString(), chatGrace: 5 };
+    let saved = { textId: 'text', voiceId: 'voice', members: userId };
+    const run = group => groups.reconcile(guild, 'key', structuredClone(saved), group, value => { saved=structuredClone(value); });
+    await run(game);
+    await run(game);
+    assert.equal(messages.filter(m => /10 Minuten/.test(m.content)).length, 1);
+    assert.equal(await run(null), false);
+    t.mock.timers.tick(299999);
+    await run(null);
+    assert.deepEqual(deleted, []);
+    t.mock.timers.tick(1);
+    assert.equal(await run(null), false);
+    assert.deepEqual(deleted, ['text']);
+    voice.members.clear();
+    assert.equal(await run(null), true);
+    assert.deepEqual(deleted, ['text','voice']);
+});
+
+test('room permission errors still allow the public board to reflect the roster', async () => {
+    let posted;
+    const guild = { id: 'guild', members: { me: { id: 'bot' } }, channels: {
+        cache: new Map(),
+        create: async () => { throw Object.assign(new Error('Missing Permissions'), { code: 50013 }); },
+        fetch: async () => ({ send: async body => { posted = body; return { id: 'post' }; } })
+    } };
+    const game = { channel: 'board', id: 'game', plugin: 'spielesuche', host: userId, game: 'Portal', members: [userId], size: 2, rooms: true };
+    await assert.rejects(groups.reconcile(guild, 'key', {}, game, async () => {}), { code: 50013 });
+    assert.equal(posted.embeds[0].title, 'Portal');
+});
+
+test('a Discord join receives a private channel link only in the deferred reply', async () => {
+    const { handle } = require('../bot/groupInteractions');
+    const interaction = createFakeInteraction({ kind: 'button', customId: 'group:spielesuche:join:game', userId, roles: [] });
+    interaction.guildId = process.env.DISCORD_GUILD_ID;
+    const provider = { id: 'spielesuche', provide: async () => ({ text: 'Du bist dabei.', roomFor: 'game' }) };
+    await handle(interaction, () => [provider], async () => {}, async (plugin, game, user) => {
+        assert.deepEqual([plugin, game, user], ['spielesuche', 'game', userId]);
+        return '123456789012345678';
+    });
+    assert.equal(interaction.calls[0][1].flags, require('discord.js').MessageFlags.Ephemeral);
+    assert.match(interaction.calls.at(-1)[1].content, /<#123456789012345678>/);
 });

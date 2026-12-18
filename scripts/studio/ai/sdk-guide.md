@@ -26,9 +26,9 @@ Use only the typed ctx and ui APIs. No DEMS imports, database, Discord client or
 ```
 
 - `id` `^[a-z][a-z0-9-]{2,31}$` = folder. `version` `x.y.z`. Use numeric `sdk` 1.3 for new plugins.
-- `name` required ≤ 40 chars, `description` ≤ 200, `author` ≤ 60, German. `server`/`client` must name existing files (no `..`, `\`, `:`, leading `/`); omit the field when there is no such file.
+- `name` required ≤ 40 chars, `description` ≤ 200, `author` ≤ 60, German. `server`/`client` must name existing files (no `..`, `\`, `:`, leading `/`); omit if absent.
 - `permissions`: names from the table below; every one the code uses, nothing more.
-- `settings[]`: `{ key, type, label, help?, required?, options? }`; `key` `^[a-zA-Z][a-zA-Z0-9]{0,31}$`, unique; `type` `text`, `textarea`, `number`, `boolean`, `select` (needs `options`: strings or `{ value, label }`), `channel`, `category` (SDK 1.3), `role` or `secret`. Required settings must be saved before activation. Admins fill them in System › Plugins; DEMS draws and validates the form.
+- `settings[]`: `{ key, type, label, group?, help?, required?, options? }`; `key` `^[a-zA-Z][a-zA-Z0-9]{0,31}$`, unique; `type` `text`, `textarea`, `number`, `boolean`, `select` (needs `options`: strings or `{ value, label }`), `channel`, `category` (SDK 1.3), `role` or `secret`. `group` is a German heading (≤ 60 chars). Save required settings in System › Plugins before activation.
 
 ## Permissions
 

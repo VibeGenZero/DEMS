@@ -82,7 +82,7 @@ async function addSeedToBatch(batch, now, previous) {
         await addPluginStateToBatch(batch, pluginId, Object.keys(collections), now);
     }
     batch.set(doc(db, MARKER_COLLECTION, MARKER_ID), {
-        seededAt: now.toISOString(), ...previous, spielesucheSeededAt: now.toISOString()
+        seededAt: now.toISOString(), ...previous, spielesucheSeededAt: now.toISOString(), rankingsSeededAt: now.toISOString()
     });
     return counts;
 }
@@ -111,6 +111,20 @@ async function seedIfEmpty(now = new Date()) {
     await seedGameChannels();
     const marker = await getDoc(doc(db, MARKER_COLLECTION, MARKER_ID));
     const previous = marker.exists() ? marker.data() : undefined;
+    if (previous?.spielesucheSeededAt && !previous.rankingsSeededAt) {
+        const batch = writeBatch(db);
+        const examples = buildGameFinder(now);
+        const names = ['stats', 'votes'];
+        for (const name of names) {
+            for (const [id, values] of Object.entries(examples[name])) {
+                const ref = doc(db, collectionName('spielesuche', name), id);
+                if (!(await getDoc(ref)).exists()) batch.set(ref, values);
+            }
+        }
+        await addPluginStateToBatch(batch, 'spielesuche', names, now);
+        batch.set(doc(db, MARKER_COLLECTION, MARKER_ID), { ...previous, rankingsSeededAt: now.toISOString() });
+        await batch.commit();
+    }
     if (previous?.spielesucheSeededAt) {
         console.log(`🌱 Dev-Daten vom ${previous.seededAt} vorhanden — neu anlegen (Termine auf jetzt): npm run dev:reset`);
         return null;

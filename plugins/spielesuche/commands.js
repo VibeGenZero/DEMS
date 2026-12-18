@@ -43,6 +43,11 @@ const manage = (item) => [
 ];
 const channel = (name, required = false) => option(name, 'Textkanal', 7, required, { channel_types: [0, 5] });
 const commands = [
+    command('runde', 'Rundensteuerung öffnen', [
+        sub('verwalten', 'Eigene Runde oder als Moderation eine andere Runde verwalten', [
+            option('leitung', 'Spielleitung einer anderen Runde · nur Moderation', 6)
+        ])
+    ]),
     command('spielersuche', 'Neue Runde vorbereiten', [game, start, ...details]),
     command('spielersuche-planen', 'Runde mit Voranmeldung planen', [game, { ...start, required: true }, ...details]),
     command('sucheliste', 'Offene Runden suchen', [

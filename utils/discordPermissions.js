@@ -13,7 +13,7 @@ const labels = {
 const names = new Map(Object.entries(PermissionsBitField.Flags).map(([name, flag]) => [flag, name]));
 const invite = BOT_PERMISSIONS.map(({ flag }) => names.get(flag));
 const messages = ['ViewChannel', 'SendMessages', 'ReadMessageHistory'];
-const rooms = [...messages, 'ManageChannels', 'ManageRoles', 'Connect'];
+const rooms = [...messages, 'EmbedLinks', 'ManageChannels', 'ManageRoles', 'Connect'];
 const createBoard = [...messages, 'ManageChannels', 'EmbedLinks'];
 
 function missingRights(target, required) {
@@ -74,7 +74,7 @@ function permissionReport(guild, config) {
     if (config.threadSync) announce.push('CreatePublicThreads', 'SendMessagesInThreads', 'ManageWebhooks', 'ManageMessages');
     channel('', 'Ankündigungen', config.announceChannelId, announce);
     channel('', 'Freigaben', config.approvalChannelId, [...messages, 'EmbedLinks']);
-    channel('', 'Event-Kategorie', config.eventCategoryId, [...rooms, 'EmbedLinks'], 'category');
+    channel('', 'Event-Kategorie', config.eventCategoryId, rooms, 'category');
 
     for (const plugin of config.plugins || []) {
         const { id, settings, groups, channels } = plugin;

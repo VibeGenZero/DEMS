@@ -28,22 +28,28 @@ async function count(db, userId, name, gameId, host, game) {
     });
 }
 
-async function rankings(db) {
+async function rankings(db, getMember) {
     const scores = new Map();
     for (const { target, score } of await db.list('votes')) scores.set(target, (scores.get(target) || 0) + score);
     const stats = (await db.list('stats')).map(({ userId, name, hosted, joined }) => ({
-        name,
+        userId, name,
         hosted,
         joined,
         score: scores.get(userId) || 0
     }));
-    return ['hosted', 'joined', 'score'].map((key) =>
+    const tables = ['hosted', 'joined', 'score'].map((key) =>
         stats
             .slice()
             .sort((a, b) => b[key] - a[key])
             .filter((row) => row[key] > 0)
             .slice(0, 10)
-            .map((row) => ({ name: row.name, value: row[key] }))
+            .map(row => ({ id: row.userId, name: row.name, value: row[key] }))
     );
+    if (getMember) {
+        const ids = [...new Set(tables.flat().map(row => row.id))];
+        const avatars = new Map(await Promise.all(ids.map(async id => [id, (await getMember(id))?.avatar || ''])));
+        for (const row of tables.flat()) row.avatar = avatars.get(row.id);
+    }
+    return tables;
 }
 module.exports = { rate, count, rankings };

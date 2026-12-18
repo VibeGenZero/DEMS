@@ -847,7 +847,20 @@ function buildGameFinder(now) {
         [people.elif, people.mori, people.greta], 'Neue Farm im Koop. Wer kümmert sich um die Tiere?');
     round('among-us', 'Among Us', 'PC & Mobil', 10, nextHour + DAY,
         [people.felix, people.lena], 'Wir spielen auf The Skeld und erklären die Aufgaben vor dem Start.');
-    return { games, seats };
+    const stats = {};
+    const votes = {};
+    const examples = Object.entries(games);
+    examples.forEach(([id, game], index) => {
+        const { host } = game;
+        stats[host] = {
+            userId: host, name: seats[id + '_' + host].name, hosted: 12 - index, joined: 5 + index * 2,
+            last: clock.offset(-(index + 1) * DAY), recent: [id], favorites: [{ game: game.game, count: 3 + index }]
+        };
+        const target = examples[Math.floor(index / 2)][1].host;
+        const voter = examples[(index + 2) % examples.length][1].host;
+        votes['dev-vote-' + index] = { userId: voter, target, score: 1 };
+    });
+    return { games, seats, stats, votes };
 }
 
 function buildPluginSeedData(now = new Date()) {

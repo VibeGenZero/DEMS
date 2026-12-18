@@ -1,6 +1,9 @@
 import { layout, icon } from './assets/views.js';
 
+import { profileControls } from './assets/profile.js';
+
 const symbols = new Map([
+    ['Apex Legends', ['crosshair', 'gold']],
     ['Minecraft', ['box', 'green']],
     ['Fortnite', ['lightning-charge-fill', 'blue']],
     ['League of Legends', ['shield-shaded', 'gold']],
@@ -18,6 +21,7 @@ function mark(name) {
 export function register(ui) {
     const { escapeHtml: esc, showToast } = ui.helpers;
     const field = (key) => document.getElementById('sg-' + key);
+    const profile = profileControls(ui, field);
     const value = (key) => field(key).value;
     const button = (action, label, id = '', color = 'outline-secondary') =>
         `<button type="button" class="btn btn-${color}" data-click="p:spielesuche:play" data-action="${action}" data-id="${esc(id)}">${label}</button>`;
@@ -58,19 +62,22 @@ export function register(ui) {
         page.querySelector('[data-action=create]').textContent = planned ? 'Runde planen' : 'Runde starten';
     }
     function quick() {
-        const games = data.presets.slice(0, expanded ? undefined : 5);
+        if (!data) return;
+        const term = value('quick-search').trim().toLowerCase();
+        const matches = data.presets.filter(g => g.game.toLowerCase().includes(term));
+        const games = matches.slice(0, expanded || term ? undefined : 5);
         const html = games
             .map(
-                (g, i) => `<button type="button" data-click="p:spielesuche:quick" data-index="${i}">
+                (g) => `<button type="button" data-click="p:spielesuche:quick" data-index="${data.presets.indexOf(g)}">
             ${mark(g.game)}<span>${esc(g.game)}<small>${g.size} Plätze</small></span>${icon('chevron-right')}</button>`
             )
-            .join('');
+            .join('') || '<p>Kein Treffer. Du kannst dein Spiel selbst eintragen.</p>';
         if (field('quick').innerHTML !== html) field('quick').innerHTML = html;
         const more = page.querySelector('[data-action=more]');
-        more.hidden = data.presets.length <= 5;
+        more.hidden = !!term || data.presets.length <= 5;
         more.setAttribute('aria-expanded', String(expanded));
         more.textContent = expanded ? 'Weniger anzeigen' : 'Alle ' + data.presets.length + ' Spiele anzeigen';
-        field('quick').closest('aside').hidden = !data.presets.length;
+        field('quick').closest('.sg-shortcuts').hidden = !data.presets.length;
     }
     function selectScope(key) {
         scope = key;
@@ -99,7 +106,7 @@ export function register(ui) {
         const joined = g.players.some((p) => p.userId === ui.user.id);
         const lead = g.players.find((p) => p.userId === g.host);
         const controls = host
-            ? button('extend30', '+30 Min.', g.id) +
+            ? button('extend10', '+10 Min.', g.id) + button('extend30', '+30 Min.', g.id) +
               button('extend', '+1 Stunde', g.id) +
               spotlightControl(g) +
               (data.rooms
@@ -108,19 +115,19 @@ export function register(ui) {
                       : button('endVoice', 'Sprachraum schließen', g.id)
                   : '')
             : joined
-              ? button('leave', 'Verlassen', g.id)
+              ? button('leave', planned ? 'Abmelden' : 'Verlassen', g.id)
               : g.players.length >= g.size
                 ? ''
-                : button('join', planned ? 'Voranmelden' : 'Dabei', g.id, 'primary');
+                : button('join', planned ? 'Voranmelden' : 'Beitreten', g.id, 'primary');
         const full = g.players.length >= g.size;
-        const end = new Date(g.end);
-        const sameDay = end.toDateString() === new Date(g.start).toDateString();
-        const endLabel = sameDay
-            ? end.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr'
-            : date(g.end);
-        const time = planned
-            ? 'Start ' + date(g.start) + ' – ' + endLabel
-            : 'Läuft bis ' + (end.toDateString() === new Date().toDateString() ? endLabel : date(g.end));
+        const when = planned ? g.start : g.end;
+        const target = new Date(when);
+        const tomorrow = new Date();
+        tomorrow.setDate(tomorrow.getDate() + 1);
+        const day = target.toDateString() === new Date().toDateString() ? (planned ? 'Heute · ' : '')
+            : target.toDateString() === tomorrow.toDateString() ? 'Morgen · '
+            : target.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + ' · ';
+        const time = (planned ? '' : 'Läuft bis ') + day + target.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr';
         const adminControls = host || ui.user.isAdmin;
         const manage = adminControls
             ? g.players
@@ -137,20 +144,28 @@ export function register(ui) {
                   .join('')
             : '';
         return `<article class="card sg-box sg-game ${g.spotlight ? 'sg-spotlight' : ''}" data-game="${esc(g.id)}">
-          ${g.spotlight ? '<strong >' + icon('star-fill') + ' Spotlight bis ' + date(g.boostUntil) + '</strong>' : ''}
           <div class="sg-heading">
             <div class="sg-name">${mark(g.game)}<div><h5>${esc(g.game)}</h5><span class="sg-muted">${esc(g.platform || 'Alle Plattformen')}</span></div></div>
-            <span class="sg-seats ${full ? 'sg-full' : ''}">${icon('people-fill')}${g.players.length}/${g.size} <small>${full ? 'Voll' : g.size - g.players.length + ' frei'}</small></span>
+            ${g.spotlight ? '<span class="chip chip-sm chip-warning">' + icon('star-fill') + ' Spotlight</span>'
+                : joined && !host ? '<span class="chip chip-sm chip-success">Dabei</span>' : ''}
           </div>
-          <div class="sg-meta sg-muted"><span class="sg-time">${icon(planned ? 'calendar-event' : 'clock')} ${time}</span><span>${icon('person')} ${host ? 'Du leitest die Runde' : 'Leitung · ' + esc(lead.name)}</span></div>
-          ${g.note ? '<div>' + esc(g.note) + '</div>' : ''}
-          ${!host && controls ? '<div>' + controls + '</div>' : ''}
-            <details class="sg-tools"><summary>${host ? 'Runde verwalten' : 'Details und Teilnehmer'}</summary>
+          <div class="sg-meta">${icon(planned ? 'calendar-event' : 'clock')} ${time} · ${esc(lead.name)}</div>
+          <div class="sg-note sg-muted">${esc(g.note || '')}</div>
+          <div class="sg-meter sg-muted ${full ? 'sg-full' : ''}"><progress max="${g.size}" value="${g.players.length}" aria-label="Belegte Plätze"></progress>
+            <span>${g.players.length}/${g.size} belegt</span></div>
+          <div class="sg-heading sg-bottom">
+            ${host ? button('manage', 'Runde verwalten', g.id, 'outline-primary') : controls || '<span class="chip">Voll</span>'}
+            ${button('details', 'Details ' + icon('chevron-down'), g.id, 'ghost')}
+          </div>
+          <details class="sg-tools"><summary hidden>Details und Teilnehmer</summary>
             <div class="sg-stack">
+                <p>${date(g.start)} – ${date(g.end)} Uhr · Leitung · ${esc(lead.name)}</p>
+                ${g.spotlight ? '<strong>Spotlight bis ' + date(g.boostUntil) + '</strong>' : ''}
+                ${g.note ? '<div>' + esc(g.note) + '</div>' : ''}
                 <div>${g.players.map((p) => esc(p.name) + (p.tags ? ' (' + esc(p.tags) + ')' : '')).join(', ')}</div>
                 ${lead.stats ? '<p>' + esc(lead.name) + ' · ' + lead.stats.hosted + ' Suchen · ' + lead.stats.joined + ' Teilnahmen</p>' : ''}
                 ${g.shop ? '<a rel="noopener noreferrer" target="_blank" href="' + esc(g.shop) + '">Zum Spiel ' + icon('box-arrow-up-right') + '</a>' : ''}
-                <div class="sg-actions">${host ? controls : button('report', 'Melden', g.id)}
+                <div class="sg-actions sg-management">${host ? controls : button('report', 'Melden', g.id)}
                 ${adminControls ? button('close', 'Beenden', g.id, 'outline-danger') : ''}</div>
                 ${joined && !planned && g.players.length > 1 ? '<details><summary>Mitspieler bewerten</summary>' + ratings(g.players, g.id) + '</details>' : ''}
                 ${manage ? '<details><summary>Teilnehmer verwalten</summary>' + manage + '</details>' : ''}
@@ -164,23 +179,22 @@ export function register(ui) {
         return `<section class="sg-stack sg-${key}" aria-labelledby="sg-${key}-title">
             <h4 id="sg-${key}-title" class="sg-section-title">${icon(planned ? 'calendar-event' : 'broadcast')}
                 ${title} <span>${games.length}</span></h4>
-            ${games.map(g => card(g, planned)).join('')}
+            <div class="sg-grid">${games.map(g => card(g, planned)).join('')}</div>
         </section>`;
     }
     function filter() {
         if (!data || !page) return;
         const term = value('filter').trim().toLowerCase();
         const now = Date.now();
-        const active = [], planned = [];
-        for (const g of data.games) {
-            if (scope === 'mine' && !g.players.some((p) => p.userId === ui.user.id)) continue;
-            if (scope === 'free' && g.players.length >= g.size) continue;
-            if (![g.game, g.platform].join(' ').toLowerCase().includes(term)) continue;
-            if (Date.parse(g.start) > now) {
-                if (scope !== 'active') planned.push(g);
-            } else if (scope !== 'planned') active.push(g);
-        }
-        field('count').textContent = active.length + planned.length;
+        const matches = data.games.filter(g => [g.game, g.platform].join(' ').toLowerCase().includes(term));
+        const scopes = {
+            all: () => true, active: g => Date.parse(g.start) <= now, planned: g => Date.parse(g.start) > now,
+            mine: g => g.players.some(p => p.userId === ui.user.id), free: g => g.players.length < g.size
+        };
+        for (const el of page.querySelectorAll('[data-scope]'))
+            el.querySelector('span').textContent = matches.filter(scopes[el.dataset.scope]).length;
+        const games = matches.filter(scopes[scope]);
+        const active = games.filter(scopes.active), planned = games.filter(scopes.planned);
         const filtered = term || scope !== 'all';
         const empty = `<div class="empty-state"><span class="empty-state-icon">${icon(filtered ? 'search' : 'controller')}</span>
             <h4 class="empty-state-title">${filtered ? 'Keine passenden Runden' : 'Noch keine Runden'}</h4>
@@ -191,13 +205,25 @@ export function register(ui) {
         if (list.previousHtml === html) return;
         const open = [...list.querySelectorAll('article')].map((article) => [
             article.dataset.game,
-            [...article.querySelectorAll('details')].map((d) => d.open)
+            { expanded: [...article.querySelectorAll('details')].map(d => d.open), mode: article.dataset.mode }
         ]);
         list.innerHTML = html;
         list.previousHtml = html;
         const previous = new Map(open);
-        for (const article of list.querySelectorAll('article'))
-            article.querySelectorAll('details').forEach((d, i) => (d.open = !!previous.get(article.dataset.game)?.[i]));
+        for (const article of list.querySelectorAll('article')) {
+            const state = previous.get(article.dataset.game);
+            if (state?.mode) article.dataset.mode = state.mode;
+            article.querySelectorAll('details').forEach((d, i) => (d.open = !!state?.expanded[i]));
+            syncDetails(article);
+        }
+    }
+    function syncDetails(article) {
+        const open = article.querySelector('.sg-tools').open;
+        for (const btn of article.querySelectorAll('[data-action=details], [data-action=manage]'))
+            btn.setAttribute('aria-expanded', String(open && article.dataset.mode === btn.dataset.action));
+        if (article.querySelector('[data-action=manage]')) {
+            article.querySelector('.sg-management').hidden = article.dataset.mode !== 'manage';
+        }
     }
     function load(t) {
         if (!t) return;
@@ -226,8 +252,6 @@ export function register(ui) {
         if (!page || current !== request) return;
         data = result;
         if (initial) {
-            field('squad').value = data.squad.join(', ');
-            field('watch').value = data.watch;
             field('tags').value = data.profile.tags || '';
             field('showTags').checked = !!data.profile.showTags;
             field('showStats').checked = data.profile.showStats !== false;
@@ -271,23 +295,14 @@ export function register(ui) {
         ]
             .filter(Boolean)
             .join(' · ');
-        field('leaders').innerHTML = data.rankings
-            .map(
-                (rows, i) =>
-                    '<div class="card sg-box"><h4>' +
-                    icon(['flag', 'people', 'star'][i]) +
-                    ['Spielleitung', 'Teilnahmen', 'Ruf'][i] +
-                    '</h4><ol>' +
-                    rows.map((r) => '<li>' + esc(r.name) + ' · ' + r.value + '</li>').join('') +
-                    '</ol>' +
-                    (rows.length ? '' : '<p>Noch keine Einträge.</p>') +
-                    '</div>'
-            )
-            .join('');
+        profile.refresh(data, initial);
         field('history').innerHTML = data.history
             .map((h) => '<h4>Runde bewerten · ' + esc(h.game) + '</h4>' + ratings(h.players, h.gameId))
             .join('');
         if (ui.user.isAdmin) {
+            const chosen = value('catalog-game');
+            field('catalog-game').innerHTML = option('', 'Neues Spiel') + data.presets.map(g => option(g.game, g.game)).join('');
+            field('catalog-game').value = chosen;
             field('bans').innerHTML = data.bans
                 .map((b) => button('unlock', esc(b.userId) + ' entsperren', b.userId) + ' ' + esc(b.reason || ''))
                 .join('');
@@ -331,6 +346,21 @@ export function register(ui) {
         const { action, id } = el.dataset;
         busy = true;
         try {
+            if (action === 'details' || action === 'manage') {
+                const article = el.closest('article');
+                const details = article.querySelector('.sg-tools');
+                details.open = !details.open || article.dataset.mode !== action;
+                article.dataset.mode = action;
+                return syncDetails(article);
+            }
+            if (action === 'close' && !await ui.helpers.showConfirmDialog('Diese Runde für alle beenden? Die Suche wird geschlossen.', 'Runde beenden', { danger: true })) return;
+            if (action === 'editCatalog') {
+                load(data.presets.find(g => g.game === value('catalog-game')) || { size: 4, duration: '3h' });
+                view('create');
+                field('editor').open = true;
+                field('game').focus();
+                return;
+            }
             if (action === 'clear') {
                 field('filter').value = '';
                 return selectScope('all');
@@ -406,7 +436,7 @@ export function register(ui) {
                 if (['create', 'save', 'presetSave', 'presetDelete'].includes(action)) Object.assign(body, round());
                 if (action === 'presetSave') body.options = value('catalog');
                 if (action === 'launch' || action === 'forget') body.title = id;
-                if (action === 'watch' || action === 'squad') body.game = value(action);
+                if (action === 'watch' || action === 'squad') body.game = profile.serialize(action);
                 if (action === 'color') body.color = value('color');
                 if (action === 'profile')
                     Object.assign(body, {
@@ -416,6 +446,7 @@ export function register(ui) {
                     });
                 if (action === 'feedback') Object.assign(body, { kind: value('kind'), reason: value('feedback') });
                 if (['up', 'down', 'kick'].includes(action)) [body.id, body.target] = id.split(':');
+                if (action === 'extend10') Object.assign(body, { action: 'extend', duration: '10m' });
                 if (action === 'extend30') Object.assign(body, { action: 'extend', duration: '30m' });
                 const msg = await ui.api.post('/play', body);
                 showToast(msg, 'success');
@@ -438,6 +469,9 @@ export function register(ui) {
     }
     ui.actions.register({
         play,
+        pick: profile.pick,
+        find: profile.find,
+        searchGames: quick,
         filter,
         plan,
         view: (el) => view(el.dataset.view),
@@ -446,6 +480,7 @@ export function register(ui) {
         quick: (el) => {
             load(data.presets[el.dataset.index]);
             view('create');
+            field('game').focus();
         }
     });
     ui.addPage({
@@ -467,6 +502,7 @@ export function register(ui) {
         },
         leave() {
             clearInterval(timer);
+            profile.stop();
             page = null;
             data = null;
             request++;

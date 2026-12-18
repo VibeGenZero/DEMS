@@ -171,9 +171,18 @@ function settingsHtml(view, lists) {
             <div class="setup-hint">Nur nötig, um geheime Werte zu ändern.</div>
         </div>`
         : '';
+    const groups = new Map();
+    for (const setting of settings) {
+        const name = setting.group || '';
+        if (!groups.has(name)) groups.set(name, []);
+        groups.get(name).push(settingHtml(view, setting, lists));
+    }
+    const fields = [...groups].map(([name, content]) => name
+        ? `<fieldset class="setup-fields mb-3"><legend class="plugin-section-title">${escapeHtml(name)}</legend>${content.join('')}</fieldset>`
+        : `<div class="setup-fields">${content.join('')}</div>`).join('');
     return `<div class="plugin-settings">
-        <h5 class="plugin-section-title">Einstellungen</h5>
-        <div class="setup-fields">${settings.map(setting => settingHtml(view, setting, lists)).join('')}${password}</div>
+        ${groups.size === 1 && groups.has('') ? '<h5 class="plugin-section-title">Einstellungen</h5>' : ''}
+        ${fields}${password}
         <div class="setup-actions">
             <button type="button" class="btn btn-primary" data-click="savePluginSettings" data-plugin-id="${id}">
                 <i class="bi bi-check2 me-1" aria-hidden="true"></i>Einstellungen speichern

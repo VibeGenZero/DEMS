@@ -1,8 +1,8 @@
 export const icon = (name) => `<i class="bi bi-${name}" aria-hidden="true"></i>`;
 
 export function layout({ button, input, check, option, admin }) {
-    const nav = (key, label, symbol) => `<button type="button" class="nav-link" data-click="p:spielesuche:view"
-        data-view="${key}" aria-controls="sg-${key}">${icon(symbol)}${label}</button>`;
+    const nav = (key, label) => `<button type="button" class="btn btn-ghost" data-click="p:spielesuche:view"
+        data-view="${key}" aria-controls="sg-${key}">${label}</button>`;
     const panel = (key, body) => `<section class="sg-panel" id="sg-${key}" tabindex="-1" hidden>${body}</section>`;
     const title = (symbol, text) => `<h3>${icon(symbol)}${text}</h3>`;
     const choices = [
@@ -10,35 +10,39 @@ export function layout({ button, input, check, option, admin }) {
         ['active', 'Aktiv'],
         ['planned', 'Geplant'],
         ['free', 'Freie Plätze'],
-        ['mine', 'Meine Runden']
+        ['mine', 'Meine']
     ]
         .map(
-            ([key, label]) => `<button type="button" class="btn btn-sm btn-ghost" data-click="p:spielesuche:scope"
-        data-scope="${key}" aria-pressed="${key === 'all'}">${label}</button>`
+            ([key, label]) => `<button type="button" class="chip" data-click="p:spielesuche:scope"
+        data-scope="${key}" aria-pressed="${key === 'all'}">${label} <span></span></button>`
         )
         .join('');
 
-    const board = `<div class="sg-layout">
-        <div class="sg-stack">
-            <div class="sg-heading">
-                <h3>Spielrunden <span id="sg-count" aria-live="polite"></span></h3>
-                <button class="btn btn-icon btn-ghost" type="button" title="Aktualisieren" aria-label="Runden aktualisieren"
-                    data-click="p:spielesuche:play" data-action="refresh">${icon('arrow-clockwise')}</button>
-            </div>
-            <label class="sg-search">${icon('search')}<input class="form-control" type="search" id="sg-filter"
+    const board = `<div class="sg-stack">
+        <div class="d-flex align-items-center gap-2">
+            <label class="sg-search flex-grow-1">${icon('search')}<input class="form-control" type="search" id="sg-filter"
                 aria-label="Runden filtern" placeholder="Spiel oder Plattform suchen" data-input="p:spielesuche:filter"></label>
-            <div class="sg-scopes" role="group" aria-label="Runden filtern">${choices}</div>
-            <div id="sg-games" class="sg-stack"><div class="skeleton" aria-label="Lädt"></div></div>
-            <div id="sg-history"></div>
+            <button class="btn btn-icon btn-ghost" type="button" title="Aktualisieren" aria-label="Runden aktualisieren"
+                data-click="p:spielesuche:play" data-action="refresh">${icon('arrow-clockwise')}</button>
         </div>
-        <aside class="card sg-box sg-shortcuts">
-            ${title('lightning-charge-fill', 'Schnellstart')}
-            <p>Wähle ein Spiel für deine neue Runde.</p>
-            <div id="sg-quick"></div>
-            ${button('more', 'Alle Spiele anzeigen', '', 'ghost')}
-        </aside>
+        <div class="sg-scopes" role="group" aria-label="Runden filtern">${choices}</div>
+        <div id="sg-games" class="sg-stack"><div class="skeleton" aria-label="Lädt"></div></div>
+        <div id="sg-history"></div>
     </div>`;
-
+    const quick = `<div class="card sg-box sg-shortcuts">
+        ${title('lightning-charge-fill', 'Schnellstart')}
+        <input class="form-control" type="search" aria-label="Spielekatalog durchsuchen" id="sg-quick-search"
+            data-input="p:spielesuche:searchGames" placeholder="Spiel suchen">
+        <div id="sg-quick"></div>
+        ${button('more', 'Alle Spiele anzeigen', '', 'ghost')}
+    </div>`;
+    function picker(key, label) {
+        return `<div class="sg-stack">
+            <div class="sg-actions" id="sg-${key}-selected"></div>
+            ${input(key, label, 'type="search" autocomplete="off" maxlength="60" data-input="p:spielesuche:find"')}
+            <div class="sg-actions" aria-live="polite" id="sg-${key}-results"></div>
+        </div>`;
+    }
     const create = `<div class="sg-layout">
         <div class="card sg-box">
             ${title('controller', 'Neue Runde')}
@@ -62,6 +66,7 @@ export function layout({ button, input, check, option, admin }) {
             <div class="sg-actions sg-footer">${button('create', 'Runde starten', '', 'primary')}${button('back', 'Zurück zu den Runden', '', 'ghost')}</div>
         </div>
         <aside class="sg-stack">
+            ${quick}
             <div class="card sg-box">
                 ${title('bookmark', 'Meine Vorlagen')}
                 <div id="sg-templates" class="sg-stack"></div><p id="sg-no-templates">Speichere hier bis zu drei Runden für später.</p>
@@ -72,7 +77,7 @@ export function layout({ button, input, check, option, admin }) {
             </div>
             ${
                 admin
-                    ? `<details class="card sg-box"><summary>Spielekatalog bearbeiten</summary><div class="sg-stack">
+                    ? `<details class="card sg-box" id="sg-editor"><summary>Spielekatalog bearbeiten</summary><div class="sg-stack">
                 <p>Verwendet die Angaben der aktuellen Runde für alle Mitglieder.</p>
                 ${input('catalog', 'Optionen', 'placeholder="Modus: Solo, Duo"')}
                 ${button('presetSave', 'Spiel speichern')}${button('presetDelete', 'Aus Katalog löschen', '', 'outline-danger')}
@@ -85,7 +90,7 @@ export function layout({ button, input, check, option, admin }) {
     const profile = `<div class="sg-pair">
         <div class="card sg-box">
             ${title('person-circle', 'Mein Spielprofil')}
-            <p id="sg-summary"></p>
+            <div class="sg-identity" id="sg-identity"></div><p id="sg-summary"></p>
             ${input('tags', 'Gamertags', 'maxlength="220"')}
             ${check('showTags', 'Gamertags zeigen')}${check('showStats', 'Statistik zeigen')}
             <div>${button('profile', 'Profil speichern', '', 'primary')}</div>
@@ -95,12 +100,12 @@ export function layout({ button, input, check, option, admin }) {
             <div class="card sg-box">
                 ${title('bell', 'Spielalarm')}
                 <p>Du bekommst eine Discord-DM, wenn jemand eines dieser Spiele startet.</p>
-                ${input('watch', 'Bis zu 20 Spiele, mit Komma trennen', 'placeholder="Minecraft, Valorant"')}
+                ${picker('watch', 'Spiel suchen oder hinzufügen · maximal 20')}
                 <div>${button('watch', 'Alarm speichern')}</div>
                 <div class="sg-actions" id="sg-options"></div>
             </div>
             <div class="card sg-box">${title('people', 'Stammgruppe')}
-                ${input('squad', 'Bis zu zehn Discord-IDs, mit Komma trennen')}
+                ${picker('squad', 'Mitglied suchen · maximal 10')}
                 <div>${button('squad', 'Stammgruppe speichern')}</div>
             </div>
         </div>
@@ -119,7 +124,12 @@ export function layout({ button, input, check, option, admin }) {
                 <div id="sg-statistics"></div>
             </div>
         </div>
-        <div class="card sg-box">${title('shield-check', 'Mitglieder verwalten')}
+        <div class="sg-stack">
+        <div class="card sg-box">${title('collection', 'Spielekatalog')}
+            <label>Spiel bearbeiten<select class="form-select" id="sg-catalog-game"></select></label>
+            <div>${button('editCatalog', 'Im Rundenformular bearbeiten')}</div>
+        </div>
+        <div class="card sg-box">${title('shield-check', 'Sperren und Mitgliederdaten')}
             ${input('target', 'Discord-ID')}${input('reason', 'Grund der Sperre', 'maxlength="200"')}
             <div>${button('manualBan', 'Mitglied sperren', '', 'outline-danger')}</div>
             <div id="sg-bans" class="sg-stack"></div>
@@ -127,17 +137,19 @@ export function layout({ button, input, check, option, admin }) {
                 <p>Für die oben angegebene Discord-ID. Das Admin-Reset-Passwort ist erforderlich.</p>
                 ${button('export', 'Daten exportieren')}${button('erase', 'Spieldaten löschen', '', 'outline-danger')}
             </div></details>
-        </div>
+        </div></div>
     </div>`
         : '';
 
     return `<section id="sg-page">
-        <div class="sg-toolbar">
-            <nav id="sg-nav" aria-label="Spielesuche" class="nav nav-pills">
-                ${nav('board', 'Runden', 'controller')}${nav('profile', 'Spielprofil', 'person')}${nav('ranking', 'Ranglisten', 'trophy')}
-                ${admin ? nav('admin', 'Verwaltung', 'shield-check') : ''}
-            </nav>
+        <header class="sg-heading"><h2>${icon('controller')} Spielesuche</h2>
             <button type="button" class="btn btn-primary" id="sg-new" data-click="p:spielesuche:view" data-view="create" aria-controls="sg-create">${icon('plus-lg')} Neue Runde</button>
+        </header>
+        <div class="sg-toolbar">
+            <nav id="sg-nav" aria-label="Spielesuche" class="sg-tabs">
+                ${nav('board', 'Runden')}${nav('profile', 'Spielprofil')}${nav('ranking', 'Ranglisten')}
+                ${admin ? nav('admin', 'Verwaltung') : ''}
+            </nav>
         </div>
         ${panel('board', board)}${panel('create', create)}${panel('profile', profile)}
         ${panel('ranking', '<div class="sg-leaders" id="sg-leaders"></div>')}${admin ? panel('admin', manage) : ''}

@@ -134,6 +134,16 @@ Only in setup mode (afterwards 409 `Die Einrichtung ist bereits abgeschlossen.`)
 | GET / PUT | `/api/admin/maintenance` |
 | POST | `/api/admin/maintenance/panic`, `/maintenance/panic/deactivate` |
 
+## /api/plugins/spielesuche — official Spielesuche plugin
+
+| Method | Path |
+|---|---|
+| GET | `/api/plugins/spielesuche/board` returns the roster, game templates, profile, squad members and ranking tables. Reports and bans are admin-only. |
+| GET | `/api/plugins/spielesuche/members?q=…` searches member names for the squad picker. It returns up to 20 results excluding the caller. |
+| POST | `/api/plugins/spielesuche/play` runs member actions with ownership and moderation checks. |
+| GET | `/api/plugins/spielesuche/statistics?days=30` (admin) |
+| POST | `/api/plugins/spielesuche/ban` (admin), `/api/plugins/spielesuche/export` and `/api/plugins/spielesuche/erase` (admin with reset password) |
+
 ## /api/plugins/custom-design — official plugin „Design anpassen“ ([plugin-sdk](../concepts/plugin-sdk.md), all A)
 
 | Method | Path |

@@ -26,6 +26,7 @@ test('only one member takes the final seat and only the host closes', async () =
     assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
     await assert.rejects(act('b', 'close', id));
     await act('a', 'close', id);
+    await act('a', 'confirmClose', id);
     assert.deepEqual(await provider(), []);
 });
 
@@ -58,6 +59,7 @@ function fixture(settings = {}) {
         hooks: { on() {} },
         routes: { get: (k, fn, h) => (routes[k] = h), post: (k, fn, h) => (routes[k] = h) },
         settings: { get: async () => settings },
+        members: { get: async id => ({ id, name: id, avatar: '' }) },
         audit: async () => {},
         discord: { groups: (fn) => (provider = fn), sendDM: async () => true },
         httpError: (_, msg) => new Error(msg)
@@ -99,6 +101,9 @@ test('Spotlight cooldown starts after the hour and is shared by the website and 
     t.mock.timers.tick(60 * 60000);
     assert.equal((await board()).spotlightReadyAt, new Date(now + 90 * 60000).toISOString());
     await assert.rejects(discord(), /30 Min/);
+    const management = await provider({ userId: 'alice', action: 'manage', id });
+    assert.match(management.text, /Spotlight wieder verfügbar/);
+    assert.equal(management.buttons.find(item => item[0] === 'spotlight')[3], true);
     t.mock.timers.tick(30 * 60000 - 1);
     await assert.rejects(play('spotlight', { id }), /1 Min/);
     t.mock.timers.tick(1);
@@ -212,4 +217,22 @@ test('autocomplete matches a seeded game and the user’s previous searches', as
     assert.ok((await search('mine')).includes('Minecraft'));
     await play('create', { game: 'Eigene Runde', size: 3 });
     assert.deepEqual(await search('eigene'), ['Eigene Runde']);
+});
+
+test('management works before a room exists and rechecks ownership at confirmation', async () => {
+    const { provider, play, board } = fixture({ modRole: 'mod' });
+    await play('create', { game: 'Portal', start: '+2h' });
+    const [game] = (await board()).games;
+    const run = (action, userId = 'alice', extra = {}) => provider({ userId, id: game.id, action, ...extra });
+    const menu = await provider({ command: 'runde', options: { sub: 'verwalten' }, userId: 'alice' });
+    assert.ok(menu.buttons.some(b => b[0] === 'close'));
+    await assert.rejects(run('manage', 'bob'));
+    await run('extend10');
+    assert.equal(Date.parse((await board()).games[0].end), Date.parse(game.end) + 600000);
+    const confirm = await run('close');
+    assert.ok(confirm.buttons.some(b => b[0] === 'confirmClose'));
+    await assert.rejects(run('confirmClose', 'bob'));
+    assert.equal((await board()).games.length, 1);
+    await run('confirmClose', 'bob', { roles: ['mod'] });
+    assert.equal((await board()).games.length, 0);
 });

@@ -58,11 +58,11 @@ The browser can load only `client.js`, `client.css` and `assets/<name>` (one lev
 | `name` / `description` / `author` | required ≤ 40 / optional ≤ 200 / optional ≤ 60 characters, German |
 | `server` / `client` | optional relative file names inside the folder (no `..`, `\`, `:`, leading `/`); must exist |
 | `permissions` | list of known names: `events:read`, `events:draft`, `members:read`, `discord:dm`, `discord:channel`, `theme`, `network`, plus the SDK 1.1 ones `registrations:read` and `discord:roles`. Ask only for what you use; a new one on a custom plugin makes the admin confirm again |
-| `settings` | list of `{ key, type, label, help?, required?, options? }`; `key` `^[a-zA-Z][a-zA-Z0-9]{0,31}$`, unique; `type` one of `text`, `textarea`, `number`, `boolean`, `select` (needs `options`: strings or `{ value, label }`), `channel`, `category` (SDK 1.3), `role`, `secret` |
+| `settings` | list of `{ key, type, label, group?, help?, required?, options? }`; `key` `^[a-zA-Z][a-zA-Z0-9]{0,31}$`, unique; `type` one of `text`, `textarea`, `number`, `boolean`, `select` (needs `options`: strings or `{ value, label }`), `channel`, `category` (SDK 1.3), `role`, `secret` |
 
 DEMS draws the settings form in System › Plugins and validates it: numbers finite, `select` only its options, `channel`/`category`/`role` Discord ids picked from the bot's lists, text ≤ 4000, `required` must be filled; `null`/`''` clears. A `secret` shows only „gesetzt“/„nicht gesetzt“ and needs the reset password to change.
 
-Set `"required": true` on any field to gate saving, activation and startup. An explicit `false` or `0` counts as filled. On upgrades an incomplete plugin switches off without losing previously stored values. The category picker only stores a Discord ID. It grants no channel management permission.
+Settings with the same optional `group` string (German heading, up to 60 characters) share a fieldset in System → Plugins. Set `"required": true` on any field to gate saving, activation and startup. An explicit `false` or `0` counts as filled. On upgrades an incomplete plugin switches off without losing previously stored values. The category picker only stores a Discord ID. It grants no channel management permission.
 
 ## 3. Server side: `register(ctx)`
 

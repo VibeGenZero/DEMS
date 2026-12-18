@@ -75,6 +75,7 @@ function post(g, settings) {
         host: g.host,
         game: g.game,
         category: settings.category,
+        chatGrace: Number(settings.chatGrace || 5),
         size: g.size,
         start: g.start,
         end: g.end,
