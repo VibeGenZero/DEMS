@@ -219,7 +219,7 @@ for (const target of ['pluginData', 'users']) {
     });
 }
 
-test('Spielesuche requires separate channels and fills missing settings on explicit admin opt-in', async () => {
+test('Spielersuche requires separate channels and fills missing settings on explicit admin opt-in', async () => {
     const admin = await loginAs('admin');
     const base = '/api/admin/plugins/spielesuche';
     const save = values => admin.send('PUT', base + '/settings', { values });

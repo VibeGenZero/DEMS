@@ -103,7 +103,7 @@ function checkRequired({ manifest, official }, values) {
             throw new PluginHostError(`„${field.label}“ ist ein Pflichtfeld.`);
     }
     if (official && manifest.id === 'spielesuche' && values.board && values.board === values.panel)
-        throw new PluginHostError('Wähle für Spielesuchen und die Schnellsuche zwei verschiedene Kanäle.');
+        throw new PluginHostError('Wähle für Spielersuchen und die Schnellsuche zwei verschiedene Kanäle.');
 }
 
 /** Real path of `dir`, or its resolved path while it does not exist. */

@@ -5,7 +5,7 @@ test('permission guidance is available on the overview and in the plugin card', 
     await loginAs(page, 'admin');
     await page.goto('/#system');
     const overview = page.locator('#system-permissions');
-    await expect(overview).toContainText('Spielesuche');
+    await expect(overview).toContainText('Spielersuche');
     await expect(overview).toContainText('Simulation');
     const checked = page.waitForResponse(r => r.url().endsWith('/system/discord-permissions') && r.ok());
     await overview.getByRole('button', { name: 'Rechte prüfen' }).click();
@@ -35,7 +35,7 @@ test('the setup switch fills the required channels before activation', async ({ 
     await page.locator('[data-click=savePluginSettings][data-plugin-id=spielesuche]').click();
     await expect(toggle).toBeEnabled();
     await expect(page.getByLabel('Kategorie für neue Kanäle').locator('option:checked')).toHaveText('Spielersuche');
-    await expect(page.getByLabel('Kanal für Spielesuchen').locator('option:checked')).toContainText('spielersuchen');
+    await expect(page.getByLabel('Kanal für Spielersuchen').locator('option:checked')).toContainText('spielersuchen');
     await expect(page.getByLabel('Kanal für die Schnellsuche').locator('option:checked')).toContainText('interface');
 });
 

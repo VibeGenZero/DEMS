@@ -189,10 +189,10 @@ async function handle(interaction, providers, sync, joinedRoom, postedLink) {
             await require('../utils/eventUtils').addAuditLog(
                 'plugin.settings',
                 userId,
-                'Spielesuche über Discord konfiguriert',
+                'Spielersuche über Discord konfiguriert',
                 provider.id
             );
-            result = result.reset ? 'Spielesuche zurückgesetzt und deaktiviert. Richte sie unter System → Plugins neu ein.' : 'Einstellungen gespeichert.';
+            result = result.reset ? 'Spielersuche zurückgesetzt und deaktiviert. Richte sie unter System → Plugins neu ein.' : 'Einstellungen gespeichert.';
         }
         // joinedRoom and postedLink reconcile on their own; a preview changes nothing yet.
         const needsSync = !result.roomFor && !result.preview && !result.rating && !(result.published && postedLink);
@@ -214,8 +214,8 @@ async function handle(interaction, providers, sync, joinedRoom, postedLink) {
     } catch (error) {
         if (!interaction.deferred) return false;
         const message = [50001, 50013].includes(error.code)
-            ? 'Discord verweigert dem Bot den Zugriff. Prüfe in DEMS unter System → Übersicht die Discord-Rechte für die Spielesuche.'
-            : error.status ? error.message : 'Spielesuche fehlgeschlagen.';
+            ? 'Discord verweigert dem Bot den Zugriff. Prüfe in DEMS unter System → Übersicht die Discord-Rechte für die Spielersuche.'
+            : error.status ? error.message : 'Spielersuche fehlgeschlagen.';
         await interaction.editReply(reply(message, provider.id)).catch(() => {});
     }
     return true;

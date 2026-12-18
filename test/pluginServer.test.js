@@ -231,7 +231,7 @@ test('safe mode asks no plugin for profile badges', async () => {
 });
 
 
-test('Spielesuche shares the roster, enforces membership and protects moderation', async () => {
+test('Spielersuche shares the roster, enforces membership and protects moderation', async () => {
     const host = await loginAs('member');
     const guest = await loginAs('raider');
     const path = '/api/plugins/spielesuche';
@@ -245,7 +245,7 @@ test('Spielesuche shares the roster, enforces membership and protects moderation
     assert.equal((await play(host,{action:'close',id})).status,200);
 });
 
-test('Spielesuche statistics and data management require admin access, deletion requires reset password',async()=>{
+test('Spielersuche statistics and data management require admin access, deletion requires reset password',async()=>{
     const member=await loginAs('member');
     const admin=await loginAs('admin');
     const path='/api/plugins/spielesuche';

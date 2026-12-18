@@ -140,7 +140,7 @@ test('seedIfEmpty does not seed twice', async () => {
     assert.equal(await countDocs('registrations'), EXPECTED_COUNTS.registrations);
 });
 
-test('Spielesuche covers active, planned, full and highlighted rounds without tying up persona hosts', async () => {
+test('Spielersuche covers active, planned, full and highlighted rounds without tying up persona hosts', async () => {
     const now = new Date();
     await resetAndSeed(now);
     const games = (await getDocs(collection(db, 'plugin:spielesuche:games'))).docs.map(d => ({ id: d.id, ...d.data() }));
@@ -328,7 +328,7 @@ test('resetAndSeed removes own changes and restores the seed', async () => {
     assert.equal(await countDocs('plugin:event-submissions:submissions'), EXPECTED_COUNTS['plugin:event-submissions:submissions']);
 });
 
-test('an older dev database gets Spielesuche once and keeps its edits and plugin settings', async () => {
+test('an older dev database gets Spielersuche once and keeps its edits and plugin settings', async () => {
     const marker = doc(db, 'devMeta', 'seed');
     const state = doc(db, 'pluginState', 'spielesuche');
     const manual = doc(db, 'plugin:spielesuche:games', 'manual');

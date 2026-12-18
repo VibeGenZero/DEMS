@@ -92,8 +92,8 @@ function permissionReport(guild, config) {
         if (groups && (settings.autoChannels || !settings.board || !settings.panel))
             rights(id, title('Automatische Kanaleinrichtung'), guild, createBoard, 'warning');
         if (groups && !settings.board) add(id, title('Kanal für neue Runden'), 'warning',
-            'Für öffentliche Spielesuchen ist kein Kanal gewählt.',
-            ['Wähle unter System → Plugins einen Kanal für Spielesuchen und speichere.',
+            'Für öffentliche Spielersuchen ist kein Kanal gewählt.',
+            ['Wähle unter System → Plugins einen Kanal für Spielersuchen und speichere.',
                 'Alternativ aktiviere die automatische Kanaleinrichtung und speichere erneut.']);
         if (groups && settings.category && (settings.rooms || settings.autoChannels))
             channel(id, title('Kategorie für Spielrunden'), settings.category, settings.rooms ? rooms : createBoard, 'category');

@@ -194,7 +194,7 @@ exports.register = function register(ctx) {
             }
             return action === 'close' ? 'Runde beendet.' : 'Runde verlassen.';
         }
-        check(!(await db.get('bans', userId)), 'Du bist für die Spielesuche gesperrt.', 403);
+        check(!(await db.get('bans', userId)), 'Du bist für die Spielersuche gesperrt.', 403);
         const response = await profiles.personal(input, admin);
         if (response) return response;
         if (action === 'feedback') return feedback({ userId, reason: input.reason, kind: input.kind });
@@ -288,7 +288,7 @@ exports.register = function register(ctx) {
             for (const recipient of recipients) {
                 void ctx.discord.sendDM(recipient, {
                     group: { kind: 'invite', id: key },
-                    text: name + ' sucht Mitspieler für ' + game + ' in der Spielesuche.'
+                    text: name + ' sucht Mitspieler für ' + game + ' in der Spielersuche.'
                 });
             }
             return 'Runde erstellt.';

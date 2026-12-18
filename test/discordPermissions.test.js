@@ -3,8 +3,8 @@ const assert = require('node:assert/strict');
 const { permissionReport } = require('../utils/discordPermissions');
 const { BOT_PERMISSIONS } = require('../utils/botPermissions');
 
-const game = { id: 'spielesuche', name: 'Spielesuche', groups: true, settings: { board: '1', rooms: true },
-    channels: [{ key: 'board', label: 'Spielesuchen', id: '1' }] };
+const game = { id: 'spielesuche', name: 'Spielersuche', groups: true, settings: { board: '1', rooms: true },
+    channels: [{ key: 'board', label: 'Spielersuchen', id: '1' }] };
 const full = { has: () => true };
 const server = {
     ...full,

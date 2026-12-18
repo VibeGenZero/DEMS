@@ -77,6 +77,6 @@ see_also: [bot, discord-integration, frontend-app, frontend-markup, routes-admin
 - Windows with an antivirus that inspects HTTPS (Kaspersky): Node does not trust its certificate, calls fail now and then (log code `certificate`, the connection test may pass by chance); start DEMS with `node --use-system-ca` ([known-issues](../reference/known-issues.md)).
 - Prefer models without reasoning („thinking“): for OpenAI o-series/gpt-5, Gemini 2.5 and Ollama thinking models the token limit includes the reasoning, so the member cap of 400 tokens can leave no answer („nicht erreichbar“). The connection test counts a successful answer without text as connected for that reason.
 
-## Spielesuche
+## Spielersuche
 
 `/spielersuche-admin ki` manages the optional private-room assistant (status, on/off and prompt). It uses the configured DEMS provider, memberDiscord switch, per-member and daily quotas, and usage accounting. Administrator opt-in is required. The bot limits responses to current participants in managed private rooms. The default input is a direct mention alone. For random triggers and history, set DISCORD_GROUP_CHAT_CONTENT=true after enabling Message Content in Discord, restart, and configure the probability and history length in System → Plugins. No plugin subscription is required. The configured AI provider may bill for requests.

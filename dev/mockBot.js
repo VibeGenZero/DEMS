@@ -168,7 +168,7 @@ async function getPublicGuildChannels() {
 
 async function setupGroupChannels(settings) {
     const { CHANNEL_ID, CATEGORY_ID } = require('./mockGuild');
-    mockLog('Kanäle für die Spielesuche eingerichtet');
+    mockLog('Kanäle für die Spielersuche eingerichtet');
     return { values: {
         board: settings.board || CHANNEL_ID.SPIELERSUCHEN,
         panel: settings.panel || CHANNEL_ID.INTERFACE,

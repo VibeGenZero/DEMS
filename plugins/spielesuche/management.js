@@ -57,7 +57,7 @@ function management(ctx, { check, serial, active, cleanup }) {
         serial(async () => {
             const target = targetId(body);
             const data = await records(target);
-            await ctx.audit('group.export', user.id, 'Daten der Spielesuche exportiert', target);
+            await ctx.audit('group.export', user.id, 'Daten der Spielersuche exportiert', target);
             return data;
         })
     );
@@ -69,8 +69,8 @@ function management(ctx, { check, serial, active, cleanup }) {
                 for (const row of rows) await db.delete(key, row.id);
             }
             await cleanup({ userId: target });
-            await ctx.audit('group.erase', user.id, 'Daten der Spielesuche gelöscht', target);
-            return 'Daten der Spielesuche gelöscht.';
+            await ctx.audit('group.erase', user.id, 'Daten der Spielersuche gelöscht', target);
+            return 'Daten der Spielersuche gelöscht.';
         })
     );
 }

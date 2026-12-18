@@ -27,7 +27,7 @@ async function configureChannels(guild, provider, patch, reset) {
             const channel = guild.channels.cache.get(saved[key]);
             if (!channel || (key === 'category' && channel.children.cache.size)) continue;
             try {
-                await channel.delete('Spielesuche zurückgesetzt');
+                await channel.delete('Spielersuche zurückgesetzt');
             } catch (err) {
                 if (err.code !== 10003) throw err;
             }
@@ -49,7 +49,7 @@ async function configureChannels(guild, provider, patch, reset) {
     ];
     const fail = message => { throw Object.assign(new Error(message), { status: 400 }); };
     if (settings.board && settings.board === settings.panel)
-        fail('Wähle für Spielesuchen und die Schnellsuche zwei verschiedene Kanäle.');
+        fail('Wähle für Spielersuchen und die Schnellsuche zwei verschiedene Kanäle.');
     const cache = guild.channels.cache;
     for (const key of ['category', 'board', 'panel']) {
         const channel = cache.get(settings[key]);

@@ -57,7 +57,7 @@ const MARKER_ID = 'seed';
 const PLUGIN_STATE_COLLECTION = 'pluginState';
 
 /**
- * Queue the initial seed or backfill only Spielesuche on older mock databases.
+ * Queue the initial seed or backfill only Spielersuche on older mock databases.
  *
  * @param {Object} batch -> Result of writeBatch(db).
  * @param {Date} now -> Reference time of the seed.
@@ -102,7 +102,7 @@ async function addPluginStateToBatch(batch, pluginId, collections, now) {
 }
 
 /**
- * Seed the database once, including a one-time upgrade for pre-Spielesuche seeds.
+ * Seed the database once, including a one-time upgrade for pre-Spielersuche seeds.
  *
  * @param {Date} [now] -> Reference time of the seed.
  * @returns {Promise<Object|null>} -> Counts per collection, null when nothing was written.

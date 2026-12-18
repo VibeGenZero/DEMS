@@ -76,7 +76,7 @@ function duplicateChannels(view) {
 function warningLines(view) {
     const lines = [];
     const missing = missingSettings(view);
-    if (duplicateChannels(view)) lines.push(warningLine('Wähle für Spielesuchen und die Schnellsuche zwei verschiedene Kanäle.'));
+    if (duplicateChannels(view)) lines.push(warningLine('Wähle für Spielersuchen und die Schnellsuche zwei verschiedene Kanäle.'));
     if (missing.length) lines.push(warningLine('Vor dem Einschalten ausfüllen und speichern: ' + missing.map(field => field.label).join(', ') + '.'));
     // An error status already names the load error in its chip
     if (view.lastError && view.status !== 'error') {
