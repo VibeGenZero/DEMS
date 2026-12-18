@@ -1,4 +1,4 @@
-const { commands, settingsPatch } = require('./commands');
+const { commands, route, settingsPatch } = require('./commands');
 const { clean, validate } = require('./game');
 const { rankings } = require('./community');
 
@@ -41,20 +41,22 @@ function discord(ctx, { check, active, profiles, act, ban, remove, feedback, spo
             return [...names].filter((n) => n.toLowerCase().includes(clean(input.value).toLowerCase())).slice(0, 25);
         }
         if (!command && action === 'create') return act(input, admin);
+        const op = route(command, o);
+        check(!command || op, 'Unbekannter Befehl.');
         const settings = await ctx.settings.get();
         const mod =
             admin || (!!settings.modRole && settings.modRole !== settings.role && roles.includes(settings.modRole));
         const play = (action, body = {}) =>
             act({ ...body, userId, name: input.name, action }, admin || (mod && ['kick', 'close'].includes(action)));
-        const patch = settingsPatch(command, o);
+        if (['setup', 'moderation', 'ai', 'restart', 'reset'].includes(op)) check(admin, 'Nur für Administratoren.', 403);
+        const patch = settingsPatch(op, o);
         if (patch) {
-            check(admin, 'Nur für Administratoren.', 403);
             const values = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
             check(
-                command === 'setup' || Object.keys(values).length,
+                op === 'setup' || Object.keys(values).length,
                 'Bitte Einstellungen angeben oder System → Plugins öffnen.'
             );
-            return { settings: values };
+            return op === 'setup' ? { settings: values, setup: true } : { settings: values };
         }
         if (action === 'preset') {
             const game = (await profiles.presets())[Number(input.value)];
@@ -81,6 +83,7 @@ function discord(ctx, { check, active, profiles, act, ban, remove, feedback, spo
             return (await play('create', { ...draft.game, note })) + ' Mit /runde verwalten kannst du die Runde anpassen oder beenden.';
         }
         if (action === 'feedback') return feedback(input);
+        if (action === 'tags') return play('profile', { tags: o.tags });
         if (action === 'modBan' || action === 'ignore') {
             check(mod, 'Keine Moderationsrechte.', 403);
             if (action === 'ignore') return 'Warnung zur Kenntnis genommen.';
@@ -95,8 +98,8 @@ function discord(ctx, { check, active, profiles, act, ban, remove, feedback, spo
         }
         const games = await active();
         const own = games.find((g) => g.host === userId);
-        if (command === 'runde' || ['manage', 'duration', 'participants', 'close', 'confirmClose', 'cancelClose'].includes(action)) {
-            const round = command === 'runde'
+        if (op === 'manage' || ['manage', 'duration', 'participants', 'close', 'confirmClose', 'cancelClose'].includes(action)) {
+            const round = op === 'manage'
                 ? games.find(g => g.host === (o.leitung || userId))
                 : games.find(g => g.id === id);
             check(round, 'Keine passende Spielrunde gefunden.');
@@ -146,30 +149,25 @@ function discord(ctx, { check, active, profiles, act, ban, remove, feedback, spo
             duration: o.laufzeit,
             voice: o.voice
         };
-        switch (command) {
-            case 'spielersuche':
-            case 'spielersuche-planen':
+        switch (op) {
+            case 'start':
                 return preview(userId, {
                     ...validate(game, check),
                     start: o.start,
                     invite: o.squad,
                     timezone: input.timezone
                 });
-            case 'wiedersuche':
+            case 'repeat':
                 return play('repeat', { duration: o.laufzeit });
-            case 'verlaengern':
+            case 'extend':
                 return play('extend', { id: own?.id, duration: o.dauer });
             case 'spotlight':
                 return play('spotlight', { id: own?.id });
-            case 'farbe':
+            case 'color':
                 return play('color', { color: o.hex || o.voreinstellung });
-            case 'rolle':
+            case 'role':
                 return play(roles.includes(settings.role) ? 'unrole' : 'role');
-            case 'gamertag':
-                return play('profile', { tags: o.tags, showTags: o.sichtbar });
-            case 'account':
-                return 'Alle Funktionen sind kostenlos. 20 Spielalarme, 3 Vorlagen, 10 Squad-Mitglieder, Spotlight, Farben und vollständige Profile. Keine serverweite Suchgrenze.';
-            case 'profil': {
+            case 'profile': {
                 const target = o.user || userId;
                 const { stats, tags, score } = await profiles.visible(target, target === userId);
                 return {
@@ -191,14 +189,14 @@ function discord(ctx, { check, active, profiles, act, ban, remove, feedback, spo
                             : []
                 };
             }
-            case 'rangliste': {
+            case 'ranking': {
                 const index = ['suchen', 'teilnahmen', 'ruf'].indexOf(o.typ || 'suchen');
                 return (
                     (await rankings(db))[index].map((r, i) => i + 1 + '. ' + r.name + ' · ' + r.value).join('\n') ||
                     'Noch keine Einträge.'
                 );
             }
-            case 'sucheliste': {
+            case 'list': {
                 const matches = games.filter((g) =>
                     [g.game, g.platform || ''].every((v, i) =>
                         v.toLowerCase().includes(clean([o.spiel, o.plattform][i]).toLowerCase())
@@ -223,7 +221,7 @@ function discord(ctx, { check, active, profiles, act, ban, remove, feedback, spo
                     }))
                 };
             }
-            case 'vorlage':
+            case 'template':
                 if (o.sub === 'liste')
                     return (
                         (await profiles.templates(userId)).map((t) => t.title + ' · ' + t.game).join('\n') ||
@@ -233,9 +231,9 @@ function discord(ctx, { check, active, profiles, act, ban, remove, feedback, spo
                     ...game,
                     title: o.name
                 });
-            case 'watchlist':
+            case 'watch':
             case 'squad': {
-                const squad = command === 'squad';
+                const squad = op === 'squad';
                 const items = squad
                     ? (await db.get('squads', userId))?.ids || []
                     : ((await db.get('watch', userId))?.game || '').split(',').map(clean).filter(Boolean);
@@ -246,29 +244,28 @@ function discord(ctx, { check, active, profiles, act, ban, remove, feedback, spo
                 if (o.sub === 'hinzufügen') next.push(value);
                 return play(squad ? 'squad' : 'watch', { game: next.join(',') });
             }
-            case 'ki':
+            case 'ai':
                 return (
                     'Fun-KI: ' +
                     (settings.funAi ? 'aktiviert' : 'aus') +
                     ' · Globale Discord-KI muss eingerichtet sein.'
                 );
-            case 'spielersuche-bann':
-            case 'spielersuche-unbann':
-            case 'spielersuche-bannliste':
+            case 'ban':
+            case 'unban':
+            case 'banlist':
                 check(mod, 'Keine Moderationsrechte.', 403);
-                if (command.endsWith('liste'))
+                if (op === 'banlist')
                     return (
                         (await db.list('bans')).map((b) => b.userId + ' · ' + (b.reason || '')).join('\n') ||
                         'Keine Sperren.'
                     );
-                return ban({ target: o.user, reason: o.grund, remove: command.endsWith('unbann') }, input);
+                return ban({ target: o.user, reason: o.grund, remove: op === 'unban' }, input);
             case 'reset':
-                check(admin && o.bestätigung === 'SPIELESUCHE', 'Admin und Bestätigung erforderlich.', 403);
+                check(o.bestätigung === 'SPIELERSUCHE', 'Bitte zur Bestätigung SPIELERSUCHE eingeben.', 403);
                 for (const g of games) await remove(g);
                 await ctx.audit('group.reset', userId, 'Alle Spielrunden beendet');
                 return { settings: {}, reset: true };
             case 'restart':
-                check(admin, 'Nur für Administratoren.', 403);
                 return { refresh: true, text: 'Interface wird aktualisiert.' };
             default:
                 if (action === 'extend10') return play('extend', { id, duration: '10m' });

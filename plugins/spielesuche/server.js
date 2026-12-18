@@ -107,7 +107,7 @@ exports.register = function register(ctx) {
                 await db.update('games', game.id, { reminded: true });
                 for (const p of players)
                     void ctx.discord.sendDM(p.userId, {
-                        text: game.game + ' endet bald. Die Spielleitung kann mit /verlaengern verlängern.'
+                        text: game.game + ' endet bald. Die Spielleitung kann über „Verwalten“ oder /runde verlängern weiterspielen.'
                     });
             }
             result.push(group);
@@ -141,7 +141,7 @@ exports.register = function register(ctx) {
                 await remove(group);
                 if (group.host !== userId) await ctx.audit('group.close', userId, 'Fremde Runde beendet', id);
             } else {
-                check(group.host !== userId, 'Du leitest die Runde. Öffne „Runde verwalten“ oder nutze /runde verwalten.');
+                check(group.host !== userId, 'Du leitest die Runde. Beende sie über „Verwalten“ oder /runde verwalten.');
                 await db.delete('seats', id + '_' + userId);
             }
             return action === 'close' ? 'Runde beendet.' : 'Runde verlassen.';

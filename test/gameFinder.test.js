@@ -93,7 +93,7 @@ test('Spotlight cooldown starts after the hour and is shared by the website and 
     const now = Date.parse('2026-12-17T14:00:00Z');
     t.mock.timers.enable({ apis: ['Date'], now });
     const { play, board, provider } = fixture({ spotlightCooldown: '30' });
-    const discord = () => provider({ userId: 'alice', name: 'Alice', command: 'spotlight' });
+    const discord = () => provider({ userId: 'alice', name: 'Alice', command: 'runde', options: { sub: 'spotlight' } });
     await play('create', { game: 'Portal', duration: '3h' });
     const [{ id }] = (await board()).games;
     await play('spotlight', { id });
@@ -119,14 +119,14 @@ test('closing a round early starts the host cooldown without blocking anyone els
     const { play, board, provider } = fixture(settings);
     await play('create', { game: 'Portal' });
     const [{ id }] = (await board()).games;
-    await provider({ userId: 'alice', name: 'Alice', command: 'spotlight' });
+    await provider({ userId: 'alice', name: 'Alice', command: 'runde', options: { sub: 'spotlight' } });
     t.mock.timers.tick(5 * 60000);
     await play('close', { id });
     await play('create', { game: 'Minecraft' });
     const [next] = (await board()).games;
     await assert.rejects(play('spotlight', { id: next.id }), /60 Min/);
     await play('create', { game: 'Rocket League' }, 'bob');
-    await provider({ userId: 'bob', name: 'Bob', command: 'spotlight' });
+    await provider({ userId: 'bob', name: 'Bob', command: 'runde', options: { sub: 'spotlight' } });
     delete settings.spotlightCooldown;
     assert.equal((await board()).spotlightReadyAt, null);
     await play('spotlight', { id: next.id });
@@ -164,15 +164,15 @@ test('planned games use preregistration, validate links and protect profile sett
 test('Discord drafts are private and consumed once, with server-side permissions', async () => {
     const { provider, board } = fixture();
     const alice = { userId: 'alice', name: 'Alice' };
-    const preview = await provider({ ...alice, command: 'spielersuche', options: { spiel: 'Portal', max: 2 } });
+    const preview = await provider({ ...alice, command: 'spielersuche', options: { sub: 'starten', spiel: 'Portal', max: 2 } });
     assert.equal((await board()).games.length, 0);
     const confirm = { ...alice, id: preview.id, action: 'confirm' };
     await assert.rejects(provider({ ...confirm, userId: 'bob' }));
     await provider(confirm);
     await assert.rejects(provider(confirm));
     assert.equal((await board()).games.length, 1);
-    await assert.rejects(provider({ ...alice, command: 'setup', options: { räume: true } }));
-    await assert.rejects(provider({ ...alice, command: 'reset', options: { bestätigung: 'SPIELESUCHE' } }));
+    await assert.rejects(provider({ ...alice, command: 'spielersuche-admin', options: { sub: 'setup', räume: true } }));
+    await assert.rejects(provider({ ...alice, command: 'spielersuche-admin', options: { sub: 'zurücksetzen', bestätigung: 'SPIELERSUCHE' } }));
     assert.equal((await board()).games.length, 1);
 });
 
@@ -269,4 +269,47 @@ test('the Discord post and the board share the wording, the seat count and avata
     assert.equal(game.comment, post.comment);
     assert.equal(game.vacancy, '1 Platz frei');
     assert.equal(game.players[0].avatar, avatar);
+});
+
+test('five bundled commands keep every function and hide the admin command', () => {
+    const { commands } = require('../plugins/spielesuche/commands');
+    assert.deepEqual(commands.map(c => c.name), ['spielersuche', 'runde', 'spielprofil', 'spielersuche-mod', 'spielersuche-admin']);
+    const names = command => command.options.flatMap(o => o.type === 2 ? o.options.map(s => o.name + ' ' + s.name) : [o.name]);
+    for (const command of commands) {
+        assert.ok(command.options.every(o => o.type === 1 || o.type === 2));
+        assert.ok(command.options.length <= 25 && command.options.every(o => (o.options || []).length <= 25));
+        assert.ok(command.description.length <= 100);
+    }
+    const tree = Object.fromEntries(commands.map(c => [c.name, names(c)]));
+    assert.deepEqual(tree.spielersuche, ['starten', 'liste', 'wiederholen', 'vorlage speichern', 'vorlage starten', 'vorlage löschen', 'vorlage liste', 'melden']);
+    assert.deepEqual(tree.runde, ['verwalten', 'verlängern', 'spotlight']);
+    assert.deepEqual(tree.spielprofil, ['anzeigen', 'gamertags', 'farbe', 'alarm hinzufügen', 'alarm entfernen', 'alarm liste',
+        'squad hinzufügen', 'squad entfernen', 'squad liste', 'rangliste', 'rolle']);
+    assert.deepEqual(tree['spielersuche-mod'], ['sperren', 'entsperren', 'sperrliste']);
+    assert.deepEqual(tree['spielersuche-admin'], ['setup', 'moderation', 'ki status', 'ki an', 'ki aus', 'ki anweisungen', 'neu-laden', 'zurücksetzen']);
+    // ManageGuild: hidden for members, server owners can allow it for the DEMS admin role
+    assert.deepEqual(commands.map(c => c.default_member_permissions), [undefined, undefined, undefined, undefined, '32']);
+});
+
+test('bundled subcommands reach the same actions with server-side rights', async () => {
+    const { provider } = fixture({ modRole: 'mod', role: 'player' });
+    const run = (command, options, extra = {}) => provider({ userId: 'alice', name: 'Alice', command, options, ...extra });
+    assert.match((await run('spielersuche', { sub: 'starten', spiel: 'Portal' })).text, /Portal/);
+    assert.match((await run('spielersuche', { sub: 'liste' })).text, /Keine passenden Runden/);
+    assert.equal(await run('spielprofil', { group: 'alarm', sub: 'hinzufügen', spiel: 'Portal' }), 'Spielalarm gespeichert.');
+    assert.match(await run('spielprofil', { group: 'alarm', sub: 'liste' }), /Portal/);
+    assert.match(await run('spielprofil', { sub: 'rangliste' }), /Noch keine Einträge/);
+    await assert.rejects(run('spielersuche-mod', { sub: 'sperrliste' }), /Moderationsrechte/);
+    assert.match(await run('spielersuche-mod', { sub: 'sperrliste' }, { roles: ['mod'] }), /Keine Sperren/);
+    await assert.rejects(run('spielersuche-admin', { sub: 'moderation', modrolle: 'mod2' }), /Administratoren/);
+    const admin = (options) => run('spielersuche-admin', options, { admin: true });
+    assert.deepEqual(await admin({ sub: 'moderation', modrolle: 'mod2', rufschwelle: -3 }), { settings: { modRole: 'mod2', threshold: -3 } });
+    assert.deepEqual(await admin({ sub: 'moderation', 'warnung-aus': true }), { settings: { threshold: null } });
+    assert.deepEqual(await admin({ group: 'ki', sub: 'an' }), { settings: { funAi: true } });
+    assert.deepEqual(await admin({ group: 'ki', sub: 'anweisungen', zuruecksetzen: true }), { settings: { prompt: null } });
+    assert.match(await admin({ group: 'ki', sub: 'status' }), /Fun-KI/);
+    assert.deepEqual(await admin({ sub: 'setup', räume: true }), { settings: { rooms: true }, setup: true });
+    assert.equal((await admin({ sub: 'neu-laden' })).refresh, true);
+    await assert.rejects(admin({ sub: 'zurücksetzen', bestätigung: 'nein' }), /Bestätigung/);
+    assert.equal((await admin({ sub: 'zurücksetzen', bestätigung: 'SPIELERSUCHE' })).reset, true);
 });

@@ -34,7 +34,7 @@ test('registration, slash preview, confirmation, AI scope and disable use the re
     const send = async (kind, customId) => {
         const i = createFakeInteraction({ kind, customId, userId, roles: [], commandName: 'spielersuche' });
         i.guildId = process.env.DISCORD_GUILD_ID;
-        i.options.data = [{ name: 'spiel', type: 3, value: 'Portal' }];
+        i.options.data = [{ name: 'starten', type: 1, options: [{ name: 'spiel', type: 3, value: 'Portal' }] }];
         assert.equal(await groups.handleGroup(i), true);
         return i.calls.at(-1)[1];
     };
@@ -348,4 +348,28 @@ test('a Discord join receives a private channel link only in the deferred reply'
     });
     assert.equal(interaction.calls[0][1].flags, require('discord.js').MessageFlags.Ephemeral);
     assert.match(interaction.calls.at(-1)[1].content, /<#123456789012345678>/);
+});
+
+test('slash commands pass subcommand groups and open modals before deferring', async () => {
+    const { handle } = require('../bot/groupInteractions');
+    const inputs = [];
+    const provider = { id: 'spielesuche', commands: [{ name: 'spielprofil' }, { name: 'spielersuche' }],
+        provide: async input => { inputs.push(input); return 'ok'; } };
+    const slash = (commandName, data) => {
+        const i = createFakeInteraction({ kind: 'command', userId, roles: [], commandName });
+        i.guildId = process.env.DISCORD_GUILD_ID;
+        i.options.data = data;
+        return i;
+    };
+    const alarm = slash('spielprofil', [{ name: 'alarm', type: 2, options: [{ name: 'hinzufügen', type: 1, options: [{ name: 'spiel', type: 3, value: 'Portal' }] }] }]);
+    await handle(alarm, () => [provider], async () => {}, async () => null);
+    assert.equal(inputs[0].command, 'spielprofil');
+    assert.deepEqual(inputs[0].options, { group: 'alarm', sub: 'hinzufügen', spiel: 'Portal' });
+    for (const [command, sub, title] of [['spielersuche', 'melden', /melden/], ['spielprofil', 'gamertags', /Gamertags/]]) {
+        const i = slash(command, [{ name: sub, type: 1, options: [] }]);
+        await handle(i, () => [provider], async () => {}, async () => null);
+        assert.equal(i.calls[0][0], 'showModal');
+        assert.match(i.calls[0][1].title, title);
+    }
+    assert.equal(inputs.length, 1);
 });

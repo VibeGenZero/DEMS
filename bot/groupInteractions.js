@@ -99,16 +99,15 @@ function interfaceEmbed(group) {
                 '3. Bestätige deine Suche. Sie erscheint in ' + (group.board ? '<#' + group.board + '>' : 'der Übersicht') + '.'
             ].join('\n') },
             { name: 'Weitere Optionen', value: [
-                '`/spielersuche` · Suche selbst gestalten',
-                '`/spielersuche-planen` · Runde mit Voranmeldung planen',
+                '`/spielersuche starten` · Runde selbst gestalten, sofort oder geplant',
                 '`/runde verwalten` · Eigene Runde steuern',
-                '`/profil` · Profil und Sichtbarkeit verwalten'
+                '`/spielprofil anzeigen` · Profil und Sichtbarkeit verwalten'
             ].join('\n') },
             { name: 'Aktive Runden', value: String(group.activeCount || 0), inline: true },
             { name: 'Geplant', value: String(group.plannedCount || 0), inline: true },
             { name: 'Private Räume', value: group.privateRooms ? 'Aktiviert' : 'Aus', inline: true }
         ],
-        footer: { text: 'Alle Funktionen sind kostenlos · /account' }
+        footer: { text: 'Alle Funktionen sind kostenlos.' }
     };
 }
 
@@ -225,6 +224,20 @@ function reminder(group) {
     };
 }
 
+// Same platforms as the five gamertag fields on the web page (a modal holds at most five inputs).
+const TAG_PLATFORMS = ['Steam', 'Epic Games', 'Battle.net', 'Riot Games', 'Xbox'];
+
+async function showTags(interaction, plugin) {
+    await interaction.showModal({
+        title: 'Gamertags bearbeiten',
+        custom_id: 'group:' + plugin + ':tags',
+        components: TAG_PLATFORMS.map((label, i) =>
+            row([{ type: 4, custom_id: 'tag' + i, label, style: 1, max_length: 30, required: false }])
+        )
+    });
+    return true;
+}
+
 async function handle(interaction, providers, sync, joinedRoom) {
     if (!state.isReady || (interaction.guildId && interaction.guildId !== process.env.DISCORD_GUILD_ID)) return false;
     const autocomplete = interaction.isAutocomplete?.();
@@ -248,17 +261,24 @@ async function handle(interaction, providers, sync, joinedRoom) {
             await interaction.respond(names.map((name) => ({ name, value: name })));
             return true;
         }
-        if (action === 'editTags') {
-            await interaction.showModal({
-                title: 'Gamertags bearbeiten',
-                custom_id: 'group:' + provider.id + ':tags',
-                components: ['Steam', 'Epic Games', 'Battle.net', 'Riot Games', 'Xbox'].map((label, i) =>
-                    row([{ type: 4, custom_id: 'tag' + i, label, style: 1, max_length: 30, required: false }])
-                )
-            });
-            return true;
+        if (action === 'editTags') return showTags(interaction, provider.id);
+        const options = {};
+        if (slash) {
+            for (const opt of interaction.options.data) {
+                if (opt.type === 2) {
+                    options.group = opt.name;
+                    for (const sub of opt.options || []) {
+                        options.sub = sub.name;
+                        for (const item of sub.options || []) options[item.name] = item.value;
+                    }
+                } else if (opt.type === 1) {
+                    options.sub = opt.name;
+                    for (const sub of opt.options || []) options[sub.name] = sub.value;
+                } else options[opt.name] = opt.value;
+            }
         }
-        if (command === 'report') {
+        if (command === 'spielprofil' && options.sub === 'gamertags') return showTags(interaction, provider.id);
+        if (command === 'spielersuche' && options.sub === 'melden') {
             await interaction.showModal({
                 title: 'Fehler oder Wunsch melden',
                 custom_id: 'group:' + provider.id + ':feedback',
@@ -278,15 +298,6 @@ async function handle(interaction, providers, sync, joinedRoom) {
             return true;
         }
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-        const options = {};
-        if (slash) {
-            for (const opt of interaction.options.data) {
-                if (opt.type === 1) {
-                    options.sub = opt.name;
-                    for (const sub of opt.options || []) options[sub.name] = sub.value;
-                } else options[opt.name] = opt.value;
-            }
-        }
         const member = direct
             ? await state.client.guilds.cache.get(process.env.DISCORD_GUILD_ID).members.fetch(interaction.user.id)
             : interaction.member;
@@ -307,8 +318,7 @@ async function handle(interaction, providers, sync, joinedRoom) {
             timezone: getTimezone()
         };
         if (action === 'tags') {
-            input.command = 'gamertag';
-            options.tags = ['Steam', 'Epic Games', 'Battle.net', 'Riot Games', 'Xbox']
+            options.tags = TAG_PLATFORMS
                 .map((label, i) => {
                     const value = interaction.fields.getTextInputValue('tag' + i).trim();
                     return value ? label + ': ' + value : '';
@@ -324,7 +334,7 @@ async function handle(interaction, providers, sync, joinedRoom) {
         if (result.settings) {
             if (!admin) throw new Error('Admin required');
             const patch =
-                command === 'setup' || result.reset
+                result.setup || result.reset
                     ? await require('./groupSetup').configure(
                           interaction.guild,
                           provider,
