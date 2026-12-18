@@ -90,6 +90,8 @@ export async function loadServerInfo() {
         window._demsGuildId = data.guildId || '';
         // The styleguide link (#nav-debug) appears with the login, see showLoggedIn()
         window.DEBUG_MODE = data.debugMode === true;
+        // Dev mock mode only: the dev panel (public/js/dev/panel.js) is loaded on demand
+        if (data.devMock === true) import('../dev/panel.js').then(module => module.initDevPanel()).catch(err => console.error('Dev-Panel konnte nicht geladen werden', err));
         if (!window.DEBUG_MODE) {
             localStorage.removeItem('dems_verbose_log');
             window.VERBOSE_LOG = false;

@@ -6,6 +6,8 @@
 
 DEMS plant die Events deiner Discord-Community: Mitglieder melden sich mit Discord an und tragen sich auf der Website oder direkt in Discord ein, der Bot kündigt Events an, erinnert und räumt hinterher auf. Du hostest DEMS selbst – kostenlos und Open Source (MIT).
 
+**[DEMS entdecken](https://dems.mori-takahashi.de/)** · [Screenshots](https://dems.mori-takahashi.de/#einblicke) · [Plugin-Studio](https://dems.mori-takahashi.de/#studio)
+
 ![Event-Übersicht von DEMS](docs/images/events.png)
 
 > DEMS ist ein unabhängiges Projekt und steht in keiner Verbindung zu Discord Inc. „Discord“ ist eine Marke von Discord Inc.
@@ -215,6 +217,8 @@ npm run test:e2e     # Browser-Tests mit Playwright (einmalig: npx playwright in
 Node.js 22 oder neuer. Der Mock-Modus simuliert Discord, `npm run dev:reset` setzt die Beispieldaten zurück, `docker compose -f compose.dev.yaml up --build` startet ihn im Container. Aufbau, Regeln und Anleitungen stehen im Wiki unter [`docs/wiki/index.md`](docs/wiki/index.md), die Projektregeln in [`CLAUDE.md`](CLAUDE.md).
 
 **Plugins entwickeln:** `npm run plugin` legt ein neues Plugin an, prüft es und baut daraus ein `.dems`-Paket; `npm run plugin:studio` öffnet eine Entwicklungsumgebung im Browser mit Editor, Live-Vorschau, Debug-Ansicht und KI-Assistent. Die Anleitung steht in [`docs/wiki/howto/write-plugin.md`](docs/wiki/howto/write-plugin.md), das SDK in [`docs/wiki/concepts/plugin-sdk.md`](docs/wiki/concepts/plugin-sdk.md).
+
+Für Codex gibt es den optionalen [Skill `dems-plugin`](docs/wiki/howto/write-plugin.md#codex-skill). Er hilft dir, eigene Plugins zu entwickeln, zu prüfen und als `.dems`-Paket zu bauen. Auf der [Website](https://dems.mori-takahashi.de/#skill) findest du den Installationsbefehl und den ZIP-Download.
 
 Beiträge sind willkommen: Issues und Pull Requests gern auf Deutsch.
 

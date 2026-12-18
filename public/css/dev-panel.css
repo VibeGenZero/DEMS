@@ -1,0 +1,244 @@
+/* Dev panel (public/js/dev/panel.js, dev mock mode only): loaded by the panel itself.
+   Values only from tokens.css; components from components.css. */
+
+/* Left edge above the service banner: the AI assistant bubble sits bottom right */
+.dev-panel-button {
+  position: fixed;
+  left: var(--space-16);
+  bottom: calc(var(--space-64) + var(--space-16));
+  z-index: var(--z-sticky);
+  box-shadow: var(--shadow-md);
+}
+
+.dev-panel-dialog {
+  max-width: min(1400px, 96vw);
+}
+
+.dev-panel-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  font-size: var(--font-size-lg);
+}
+
+.dev-panel .modal-header {
+  gap: var(--space-12);
+}
+
+.dev-panel .modal-header .btn-close {
+  margin-left: auto;
+}
+
+.dev-panel-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: var(--space-16);
+  align-items: start;
+}
+
+.dev-tile {
+  padding: var(--space-16);
+  min-width: 0;
+}
+
+.dev-tile-wide {
+  grid-column: span 2;
+}
+
+.dev-tile-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  margin: 0 0 var(--space-12);
+  font-size: var(--font-size-md);
+  color: var(--text-primary);
+}
+
+.dev-tile-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  margin-bottom: var(--space-8);
+}
+
+.dev-tile-label {
+  margin: var(--space-8) 0 var(--space-4);
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+
+.dev-tile-note {
+  margin: 0 0 var(--space-8);
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+}
+
+.dev-tile-error {
+  margin: 0;
+  color: var(--danger);
+}
+
+.dev-tile-pre {
+  max-height: 320px;
+  overflow: auto;
+  margin: 0 0 var(--space-8);
+  padding: var(--space-8);
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.dev-release-item {
+  padding: var(--space-12) 0;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.dev-release-title {
+  margin: 0 0 var(--space-4);
+  font-size: var(--font-size-sm);
+  color: var(--text-primary);
+}
+
+.dev-service-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
+.dev-service-row .dev-tile-row {
+  margin-bottom: var(--space-4);
+}
+
+.dev-service-name {
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+}
+
+/* CSS picker: outline while picking, sized by the script (CSSOM) */
+.dev-pick-outline {
+  position: fixed;
+  z-index: var(--z-overlay);
+  pointer-events: none;
+  border: 2px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--accent-tint-1);
+}
+
+.dev-pick-probe {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.dev-pick-selector {
+  display: block;
+  margin-bottom: var(--space-8);
+  color: var(--accent-text);
+  font-size: var(--font-size-xs);
+  word-break: break-all;
+}
+
+.dev-pick-table {
+  width: 100%;
+  margin-bottom: var(--space-8);
+  font-size: var(--font-size-xs);
+}
+
+.dev-pick-table th,
+.dev-pick-table td {
+  padding: var(--space-4) var(--space-8) var(--space-4) 0;
+  vertical-align: top;
+  color: var(--text-secondary);
+}
+
+.dev-pick-table .dev-pick-token {
+  color: var(--accent-text);
+}
+
+.dev-pick-table .dev-pick-raw {
+  color: var(--text-muted);
+}
+
+.dev-pick-actions {
+  margin-top: var(--space-8);
+}
+
+/* Code executor, API tester, request log */
+.dev-console-frame {
+  display: block;
+  width: 100%;
+  height: 320px;
+  margin-bottom: var(--space-8);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.dev-api-line {
+  flex-wrap: nowrap;
+}
+
+.dev-api-method {
+  width: auto;
+}
+
+.dev-api-body {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--font-size-xs);
+}
+
+.dev-api-status {
+  align-self: center;
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+}
+
+.dev-request-list {
+  max-height: 320px;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dev-request {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-4) 0;
+  border: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  background: none;
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+  text-align: left;
+}
+
+.dev-request:hover,
+.dev-request:focus-visible {
+  color: var(--text-primary);
+}
+
+.dev-request-line {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dev-request .dev-tile-note {
+  margin: 0;
+}
+
+@media (max-width: 991.98px) {
+  .dev-tile-wide {
+    grid-column: auto;
+  }
+}

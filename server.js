@@ -76,27 +76,28 @@ app.get('/healthz', (req, res) => {
 });
 
 // ── Security ────────────────────────────────────────────────────────────
+const CSP_DIRECTIVES = {
+    defaultSrc: ["'self'"],
+    // Libraries and fonts are vendored in public/vendor/, so no CDN host is allowed.
+    // No inline scripts or handlers: actions run through data-click (public/js/core/actions.js).
+    // No inline styles either: markup carries no style attribute and no style element
+    // (test/cssRules.test.js). Styles that scripts set through the CSSOM (element.style.…) still work.
+    scriptSrc: ["'self'"],
+    scriptSrcAttr: ["'none'"],
+    styleSrc: ["'self'"],
+    styleSrcAttr: ["'none'"],
+    fontSrc: ["'self'"],
+    imgSrc: ["'self'", "data:", "https:", "blob:"],
+    connectSrc: ["'self'", "https://discord.com", "https://cdn.discordapp.com"],
+    // Mock mode: the dev panel embeds its console (/dev/console/), see dev/console/
+    frameSrc: IS_MOCK_MODE ? ["'self'"] : ["'none'"],
+    objectSrc: ["'none'"],
+    baseUri: ["'self'"],
+    formAction: ["'self'", "https://discord.com"]
+};
+
 app.use(helmet({
-    contentSecurityPolicy: {
-        directives: {
-            defaultSrc: ["'self'"],
-            // Libraries and fonts are vendored in public/vendor/, so no CDN host is allowed.
-            // No inline scripts or handlers: actions run through data-click (public/js/core/actions.js).
-            // No inline styles either: markup carries no style attribute and no style element
-            // (test/cssRules.test.js). Styles that scripts set through the CSSOM (element.style.…) still work.
-            scriptSrc: ["'self'"],
-            scriptSrcAttr: ["'none'"],
-            styleSrc: ["'self'"],
-            styleSrcAttr: ["'none'"],
-            fontSrc: ["'self'"],
-            imgSrc: ["'self'", "data:", "https:", "blob:"],
-            connectSrc: ["'self'", "https://discord.com", "https://cdn.discordapp.com"],
-            frameSrc: ["'none'"],
-            objectSrc: ["'none'"],
-            baseUri: ["'self'"],
-            formAction: ["'self'", "https://discord.com"]
-        }
-    },
+    contentSecurityPolicy: { directives: CSP_DIRECTIVES },
     crossOriginEmbedderPolicy: false
 }));
 app.use(cors({
@@ -199,6 +200,12 @@ app.use('/plugins', createPluginStatic(() => pluginHost()));
 app.use(createThemeRouter(() => pluginHost()));
 // Dev mock mode: banners of the dummy events (dev/banners, see dev/seedData.js)
 if (IS_MOCK_MODE) app.use('/dev-banners', express.static(path.join(__dirname, 'dev', 'banners')));
+// Dev mock mode: code executor of the dev panel. Only this page may eval; the app keeps its policy
+if (IS_MOCK_MODE) {
+    app.use('/dev/console',
+        helmet.contentSecurityPolicy({ directives: { ...CSP_DIRECTIVES, scriptSrc: ["'self'", "'unsafe-eval'"], frameAncestors: ["'self'"] } }),
+        express.static(path.join(__dirname, 'dev', 'console')));
+}
 
 // Roles and admin right of logged-in users are re-read from Discord at most every
 // 5 minutes (after static files, so assets never wait for Discord)
@@ -258,6 +265,8 @@ app.use(privacyGate);
 // ── Routes ──────────────────────────────────────────────────────────────
 // Dev mock mode: persona login instead of Discord OAuth2 (see dev/devAuth.js)
 if (IS_MOCK_MODE) app.use('/auth', require('./dev/devAuth'));
+// Dev mock mode: the API behind the dev panel (dev/devRoutes.js)
+if (IS_MOCK_MODE) app.use('/api/dev', require('./dev/devRoutes'));
 app.use('/auth', require('./routes/auth'));
 app.use('/api/events', require('./routes/eventAsk'));
 app.use('/api/events', require('./routes/events'));
@@ -330,7 +339,8 @@ app.get('/api/server-info', async (req, res) => {
         info = { serverName: 'DEMS', iconUrl: null, guildId: '', debugMode, boot: { text: BOOT_TEXT_DEFAULT } };
         ai = { memberAssistant: false, assistantName: '', teaserText: '', adminAssistant: false };
     }
-    res.json({ ...info, ai });
+    // The frontend loads the dev panel only on this flag (public/js/dev/panel.js)
+    res.json({ ...info, ai, ...(IS_MOCK_MODE ? { devMock: true } : {}) });
 });
 
 // Privacy policy of this installation (#138): public, linked from the login page

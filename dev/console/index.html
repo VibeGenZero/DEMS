@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <title>DEMS Dev-Konsole</title>
+  <!-- Dev mock mode only: served with its own CSP that allows eval (server.js) -->
+  <link rel="stylesheet" href="/css/tokens.css?v=3">
+  <link rel="stylesheet" href="/dev/console/console.css">
+  <script type="module" src="/dev/console/console.js"></script>
+</head>
+<body class="dev-console-page">
+  <main id="dev-console" class="dev-console">
+    <ol id="dev-console-output" class="dev-console-output" aria-live="polite"></ol>
+    <label class="dev-console-label" for="dev-console-input">JavaScript (Enter führt aus, Shift+Enter neue Zeile, ↑/↓ Verlauf)</label>
+    <textarea id="dev-console-input" class="dev-console-input" rows="3" spellcheck="false" autocomplete="off"></textarea>
+  </main>
+</body>
+</html>

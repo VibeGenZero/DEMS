@@ -15,7 +15,8 @@ test('no inline event handler is left in index.html or the modules', () => {
 });
 
 test('every action named in the markup is registered and named literally', async () => {
-    const { app } = await loadFrontendApp({});
+    // The dev panel's modules are loaded on demand in mock mode; their actions count as well
+    const { app } = await loadFrontendApp({}, { devPanel: true });
     const registered = new Set(app.actionNames());
     const used = [INDEX_HTML, ...frontendSources().map(entry => entry.source)]
         .flatMap(text => [...text.matchAll(ACTION_ATTRIBUTE)].map(match => match[1]));

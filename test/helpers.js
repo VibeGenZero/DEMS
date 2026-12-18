@@ -349,7 +349,7 @@ function frontendSources() {
  * @param {Object} context -> vm context with the page globals.
  * @returns {Promise<Map<string, Object>>} -> Module namespace by path relative to the entry's folder (with /).
  */
-async function loadFrontendModules(entryFile, context) {
+async function loadFrontendModules(entryFile, context, extraEntries = []) {
     if (typeof vm.SourceTextModule !== 'function') {
         throw new Error('Frontend tests load ES modules and need node --experimental-vm-modules; run them with npm test');
     }
@@ -361,9 +361,12 @@ async function loadFrontendModules(entryFile, context) {
         }
         return modules.get(file);
     };
-    const entry = load(entryFile);
-    await entry.link((specifier, referrer) => load(path.resolve(path.dirname(referrer.identifier), specifier)));
-    await entry.evaluate();
+    // Extra entries (modules the app imports with import(), e.g. the dev panel) share the module instances
+    for (const file of [entryFile, ...extraEntries]) {
+        const entry = load(file);
+        await entry.link((specifier, referrer) => load(path.resolve(path.dirname(referrer.identifier), specifier)));
+        await entry.evaluate();
+    }
     return new Map([...modules].map(([file, module]) => [path.relative(root, file).split(path.sep).join('/'), module.namespace]));
 }
 
@@ -389,10 +392,11 @@ async function loadFrontendModules(entryFile, context) {
  * @param {boolean} [options.wide] -> true answers matchMedia('(min-width: 1200px)') with a match (event editor with the preview column).
  * @param {boolean} [options.timers] -> true keeps setTimeout callbacks and runs them with `advance(ms)` of the result; by default timeouts never fire.
  * @param {boolean} [options.animationFrames] -> true runs requestAnimationFrame callbacks at once; by default they never run.
+ * @param {boolean} [options.devPanel] -> true also loads public/js/dev/panel.js, which the app imports only in dev mock mode.
  * A route may also answer with streamAnswer(chunks, { status }) for a streamed body (event stream).
  * @returns {Promise<Object>} -> `{ app, state, element, toasts, dialogs, requests, location, fire, root, setSystemLight, window }`: window is the vm context (the page globals: a test may replace `marked` or `DOMPurify` there); app holds every export of every module, state is core/state.js (`state.currentUser = persona` logs a user in), element(id) returns the fake element or null, toasts lists the shown messages, dialogs lists the confirm dialogs shown (`{ text, label, danger }`; the dialog answers at once), requests the fetch calls `{ url, method, headers, body }`, location is window.location, fire(type) runs the recorded document listeners, root is document.documentElement, setSystemLight(bool) changes the system colour scheme and tells the matchMedia listeners.
  */
-async function loadFrontendApp(routes, { storage = {}, confirm = true, reducedMotion = false, prefersLight = false, animationFrames = false, wide = false, timers = false } = {}) {
+async function loadFrontendApp(routes, { storage = {}, confirm = true, reducedMotion = false, prefersLight = false, animationFrames = false, wide = false, timers = false, devPanel = false } = {}) {
     const registry = new Map();
     registerHtmlIds(registry, fs.readFileSync(path.join(REPO_ROOT, 'public', 'index.html'), 'utf8'));
     const toasts = [];
@@ -560,7 +564,8 @@ async function loadFrontendApp(routes, { storage = {}, confirm = true, reducedMo
     });
     context.window = context;
     const app = {};
-    for (const [file, namespace] of await loadFrontendModules(path.join(FRONTEND_DIR, 'main.js'), context)) {
+    const extraEntries = devPanel ? [path.join(FRONTEND_DIR, 'dev', 'panel.js')] : [];
+    for (const [file, namespace] of await loadFrontendModules(path.join(FRONTEND_DIR, 'main.js'), context, extraEntries)) {
         for (const [name, value] of Object.entries(namespace)) {
             if (name in app) throw new Error(`${name} is exported twice (${file})`);
             app[name] = value;

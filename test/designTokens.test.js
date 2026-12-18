@@ -1,6 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
+const fs = require('fs');
 const vm = require('vm');
 const { loadFrontendModules, REPO_ROOT } = require('./helpers');
 const { readCss, parseRules, readSchemeTokens } = require('./cssSource');
@@ -165,7 +166,7 @@ test('every token used as a text colour is covered by a contrast check', () => {
         '--accent'
     ]);
     const used = new Set();
-    for (const file of ['components.css', 'style.css']) {
+    for (const file of ['components.css', 'style.css', 'dev-panel.css', '../../dev/console/console.css'].filter(name => fs.existsSync(path.join(REPO_ROOT, 'public', 'css', name)))) {
         for (const rule of parseRules(readCss(file))) {
             for (const { property, value } of rule.declarations) {
                 if (property !== 'color') continue;
