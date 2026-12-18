@@ -275,8 +275,11 @@ async function loadPrivacyEditor() {
     } catch {
         policy = null;
     }
+    const field = document.getElementById('system-privacy-text');
+    // Text typed while the policy was loading stays; only an untouched field takes the stored text
+    const typed = field.value !== page.privacyText;
     page.privacyText = policy ? policy.markdown : '';
-    document.getElementById('system-privacy-text').value = page.privacyText;
+    if (!typed) field.value = page.privacyText;
     document.getElementById('system-privacy-version').textContent = policy
         ? `Aktuell: Fassung ${policy.version} vom ${new Date(policy.updatedAt).toLocaleDateString('de-DE')}.`
         : 'Noch keine Datenschutzerklärung veröffentlicht.';

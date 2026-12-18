@@ -186,6 +186,24 @@ test('the privacy text marks its category while it differs from the stored one',
     assert.deepEqual([...harness.app.dirtyCategories()], []);
 });
 
+test('text typed while the stored privacy policy loads stays in the field', async () => {
+    let typing = null;
+    const harness = await loadFrontendApp({
+        '/api/admin/system/settings': { settings: SETTINGS },
+        '/api/privacy': () => {
+            // The admin types before the stored policy arrives
+            if (typing) typing();
+            return { markdown: 'Alt', version: 1, updatedAt: '2026-11-01T10:00:00.000Z' };
+        }
+    });
+    harness.state.currentUser = { id: 'a', isAdmin: true };
+    typing = () => { harness.element('system-privacy-text').value = '# Neu'; };
+    await go(harness, 'system/privacy');
+    assert.equal(harness.element('system-privacy-text').value, '# Neu');
+    assert.deepEqual([...harness.app.dirtyCategories()], ['privacy']);
+    assert.match(harness.element('system-privacy-preview').innerHTML, /Neu/);
+});
+
 test('a category locked by .env has a disabled save button', async () => {
     const harness = await openSystem();
     assert.equal(harness.element('system-save-security').disabled, true);
