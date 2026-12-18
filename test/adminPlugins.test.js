@@ -68,6 +68,18 @@ test('the admin list shows every plugin with its status and public setting value
     assert.deepEqual(body.plugins.find(plugin => plugin.id === PLUGIN).settingsValues, {});
 });
 
+test('only admins can inspect effective Discord permissions for active plugins', async () => {
+    const route = '/api/admin/system/discord-permissions';
+    assert.equal((await (await loginAs('member')).send('POST', route, {})).status, 403);
+    const admin = await loginAs('admin');
+    const res = await admin.send('POST', route, {});
+    assert.equal(res.status, 200);
+    const report = await res.json();
+    assert.equal(report.simulated, true);
+    assert.ok(report.checks.some(c => c.plugin === 'spielesuche'));
+    assert.ok(report.checks.some(c => !c.plugin));
+});
+
 test('admins can configure and clear a validated Spotlight cooldown', async () => {
     const admin = await loginAs('admin');
     const save = spotlightCooldown => admin.send('PUT', '/api/admin/plugins/spielesuche/settings', {
@@ -206,3 +218,20 @@ for (const target of ['pluginData', 'users']) {
         assert.equal(list.plugins.find(plugin => plugin.id === PLUGIN).status, 'on');
     });
 }
+
+test('Spielesuche requires separate channels and fills missing settings on explicit admin opt-in', async () => {
+    const admin = await loginAs('admin');
+    const base = '/api/admin/plugins/spielesuche';
+    const save = values => admin.send('PUT', base + '/settings', { values });
+    assert.equal((await save({ board: '', panel: '' })).status, 400);
+    const board = '120000000000000001';
+    assert.equal((await save({ board, panel: board })).status, 400);
+    const res = await save({ board, panel: '', autoChannels: true });
+    assert.equal(res.status, 200);
+    const { settings } = await res.json();
+    assert.equal(settings.board, board);
+    assert.ok(settings.panel && settings.category);
+    const categories = await (await admin.request('/api/admin/plugins/categories')).json();
+    assert.ok(categories.some(c => c.id === settings.category));
+    assert.deepEqual((await (await save({ autoChannels: true })).json()).settings, settings);
+});

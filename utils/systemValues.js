@@ -37,6 +37,7 @@ const SYSTEM_VALUE_ERRORS = Object.freeze({
 
 // Login errors of bot/lifecycle.js#restartBot -> status and message naming the guide step
 const BOT_LOGIN_ERRORS = Object.freeze({
+    timeout: [502, 'Der Bot hat die Anmeldung am Discord-Gateway nicht innerhalb von 30 Sekunden abgeschlossen. Prüfe die Verbindung des DEMS-Servers zu gateway.discord.gg und versuche es erneut.'],
     invalid_token: [400, 'Discord lehnt den Bot-Token ab. Erzeuge unter „Bot“ mit „Reset Token“ einen neuen und füge ihn ein (Schritt 3 der Anleitung).'],
     disallowed_intents: [400, 'Discord verweigert dem Bot die Anmeldung: Schalte im Developer Portal unter „Bot“ den „Server Members Intent“ ein und speichere (Schritt 3 der Anleitung). Danach erneut prüfen.']
 });

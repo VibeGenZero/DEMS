@@ -9,13 +9,13 @@ see_also: [security, frontend-app, bot, data-model, api-index, docker]
 ---
 # How to write a plugin
 
-> TL;DR: Make a folder `<id>/` with `plugin.json` (id = folder name, `sdk: 1`, `1.1` or `1.2`, version `x.y.z`, permissions, settings), a CommonJS `server.js` exporting `register(ctx)` (routes with a mandatory `access`, `ctx.data`, `ctx.settings`, `ctx.hooks`, `ctx.discord`) and an ES module `client.js` exporting `register(ui)` (`ui.addPage` with a tab, `ui.actions.register`, `ui.api`, `ui.helpers`). Touch DEMS only through `ctx`/`ui`, store the member's Discord id in `userId`, write German texts, no inline styles/handlers, tokens and Bootstrap Icons only. Put the folder into `PLUGINS_DIR` (`/app/data/plugins` in Docker), restart, switch it on in System › Plugins. The reference is `plugins/event-submissions/` („Event einreichen“).
+> TL;DR: Make a folder `<id>/` with `plugin.json` (id = folder name, `sdk: 1`, `1.1`, `1.2` or `1.3`, version `x.y.z`, permissions, settings), a CommonJS `server.js` exporting `register(ctx)` (routes with a mandatory `access`, `ctx.data`, `ctx.settings`, `ctx.hooks`, `ctx.discord`) and an ES module `client.js` exporting `register(ui)` (`ui.addPage` with a tab, `ui.actions.register`, `ui.api`, `ui.helpers`). Touch DEMS only through `ctx`/`ui`, store the member's Discord id in `userId`, write German texts, no inline styles/handlers, tokens and Bootstrap Icons only. Put the folder into `PLUGINS_DIR` (`/app/data/plugins` in Docker), restart, switch it on in System › Plugins. The reference is `plugins/event-submissions/` („Event einreichen“).
 
 Background (lifecycle, hooks, security model): [plugin-sdk](../concepts/plugin-sdk.md).
 
 ## 1. Folder
 
-Start with the scaffold: `npm run plugin -- new <id> [--dir <parent>]` (id `^[a-z][a-z0-9-]{2,31}$`, refuses an existing folder) writes `plugin.json` (version `0.1.0`, `sdk: 1.1`), a `server.js` with one `access: 'member'` route, a `client.js` with a tab page and `client.css`. It uses no permission, so `check` finds nothing to change.
+Start with the scaffold: `npm run plugin -- new <id> [--dir <parent>]` (id `^[a-z][a-z0-9-]{2,31}$`, refuses an existing folder) writes `plugin.json` (version `0.1.0`, `sdk: 1.3`), a `server.js` with one `access: 'member'` route, a `client.js` with a tab page and `client.css`. It uses no permission, so `check` finds nothing to change.
 
 Prefer a browser tool? `npm run plugin -- studio` starts the local plugin studio (editor with `ctx`/`ui` autocompletion, live DEMS preview, debug panel, hook buttons, build download): see [plugin-studio](plugin-studio.md).
 
@@ -53,14 +53,16 @@ The browser can load only `client.js`, `client.css` and `assets/<name>` (one lev
 | Field | Rule (a break → „Ungültig: <Grund>“, never loaded) |
 |---|---|
 | `id` | `^[a-z][a-z0-9-]{2,31}$`, equal to the folder name; an official plugin's id is refused for a custom plugin |
-| `sdk` | number; DEMS supports `1`, `1.1` and `1.2` (group providers are official-only), another number → „Inkompatibel (SDK <n>)“, no number → „Ungültig: SDK-Version fehlt.“. The permissions `registrations:read` and `discord:roles` need `1.1` („Ungültig: Die Berechtigung „…“ braucht SDK 1.1.“). DEMS 3.4.x reports `1.1` as „Ungültig: SDK-Version fehlt.“ |
+| `sdk` | number; DEMS supports `1`, `1.1`, `1.2` and `1.3` (group providers are official-only), another number → „Inkompatibel (SDK <n>)“, no number → „Ungültig: SDK-Version fehlt.“. The permissions `registrations:read` and `discord:roles` need `1.1` („Ungültig: Die Berechtigung „…“ braucht SDK 1.1.“). DEMS 3.4.x reports `1.1` as „Ungültig: SDK-Version fehlt.“ |
 | `version` | `x.y.z`. Changing it on a custom plugin makes the admin confirm again |
 | `name` / `description` / `author` | required ≤ 40 / optional ≤ 200 / optional ≤ 60 characters, German |
 | `server` / `client` | optional relative file names inside the folder (no `..`, `\`, `:`, leading `/`); must exist |
 | `permissions` | list of known names: `events:read`, `events:draft`, `members:read`, `discord:dm`, `discord:channel`, `theme`, `network`, plus the SDK 1.1 ones `registrations:read` and `discord:roles`. Ask only for what you use; a new one on a custom plugin makes the admin confirm again |
-| `settings` | list of `{ key, type, label, help?, required?, options? }`; `key` `^[a-zA-Z][a-zA-Z0-9]{0,31}$`, unique; `type` one of `text`, `textarea`, `number`, `boolean`, `select` (needs `options`: strings or `{ value, label }`), `channel`, `role`, `secret` |
+| `settings` | list of `{ key, type, label, help?, required?, options? }`; `key` `^[a-zA-Z][a-zA-Z0-9]{0,31}$`, unique; `type` one of `text`, `textarea`, `number`, `boolean`, `select` (needs `options`: strings or `{ value, label }`), `channel`, `category` (SDK 1.3), `role`, `secret` |
 
-DEMS draws the settings form in System › Plugins and validates it: numbers finite, `select` only its options, `channel`/`role` Discord ids picked from the bot's lists, text ≤ 4000, `required` must be filled; `null`/`''` clears. A `secret` shows only „gesetzt“/„nicht gesetzt“ and needs the reset password to change.
+DEMS draws the settings form in System › Plugins and validates it: numbers finite, `select` only its options, `channel`/`category`/`role` Discord ids picked from the bot's lists, text ≤ 4000, `required` must be filled; `null`/`''` clears. A `secret` shows only „gesetzt“/„nicht gesetzt“ and needs the reset password to change.
+
+Set `"required": true` on any field to gate saving, activation and startup. An explicit `false` or `0` counts as filled. On upgrades an incomplete plugin switches off without losing previously stored values. The category picker only stores a Discord ID. It grants no channel management permission.
 
 ## 3. Server side: `register(ctx)`
 

@@ -17,7 +17,9 @@ const BASE_INTENTS = [
 // Content intent, which must be switched on in the Developer Portal first, otherwise
 // Discord refuses the login. Request it only for opt-in thread sync or group chat history.
 // The partials let edits and deletions of messages from before a restart arrive.
-const client = new Client({ intents: BASE_INTENTS, partials: [] });
+function createClient() {
+    return new Client({ intents: BASE_INTENTS, partials: [] });
+}
 
 /**
  * Set intents and partials from the current DISCORD_THREAD_SYNC. Called right
@@ -27,6 +29,7 @@ const client = new Client({ intents: BASE_INTENTS, partials: [] });
  * @param {boolean} [threadSync] -> Whether the comment sync runs.
  */
 function applyGatewayOptions(threadSync = isThreadSyncEnabled()) {
+    const { client } = state;
     client.options.intents = new IntentsBitField([
         ...BASE_INTENTS,
         ...(threadSync || process.env.DISCORD_GROUP_CHAT_CONTENT === 'true' ? [GatewayIntentBits.MessageContent] : [])
@@ -36,6 +39,7 @@ function applyGatewayOptions(threadSync = isThreadSyncEnabled()) {
 
 // Runtime state shared by the bot modules (an object, so every module sees updates)
 const state = {
+    client: createClient(),
     isReady: false,
     startedAt: null,
     dmsSent: 0,
@@ -43,7 +47,8 @@ const state = {
 };
 
 module.exports = {
-    client,
+    get client() { return state.client; },
+    createClient,
     state,
     applyGatewayOptions
 };

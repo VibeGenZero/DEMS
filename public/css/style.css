@@ -4837,6 +4837,48 @@ a#info-version {
 }
 
 /* ── System › Plugins ── */
+/* Shared Discord diagnostics in the wizard and System. */
+.rights-panel,
+.rights-result {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-12);
+  overflow-wrap: anywhere;
+}
+.rights-panel {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  padding: var(--space-16);
+}
+[data-permission-panel] .bi-shield-check,
+.rights-result summary {
+  color: var(--accent-text);
+}
+.rights-result summary {
+  font-weight: 500;
+  cursor: pointer;
+}
+.rights-result :is(ul, ol) {
+  margin: var(--space-8) 0 0;
+  padding-inline-start: var(--space-24);
+}
+.rights-issue {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-12);
+  padding: var(--space-12);
+  background: var(--bg-tint-1);
+  border-radius: var(--radius);
+  border-inline-start: var(--space-4) solid var(--rights-color);
+}
+.rights-error { --rights-color: var(--danger); }
+.rights-warning { --rights-color: var(--warning); }
+.rights-issue > .bi { color: var(--rights-color); }
+.rights-issue details {
+  margin-top: var(--space-8);
+  font-size: var(--font-size-sm);
+}
+
 /* admin/system-plugins.js: one .system-card per plugin; switch top right, chips, permissions, settings */
 .plugin-list {
   display: flex;

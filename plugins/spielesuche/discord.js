@@ -77,7 +77,7 @@ function discord(ctx, { check, active, profiles, act, ban, remove, feedback }) {
             }
             pending.delete(id);
             if (action === 'cancel') return 'Abgebrochen.';
-            const note = [draft.game.note, ...Object.values(draft.selection || {})].filter(Boolean).join(' · ');
+            const note = [draft.game.note, ...Object.entries(draft.selection || {}).map(([key, value]) => key + ': ' + value)].filter(Boolean).join(' · ');
             return play('create', { ...draft.game, note });
         }
         if (action === 'feedback') return feedback(input);

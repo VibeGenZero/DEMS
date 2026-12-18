@@ -110,6 +110,15 @@ function createAdminPluginsRouter(getHost, {
     /** The context `checkPackage`/`installPackage` need from the host. */
     const packageContext = host => ({ officialIds: host.officialIds(), customDir: host.customDir });
 
+    router.get('/plugins/categories', async (req, res) => {
+        try {
+            const categories = await require('../bot').getGuildCategories(process.env.DISCORD_GUILD_ID);
+            res.json(categories || []);
+        } catch {
+            res.status(500).json({ error: 'Discord-Kategorien konnten nicht geladen werden.' });
+        }
+    });
+
     /**
      * GET /api/admin/plugins — `{ safeMode, uploadEnabled, plugins }`; every plugin view with
      * `settingsValues` (secrets only as `{ set }`)
@@ -240,7 +249,13 @@ function createAdminPluginsRouter(getHost, {
             const secretChanged = current.settings.some(setting =>
                 setting.type === 'secret' && Object.hasOwn(values, setting.key) && values[setting.key] !== undefined);
             if (secretChanged && !isResetPassword(password)) return res.status(401).json({ error: MESSAGES.password });
-            await host.saveSettings(id, values);
+            const auto = current.official && id === 'spielesuche' && values.autoChannels === true;
+            if (auto && host.safeMode) return res.status(409).json({ error: 'Im abgesicherten Modus lassen sich keine Kanäle erstellen.' });
+            await host.saveSettings(id, values, auto ? async settings => {
+                const result = await require('../bot').setupGroupChannels(settings);
+                if (result.error) throw new PluginHostError(result.error);
+                return result.values;
+            } : undefined);
             // The plugin name only: setting values (secrets!) never reach the audit log
             await addAuditLog('PLUGIN_SETTINGS', req.session.user.id, `Einstellungen von Plugin „${current.name}“ gespeichert`, id);
             res.json({ settings: await host.readPublicSettings(id) });

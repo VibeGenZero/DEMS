@@ -61,6 +61,15 @@ test('a fresh installation is set up in the browser, guided step by step', async
 
     // Server
     await expect(page.locator('#setup-step-server')).toBeVisible();
+    const permissions = page.locator('#setup-permissions');
+    await expect(permissions).toContainText('Discord-Rechte');
+    await expect(permissions).toContainText('Keine Probleme');
+    await page.selectOption('#setup-announce-channel', '320000000000000001');
+    await expect(permissions).toContainText('Nachrichten senden');
+    await permissions.getByText('So behebst du das').click();
+    await expect(permissions.getByText(/Kanal bearbeiten/)).toBeVisible();
+    await page.selectOption('#setup-announce-channel', '');
+    await expect(permissions).toContainText('Keine Probleme');
     await expect(page.locator('#setup-server-intro')).toContainText('Fake-Gilde');
     await expect(page.locator('#setup-base-url')).toHaveValue(server.baseUrl);
     await page.selectOption('#setup-admin-role', '310000000000000001');

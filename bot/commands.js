@@ -11,7 +11,7 @@ const { summarizePlaces, formatPlaces } = require('../utils/capacity');
 const { debugLog } = require('../utils/debugLog');
 const { fitsIntoDiscordModal, getModalFieldLimit } = require('../utils/formFields');
 const { getSlots, buildRoster } = require('../utils/slotService');
-const { client, state } = require('./client');
+const { state } = require('./client');
 const { isFeatureOn } = require('../ai/settings');
 
 const { getTimezone } = require('../utils/timezone');
@@ -155,7 +155,7 @@ async function registerSlashCommands() {
     try {
         const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_BOT_TOKEN);
         await rest.put(
-            Routes.applicationGuildCommands(client.user.id, process.env.DISCORD_GUILD_ID),
+            Routes.applicationGuildCommands(state.client.user.id, process.env.DISCORD_GUILD_ID),
             { body: [...buildSlashCommands(), ...require('./groups').commands()] }
         );
         console.log('✅ Slash Commands registriert');

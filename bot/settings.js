@@ -6,7 +6,7 @@ const { ActivityType } = require('discord.js');
 const { db, collection, doc, getDocs, setDoc, query, where } = require('../firebaseAdmin');
 const { loadBotSettings, rememberBotSettings } = require('../utils/botSettings');
 const { isEventOver } = require('../utils/eventListing');
-const { client, state } = require('./client');
+const { state } = require('./client');
 const { isReminderSchedulerRunning } = require('./scheduler');
 
 const { getTimezone } = require('../utils/timezone');
@@ -17,14 +17,14 @@ let presenceUpdateInterval = null;
  * Get bot status information for the control center
  */
 function getBotStatus() {
-    const guild = client.guilds?.cache.get(process.env.DISCORD_GUILD_ID);
+    const guild = state.client.guilds?.cache.get(process.env.DISCORD_GUILD_ID);
     return {
         online: state.isReady,
-        username: client.user?.tag || null,
-        avatarUrl: client.user?.displayAvatarURL({ size: 128 }) || null,
+        username: state.client.user?.tag || null,
+        avatarUrl: state.client.user?.displayAvatarURL({ size: 128 }) || null,
         uptime: state.startedAt ? Math.floor((Date.now() - state.startedAt.getTime()) / 1000) : 0,
         startedAt: state.startedAt ? state.startedAt.toISOString() : null,
-        ping: client.ws.ping || 0,
+        ping: state.client.ws.ping || 0,
         guildName: guild?.name || null,
         guildMemberCount: guild?.memberCount || 0,
         guildId: process.env.DISCORD_GUILD_ID || null,
@@ -79,7 +79,7 @@ async function buildActivityVariables() {
     const baseUrl = process.env.BASE_URL || 'http://localhost:3000';
 
     // Server info
-    const guild = client.guilds?.cache.get(process.env.DISCORD_GUILD_ID);
+    const guild = state.client.guilds?.cache.get(process.env.DISCORD_GUILD_ID);
     vars['server.members'] = guild?.memberCount || 0;
     vars['server.name'] = guild?.name || 'Server';
     vars['link.events'] = `${baseUrl}/#events`;
@@ -215,7 +215,7 @@ async function applyBotSettings() {
             });
         }
 
-        client.user.setPresence({ status, activities });
+        state.client.user.setPresence({ status, activities });
 
         // The reminder scheduler always runs (deadline refresh, start handling);
         // reminderEnabled is checked per pass in checkReminders (B-02)

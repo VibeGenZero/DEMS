@@ -336,6 +336,11 @@ exports.register = function register(ctx) {
                     posts.push({
                         id: 'panel',
                         channel: settings.panel,
+                        board: settings.board,
+                        privateRooms: !!settings.rooms,
+                        role: settings.role,
+                        activeCount: posts.filter(p => !p.scheduled).length,
+                        plannedCount: posts.filter(p => p.scheduled).length,
                         rooms: false,
                         members: [],
                         panel: (await profiles.presets()).map((p) => p.game),

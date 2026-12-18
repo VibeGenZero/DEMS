@@ -1,5 +1,5 @@
 const { GatewayIntentBits } = require('discord.js');
-const { client, state } = require('./client');
+const { state } = require('./client');
 const { beginMemberQuestion, endMemberQuestion } = require('../ai/limits');
 const { getAiClient } = require('../ai/client');
 const { isFeatureOn } = require('../ai/settings');
@@ -24,8 +24,8 @@ async function onMessage(message) {
         const settings = await provider.settings();
         const full =
             process.env.DISCORD_GROUP_CHAT_CONTENT === 'true' &&
-            client.options.intents.has(GatewayIntentBits.MessageContent);
-        const mentioned = message.mentions.users.has(client.user.id);
+            state.client.options.intents.has(GatewayIntentBits.MessageContent);
+        const mentioned = message.mentions.users.has(state.client.user.id);
         if (!settings.funAi || !settings.rooms || (!mentioned && !(full && Math.random() * 100 < settings.chance)))
             return;
         const group = (await provider.provide()).find((g) => g.id === entry.id);

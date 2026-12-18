@@ -20,6 +20,7 @@ const { initPlugins } = require('../plugin-sdk');
 const userId = '222222222222222222';
 let host;
 before(async () => {
+    await require('../plugin-sdk/state').writeSettings('spielesuche', { board: '120000000000000009', panel: '120000000000000010' });
     host = await initPlugins({ officialDir: path.join(__dirname, '..', 'plugins'), mockMode: true });
     state.isReady = true;
 });
@@ -98,16 +99,74 @@ test('Spotlight pins only once, then restores the color and unpins', async () =>
     assert.deepEqual(calls, [0xf1c40f, 'pin msg', 12, 'unpin msg']);
 });
 
-test('setup reuses channels and reset never deletes an existing board', async () => {
+test('a fresh Discord permission read respects channel overrides and rechecks after a repair', async (t) => {
+    const { checkDiscordPermissions } = require('../bot/permissionCheck');
+    const { ChannelType, PermissionsBitField } = require('discord.js');
+    const id = process.env.DISCORD_GUILD_ID;
+    const original = client.guilds.cache.get(id);
+    t.after(() => original ? client.guilds.cache.set(id, original) : client.guilds.cache.delete(id));
+    const me = { permissions: new PermissionsBitField(PermissionsBitField.All), roles: { highest: { position: 9 } } };
+    const local = new PermissionsBitField(PermissionsBitField.All).remove('Administrator', 'SendMessages');
+    const board = { type: ChannelType.GuildText, name: 'board', permissionsFor: member => member === me ? local : null };
+    client.guilds.cache.set(id, {
+        id, roles: { fetch: async () => new Map() },
+        members: { fetchMe: async () => me },
+        channels: { fetch: async () => new Map([['room', board]]) }
+    });
+    const read = () => checkDiscordPermissions({ announceChannelId: 'room' });
+    assert.ok((await read()).checks.some(c => c.level === 'error' && c.missing.includes('SendMessages')));
+    local.add('SendMessages');
+    assert.ok((await read()).checks.every(c => c.level === 'ok'));
+});
+
+test('a Discord denial identifies the blocked action once and clears after a successful retry', async (t) => {
+    const guildId = process.env.DISCORD_GUILD_ID;
+    const board = {
+        name: 'spielesuche',
+        send: async () => { throw Object.assign(new Error('Missing Permissions'), { code: 50013 }); }
+    };
+    const guild = { id: guildId, channels: { cache: new Map([['board', board]]), fetch: async () => board } };
+    const original = client.guilds.cache.get(guildId);
+    client.guilds.cache.set(guildId, guild);
+    t.after(() => original ? client.guilds.cache.set(guildId, original) : client.guilds.cache.delete(guildId));
+    t.mock.method(host, 'groupProviders', () => [{
+        id: 'spielesuche', provide: async () => [{ id: 'probe', channel: 'board', members: [], text: 'Probe' }]
+    }]);
+    t.mock.method(require('../bot/commands'), 'registerSlashCommands', async () => {});
+    const log = t.mock.method(console, 'warn', () => {});
+    await groups.syncGroups();
+    await groups.syncGroups();
+    assert.equal(log.mock.callCount(), 1);
+    const [failure] = groups.permissionFailures(guildId);
+    assert.match(failure.title, /veröffentlichen.*#spielesuche/);
+    assert.match(failure.detail, /Nachrichten senden/);
+    assert.deepEqual(groups.permissionFailures('elsewhere'), []);
+    board.send = async () => ({ id: 'posted' });
+    await groups.syncGroups();
+    assert.deepEqual(groups.permissionFailures(guildId), []);
+});
+
+test('Discord setup checks creation rights before creating a partial set of channels', async () => {
     const { configure } = require('../bot/groupSetup');
-    const cache = new Map([['existing', { id: 'existing' }]]);
     const guild = {
         id: process.env.DISCORD_GUILD_ID,
-        members: { me: { id: 'bot' } },
+        members: { me: { id: 'bot', permissions: { has: key => key !== 'ManageChannels' } } },
+        channels: { cache: new Map(), create: async () => assert.fail('unexpected channel creation') }
+    };
+    const provider = { id: 'spielesuche', settings: async () => ({}) };
+    await assert.rejects(configure(guild, provider, {}), /Kanäle verwalten.*System/);
+});
+
+test('setup reuses channels and reset never deletes an existing board', async () => {
+    const { configure } = require('../bot/groupSetup');
+    const cache = new Map([['existing', { id: 'existing', type: 0 }]]);
+    const guild = {
+        id: process.env.DISCORD_GUILD_ID,
+        members: { me: { id: 'bot', permissions: { has: () => true } } },
         channels: {
             cache,
             create: async ({ name }) => {
-                const item = { id: name, children: { cache: new Map() }, delete: async () => cache.delete(name) };
+                const item = { id: name, type: name === 'Spielersuche' ? 4 : 0, children: { cache: new Map() }, delete: async () => cache.delete(name) };
                 cache.set(name, item);
                 return item;
             }
@@ -134,4 +193,86 @@ test('only explicit message content opt-in enables group chat history without th
         delete process.env.DISCORD_GROUP_CHAT_CONTENT;
         applyGatewayOptions(false);
     }
+});
+
+test('the game interface separates catalog ranges and preserves preset indices', () => {
+    const { announcement } = require('../bot/groupInteractions');
+    const payload = announcement({ id: 'panel', plugin: 'spielesuche', panel: ['Valorant', 'Among Us', 'Minecraft'], board: '111111111111111111', privateRooms: true });
+    assert.match(payload.embeds[0].title, /Interface/);
+    assert.match(JSON.stringify(payload.embeds), /<#111111111111111111>/);
+    assert.equal(payload.components.length, 3);
+    const second = payload.components[1].components[0];
+    assert.match(second.placeholder, /N.*Z/);
+    assert.equal(second.options[0].value, '0');
+    assert.doesNotMatch(JSON.stringify(payload), /premium/i);
+});
+
+test('closing a game keeps the original message with a grey summary and disabled actions', async () => {
+    const calls = [];
+    const board = {
+        send: async body => { calls.push(body); return { id: 'post' }; },
+        messages: { edit: async (id, body) => calls.push(body), pin: async () => {}, unpin: async () => calls.push('unpin') }
+    };
+    const game = { id: 'demo', plugin: 'spielesuche', channel: 'board', game: 'Portal', size: 2, platform: 'PC',
+        host: userId, members: [userId], note: 'Koop', shop: 'https://store.steampowered.com/', spotlight: true,
+        start: new Date().toISOString(), end: new Date(Date.now() + 60000).toISOString() };
+    let saved = {};
+    const run = group => groups.reconcile({ channels: { fetch: async () => board } }, 'demo', structuredClone(saved), group, value => { saved = structuredClone(value); });
+    await run(game);
+    const live = calls[0].embeds[0];
+    assert.match(live.title, /Portal/);
+    assert.ok(live.fields.some(f => f.name.includes('Teilnehmer') && f.value.includes(userId)));
+    assert.ok(live.fields.some(f => f.value.includes('Zum Shop')));
+    await run(null);
+    const closed = calls[1];
+    assert.equal(calls.at(-1), 'unpin');
+    assert.match(closed.embeds[0].title, /beendet/);
+    assert.equal(closed.components[0].components.every(b => b.disabled), true);
+    assert.deepEqual(closed.allowedMentions.parse, []);
+});
+
+test('automatic setup keeps manual category permissions and recovers after a partial create', async () => {
+    const { configure } = require('../bot/groupSetup');
+    const cache = new Map([['private', { type: 4 }]]);
+    const calls = [];
+    const guild = { id: process.env.DISCORD_GUILD_ID, members: { me: { id: 'bot', permissions: { has: () => true } } },
+        channels: { cache, create: async options => {
+            calls.push(options);
+            if (calls.length === 2) throw new Error('test interruption');
+            const channel = { id: options.name, type: options.type };
+            cache.set(channel.id, channel);
+            return channel;
+        } } };
+    const provider = { id: 'spielesuche', settings: async () => ({ category: 'private' }) };
+    await assert.rejects(configure(guild, provider, {}), /interruption/);
+    const patch = await configure(guild, provider, {});
+    assert.equal(patch.board, 'spielersuchen');
+    assert.equal(patch.panel, 'interface');
+    assert.equal(calls.length, 3);
+    assert.ok(calls.every(c => c.parent === 'private' && !c.permissionOverwrites));
+});
+
+test('large catalogs and full teams respect Discord component and field limits', () => {
+    const { announcement } = require('../bot/groupInteractions');
+    const panel = Array.from({ length: 100 }, (_, i) => (i === 0 ? 'Z' : 'A') + i);
+    const menus = announcement({ panel, plugin: 'spielesuche' }).components.slice(0, -1);
+    assert.equal(menus.length, 4);
+    assert.ok(menus.every(r => r.components[0].options.length <= 25));
+    assert.equal(new Set(menus.flatMap(r => r.components[0].options.map(o => o.value))).size, 100);
+    const members = Array.from({ length: 50 }, (_, i) => '123456789012345678' + String(i).padStart(2, '0'));
+    const round = announcement({ game: 'Test', host: members[0], members, size: 50, scheduled: true, note: 'Modus: Koop · Erfahrung: Profi · Ziel: Sieg' });
+    assert.equal(round.components[0].components[0].disabled, true);
+    const fields = round.embeds[0].fields;
+    assert.ok(fields.every(f => f.value.length <= 1024));
+    assert.ok(members.every(id => fields.some(f => f.value.includes(id))));
+    assert.ok(fields.some(f => f.name === 'Ziel' && f.value === 'Sieg'));
+});
+
+test('reset clears the required channel settings and turns the plugin off', async () => {
+    await host.setEnabled('spielesuche', true);
+    await host.resetGroupSettings('spielesuche');
+    assert.equal(host.isEnabled('spielesuche'), false);
+    await assert.rejects(host.setEnabled('spielesuche', true), /Pflichtfeld/);
+    await require('../plugin-sdk/state').writeSettings('spielesuche', { board: userId, panel: userId });
+    await assert.rejects(host.setEnabled('spielesuche', true), /verschiedene Kanäle/);
 });

@@ -45,13 +45,14 @@ async function discordFetch(url, options = {}, retries = 2) {
  *
  * @param {string} clientId -> Application (client) id.
  * @param {string} clientSecret -> Client secret.
- * @returns {Promise<{ ok: true }|{ ok: false, error: 'invalid_client'|'unreachable' }>}
+ * @returns {Promise<{ ok: true }|{ ok: false, error: 'invalid_client'|'rate_limited'|'unreachable' }>}
  */
 async function checkClientCredentials(clientId, clientSecret) {
     if (!clientId || !clientSecret) return { ok: false, error: 'invalid_client' };
     try {
         const res = await discordFetch(`${DISCORD_API}/oauth2/token`, {
             method: 'POST',
+            signal: AbortSignal.timeout(15000),
             headers: {
                 Authorization: `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`,
                 'Content-Type': 'application/x-www-form-urlencoded'
@@ -59,6 +60,7 @@ async function checkClientCredentials(clientId, clientSecret) {
             body: new URLSearchParams({ grant_type: 'client_credentials', scope: 'identify' })
         });
         if (res.ok) return { ok: true };
+        if (res.status === 429) return { ok: false, error: 'rate_limited' };
         if (res.status === 400 || res.status === 401) return { ok: false, error: 'invalid_client' };
         return { ok: false, error: 'unreachable' };
     } catch (err) {

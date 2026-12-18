@@ -1,6 +1,44 @@
 const { test, expect } = require('@playwright/test');
 const { loginAs } = require('./helpers');
 
+test('permission guidance is available on the overview and in the plugin card', async ({ page }) => {
+    await loginAs(page, 'admin');
+    await page.goto('/#system');
+    const overview = page.locator('#system-permissions');
+    await expect(overview).toContainText('Spielesuche');
+    await expect(overview).toContainText('Simulation');
+    const checked = page.waitForResponse(r => r.url().endsWith('/system/discord-permissions') && r.ok());
+    await overview.getByRole('button', { name: 'Rechte prüfen' }).click();
+    await checked;
+    await page.goto('/#system/plugins');
+    const card = page.locator('[data-permission-plugin="spielesuche"]');
+    await expect(card).toContainText('Keine Probleme');
+    await card.getByText(/erfolgreich geprüft/).click();
+    await expect(card.getByText(/Spotlight/)).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test('the setup switch fills the required channels before activation', async ({ page, isMobile }) => {
+    if (isMobile) return;
+    await loginAs(page, 'admin');
+    await page.route('**/api/admin/plugins', async route => {
+        const response = await route.fetch();
+        const json = await response.json();
+        const game = json.plugins.find(p => p.id === 'spielesuche');
+        Object.assign(game, { status: 'off', enabled: false, settingsValues: {} });
+        await route.fulfill({ response, json });
+    });
+    await page.goto('/#system/plugins');
+    const toggle = page.locator('#plugin-spielesuche-enabled');
+    await expect(toggle).toBeDisabled();
+    await page.getByLabel('Fehlende Discord-Kanäle automatisch erstellen').check();
+    await page.locator('[data-click=savePluginSettings][data-plugin-id=spielesuche]').click();
+    await expect(toggle).toBeEnabled();
+    await expect(page.getByLabel('Kategorie für neue Kanäle').locator('option:checked')).toHaveText('Spielersuche');
+    await expect(page.getByLabel('Kanal für Spielesuchen').locator('option:checked')).toContainText('spielersuchen');
+    await expect(page.getByLabel('Kanal für die Schnellsuche').locator('option:checked')).toContainText('interface');
+});
+
 test('an admin can set the Spotlight cooldown in the plugin settings', async ({ page, isMobile }) => {
     await loginAs(page, 'admin');
     await page.goto('/#system/plugins');

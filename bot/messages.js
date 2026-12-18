@@ -12,7 +12,7 @@ const { isFeatureOn } = require('../ai/settings');
 const { formatPlaces } = require('../utils/capacity');
 const { fitsIntoDiscordModal } = require('../utils/formFields');
 const { hasSlots, formatSlotLabel, buildRoster } = require('../utils/slotService');
-const { client, state } = require('./client');
+const { state } = require('./client');
 const {
     REGISTER_BUTTON_PREFIX, TENTATIVE_BUTTON_PREFIX, SLOT_BUTTON_PREFIX, ASK_BUTTON_PREFIX, ROSTER_NAMES_MAX
 } = require('./constants');
@@ -29,7 +29,7 @@ async function sendDM(userId, message) {
     }
     debugLog('bot.sendDM', { userId, messageType: typeof message === 'string' ? 'text' : 'embed' });
     try {
-        const user = await client.users.fetch(userId);
+        const user = await state.client.users.fetch(userId);
         await user.send(message);
         state.dmsSent++;
         console.log(`📩 DM sent to ${user.tag}`);
@@ -57,7 +57,7 @@ async function sendChannelMessage(channelId, payload, options = {}) {
         return false;
     }
     try {
-        const channel = await client.channels.fetch(channelId);
+        const channel = await state.client.channels.fetch(channelId);
         if (!channel || !channel.send) {
             console.error('Channel not found or not a text channel:', channelId);
             return false;
@@ -91,7 +91,7 @@ async function sendChannelMessage(channelId, payload, options = {}) {
 async function sendPluginChannelMessage(channelId, { content, components = [] } = {}) {
     if (!state.isReady) return false;
     try {
-        const channel = await client.channels.fetch(channelId);
+        const channel = await state.client.channels.fetch(channelId);
         if (!channel || !channel.send) {
             console.error('Plugin message: channel not found or not a text channel:', channelId);
             return false;
@@ -373,7 +373,7 @@ async function editStoredMessages(announcements, buildPayload) {
     const kept = [];
     for (const announcement of announcements) {
         try {
-            const channel = await client.channels.fetch(announcement.channelId);
+            const channel = await state.client.channels.fetch(announcement.channelId);
             const message = await channel.messages.fetch(announcement.messageId);
             const record = typeof announcement.intro === 'string'
                 ? announcement
@@ -405,7 +405,7 @@ async function editStoredMessages(announcements, buildPayload) {
 async function editChannelMessage(channelId, messageId, payload) {
     if (!state.isReady) return false;
     try {
-        const channel = await client.channels.fetch(channelId);
+        const channel = await state.client.channels.fetch(channelId);
         const message = await channel.messages.fetch(messageId);
         await message.edit({ ...payload, content: null, embeds: [], allowedMentions: { parse: [] } });
         return true;

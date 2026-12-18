@@ -213,7 +213,7 @@ export function register(ui) {
         field('choices').innerHTML = (t.options || [])
             .map(
                 (o) => `<label>${esc(o.name)}<select class="form-select"><option value="">Offen</option>
-            ${o.choices.map((c) => option(c, c)).join('')}</select></label>`
+            ${o.choices.map((c) => option(o.name + ': ' + c, c)).join('')}</select></label>`
             )
             .join('');
         if (ui.user.isAdmin)

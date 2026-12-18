@@ -3,7 +3,7 @@
  * event, opened on the announcement message.
  */
 const { ThreadAutoArchiveDuration } = require('discord.js');
-const { client, state } = require('./client');
+const { state } = require('./client');
 const { isGoneDiscordError } = require('./messages');
 
 // Discord's limit for a thread name
@@ -18,7 +18,7 @@ const THREAD_NAME_MAX_LENGTH = 100;
  */
 async function threadStillExists(existing) {
     try {
-        return !!(await client.channels.fetch(existing.threadId));
+        return !!(await state.client.channels.fetch(existing.threadId));
     } catch (err) {
         if (isGoneDiscordError(err)) return false;
         console.error('Could not check the discussion thread:', err.message);
@@ -43,7 +43,7 @@ async function ensureAnnouncementThread(sent, title, existing = null) {
     try {
         if (existing && existing.threadId && await threadStillExists(existing)) return existing;
 
-        const channel = await client.channels.fetch(sent.channelId);
+        const channel = await state.client.channels.fetch(sent.channelId);
         const message = await channel.messages.fetch(sent.messageId);
         const thread = await message.startThread({
             name: String(title || 'Diskussion').slice(0, THREAD_NAME_MAX_LENGTH),
@@ -75,7 +75,7 @@ const CLOSE_REASON = 'Event beendet';
 async function closeEventThread(thread) {
     if (!state.isReady || !thread || !thread.threadId) return false;
     try {
-        const channel = await client.channels.fetch(thread.threadId);
+        const channel = await state.client.channels.fetch(thread.threadId);
         if (!channel) return 'gone';
         // Discord refuses to change an archived thread unless the change unarchives it
         if (channel.archived) await channel.edit({ archived: false, reason: CLOSE_REASON });
@@ -105,7 +105,7 @@ async function closeEventThread(thread) {
 async function reopenEventThread(thread) {
     if (!state.isReady || !thread || !thread.threadId) return false;
     try {
-        const channel = await client.channels.fetch(thread.threadId);
+        const channel = await state.client.channels.fetch(thread.threadId);
         if (!channel) return 'gone';
         await channel.edit({ archived: false, locked: false, reason: 'Event verlängert' });
         return true;

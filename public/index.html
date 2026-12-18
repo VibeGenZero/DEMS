@@ -209,7 +209,8 @@
           <div class="setup-step is-hidden" id="setup-step-server">
             <h2 class="setup-step-title">Server</h2>
             <p class="text-secondary" id="setup-server-intro">Adresse, Name und Rollen für DEMS.</p>
-            <div class="setup-fields" id="setup-server-fields"></div>
+            <div class="setup-fields" id="setup-server-fields" data-change="setupPermissionChanged"></div>
+            <div class="rights-panel mt-3" id="setup-permissions" data-permission-panel="setup"></div>
             <div class="setup-actions">
               <button type="button" class="btn btn-secondary" data-click="setupBack" data-setup-step="discord">Zurück</button>
               <button type="button" class="btn btn-primary" data-click="submitSetupServer">Weiter</button>
@@ -1104,6 +1105,7 @@
                 <h4 class="system-card-title"><i class="bi bi-activity me-2" aria-hidden="true"></i>Status</h4>
                 <div class="system-status-list" id="system-status-list"></div>
               </div>
+              <div class="glass-card system-card" id="system-permissions" data-permission-panel="overview"></div>
               <div class="glass-card system-card" id="system-service-card">
                 <h4 class="system-card-title"><i class="bi bi-heart-pulse me-2" aria-hidden="true"></i>Dienste</h4>
                 <p class="text-secondary small">DEMS prüft jede Minute, ob Discord, der Bot, die Datenbank und die KI erreichbar sind. Mitglieder sehen bei einer Störung einen Hinweis.</p>
@@ -1131,6 +1133,7 @@
                   </button>
                 </div>
               </div>
+              <div class="glass-card system-card" data-permission-panel="discord"></div>
             </section>
             <section class="settings-panel is-hidden" id="system-panel-server" aria-labelledby="system-panel-server-title">
               <h3 class="settings-panel-title" id="system-panel-server-title" tabindex="-1">Server</h3>

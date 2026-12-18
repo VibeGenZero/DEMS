@@ -27,6 +27,10 @@ Object.assign(bot, {
     // The start of server.js logs the bot in with the stored token: never against the real Discord
     startBot: async () => false,
     restartBot: async () => ({ ok: true, guildName: FAKE_GUILD.name }),
+    checkDiscordPermissions: async config => require('../../utils/discordPermissions').permissionReport({
+        has: () => true,
+        channel: () => ({ name: 'ankündigungen', type: 'text', has: key => key !== 'SendMessages' })
+    }, config),
     getGuildName: async () => FAKE_GUILD.name,
     getGuildRoles: async () => FAKE_GUILD.roles,
     getGuildChannels: async () => FAKE_GUILD.channels,

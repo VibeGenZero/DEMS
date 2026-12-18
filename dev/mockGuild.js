@@ -43,7 +43,9 @@ const CHANNEL_ID = {
     EVENT_VOICE: '120000000000000005',
     STAGE: '120000000000000006',
     FORUM: '120000000000000007',
-    MOD_INTERNAL: '120000000000000008'
+    MOD_INTERNAL: '120000000000000008',
+    SPIELERSUCHEN: '120000000000000009',
+    INTERFACE: '120000000000000010'
 };
 
 // `type` uses the simplified format of bot.js ('text' | 'voice');
@@ -56,12 +58,14 @@ const CHANNELS = [
     { id: CHANNEL_ID.EVENT_VOICE, name: 'Event-Voice', type: 'voice', isPublic: true },
     { id: CHANNEL_ID.STAGE, name: 'Bühne', type: 'voice', isPublic: true },
     { id: CHANNEL_ID.FORUM, name: 'forum', type: 'text', isPublic: true },
+    { id: CHANNEL_ID.SPIELERSUCHEN, name: 'spielersuchen', type: 'text', isPublic: true },
+    { id: CHANNEL_ID.INTERFACE, name: 'interface', type: 'text', isPublic: true },
     { id: CHANNEL_ID.MOD_INTERNAL, name: 'mod-intern', type: 'text', isPublic: false }
 ];
 
 // Categories for auto-created event channels (setup wizard, #138)
-const CATEGORY_ID = { EVENTS: '120000000000000020' };
-const CATEGORIES = [{ id: CATEGORY_ID.EVENTS, name: 'Events' }];
+const CATEGORY_ID = { EVENTS: '120000000000000020', SPIELERSUCHE: '120000000000000021' };
+const CATEGORIES = [{ id: CATEGORY_ID.EVENTS, name: 'Events' }, { id: CATEGORY_ID.SPIELERSUCHE, name: 'Spielersuche' }];
 
 // Accounts offered on the dev login page
 const PERSONAS = [

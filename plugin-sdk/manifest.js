@@ -9,12 +9,12 @@
 
 /** SDK major version this DEMS release supports. */
 const SDK_VERSION = 1;
-/** Newest minor of that major: 1.2 adds official Discord group providers. */
-const SDK_MINOR = 2;
+/** SDK 1.3 adds category settings and checks required values before activation. */
+const SDK_MINOR = 3;
 /** Values `plugin.json` may name as `sdk`; 1.x plugins only add to 1.0, so every one of them runs. */
-const SDK_VERSIONS = Object.freeze([1, 1.1, 1.2]);
+const SDK_VERSIONS = Object.freeze([1, 1.1, 1.2, 1.3]);
 
-/** Known permissions of SDK 1.2 with the German label shown to admins. */
+/** Known permissions of SDK 1.3 with the German label shown to admins. */
 const PERMISSIONS = Object.freeze({
     'events:read': 'Events lesen',
     'events:draft': 'Events für das Team vorbereiten',
@@ -32,7 +32,7 @@ const PERMISSIONS = Object.freeze({
 const SDK_1_1_PERMISSIONS = Object.freeze(['registrations:read', 'discord:roles']);
 
 /** Allowed `settings[].type` values. */
-const SETTING_TYPES = Object.freeze(['text', 'textarea', 'number', 'boolean', 'select', 'channel', 'role', 'secret']);
+const SETTING_TYPES = Object.freeze(['text', 'textarea', 'number', 'boolean', 'select', 'channel', 'category', 'role', 'secret']);
 
 const ID_PATTERN = /^[a-z][a-z0-9-]{2,31}$/;
 const SETTING_KEY_PATTERN = /^[a-zA-Z][a-zA-Z0-9]{0,31}$/;
@@ -172,6 +172,7 @@ function validateManifest(raw, folderName, { fileExists }) {
     const seenKeys = new Set();
     for (const rawSetting of rawSettings) {
         const setting = normalizeSetting(rawSetting);
+        if (setting?.type === 'category' && raw.sdk < 1.3) return invalid('Kategorien brauchen SDK 1.3.');
         if (!setting || seenKeys.has(setting.key)) {
             const key = isPlainObject(rawSetting) ? String(rawSetting.key) : String(rawSetting);
             return invalid(`Einstellung ${key} ist fehlerhaft.`);

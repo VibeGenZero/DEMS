@@ -4,7 +4,7 @@
 const { PermissionsBitField, ChannelType } = require('discord.js');
 const { debugLog } = require('../utils/debugLog');
 const { hasAdministratorPermission } = require('../utils/adminAccess');
-const { client, state } = require('./client');
+const { state } = require('./client');
 const { SELECTABLE_CHANNEL_TYPES } = require('./constants');
 
 /**
@@ -17,7 +17,7 @@ async function assignRole(userId, roleId, guildId) {
     }
     debugLog('bot.assignRole', { userId, roleId });
     try {
-        const guild = await client.guilds.fetch(guildId);
+        const guild = await state.client.guilds.fetch(guildId);
         const member = await guild.members.fetch(userId);
         await member.roles.add(roleId);
         console.log(`🎭 Role ${roleId} assigned to ${member.user.tag}`);
@@ -37,7 +37,7 @@ async function removeRole(userId, roleId, guildId) {
         return false;
     }
     try {
-        const guild = await client.guilds.fetch(guildId);
+        const guild = await state.client.guilds.fetch(guildId);
         const member = await guild.members.fetch(userId);
         await member.roles.remove(roleId);
         console.log(`🎭 Role ${roleId} removed from ${member.user.tag}`);
@@ -63,7 +63,7 @@ async function removeRoleFromMembers(roleId, userIds) {
     const result = { removed: 0, failed: 0 };
     let guild;
     try {
-        guild = await client.guilds.fetch(process.env.DISCORD_GUILD_ID);
+        guild = await state.client.guilds.fetch(process.env.DISCORD_GUILD_ID);
     } catch (err) {
         console.error(`Failed to fetch the guild to remove role ${roleId}:`, err.message);
         return { removed: 0, failed: userIds.length };
@@ -88,7 +88,7 @@ async function removeRoleFromMembers(roleId, userIds) {
 async function getUserRoles(userId, guildId) {
     if (!state.isReady) return [];
     try {
-        const guild = await client.guilds.fetch(guildId);
+        const guild = await state.client.guilds.fetch(guildId);
         const member = await guild.members.fetch(userId);
         return member.roles.cache.map(r => ({ id: r.id, name: r.name, color: r.hexColor }));
     } catch (err) {
@@ -107,7 +107,7 @@ async function getUserRoles(userId, guildId) {
 async function fetchMemberRoleIds(userId) {
     if (!state.isReady) return null;
     try {
-        const guild = await client.guilds.fetch(process.env.DISCORD_GUILD_ID);
+        const guild = await state.client.guilds.fetch(process.env.DISCORD_GUILD_ID);
         const member = await guild.members.fetch({ user: userId, force: true });
         // roles.cache contains @everyone (id = guild id); the OAuth login does not list it.
         // member.permissions is complete for the owner, so the owner counts as Administrator
@@ -148,7 +148,7 @@ function toMemberInfo(member) {
 async function searchGuildMembers(query, limit = 10) {
     if (!state.isReady) return [];
     try {
-        const guild = await client.guilds.fetch(process.env.DISCORD_GUILD_ID);
+        const guild = await state.client.guilds.fetch(process.env.DISCORD_GUILD_ID);
         const members = await guild.members.search({ query, limit });
         return [...members.values()].filter(member => !member.user.bot).map(toMemberInfo);
     } catch (err) {
@@ -167,7 +167,7 @@ async function searchGuildMembers(query, limit = 10) {
 async function fetchGuildMember(userId) {
     if (!state.isReady) return null;
     try {
-        const guild = await client.guilds.fetch(process.env.DISCORD_GUILD_ID);
+        const guild = await state.client.guilds.fetch(process.env.DISCORD_GUILD_ID);
         const member = await guild.members.fetch(userId);
         return member.user.bot ? false : toMemberInfo(member);
     } catch (err) {
@@ -183,7 +183,7 @@ async function fetchGuildMember(userId) {
 async function isGuildMember(userId, guildId) {
     if (!state.isReady) return false;
     try {
-        const guild = await client.guilds.fetch(guildId);
+        const guild = await state.client.guilds.fetch(guildId);
         await guild.members.fetch(userId);
         return true;
     } catch {
@@ -197,7 +197,7 @@ async function isGuildMember(userId, guildId) {
 async function getGuildName(guildId) {
     if (!state.isReady) return '';
     try {
-        const guild = await client.guilds.fetch(guildId);
+        const guild = await state.client.guilds.fetch(guildId);
         return guild.name || '';
     } catch (err) {
         console.error('Failed to get guild name:', err.message);
@@ -214,7 +214,7 @@ async function getGuildName(guildId) {
 async function getGuildIconUrl(guildId) {
     if (!state.isReady) return null;
     try {
-        const guild = await client.guilds.fetch(guildId);
+        const guild = await state.client.guilds.fetch(guildId);
         return guild.iconURL({ size: 256 }) || null;
     } catch (err) {
         console.error('Failed to get guild icon:', err.message);
@@ -228,7 +228,7 @@ async function getGuildIconUrl(guildId) {
 async function getGuildRoles(guildId) {
     if (!state.isReady) return [];
     try {
-        const guild = await client.guilds.fetch(guildId);
+        const guild = await state.client.guilds.fetch(guildId);
         const roles = await guild.roles.fetch();
         return roles
             .filter(r => r.name !== '@everyone')
@@ -246,7 +246,7 @@ async function getGuildRoles(guildId) {
 async function getGuildChannels(guildId) {
     if (!state.isReady) return [];
     try {
-        const guild = await client.guilds.fetch(guildId);
+        const guild = await state.client.guilds.fetch(guildId);
         const channels = await guild.channels.fetch();
         return channels
             .filter(c => c && [ChannelType.GuildVoice, ChannelType.GuildText, ChannelType.GuildStageVoice, ChannelType.GuildForum].includes(c.type))
@@ -276,7 +276,7 @@ async function getGuildChannels(guildId) {
 async function getPublicGuildChannels(guildId) {
     if (!state.isReady) return [];
     try {
-        const guild = await client.guilds.fetch(guildId);
+        const guild = await state.client.guilds.fetch(guildId);
         const channels = await guild.channels.fetch();
         const everyone = guild.roles.everyone;
 
@@ -306,7 +306,7 @@ async function getPublicGuildChannels(guildId) {
 async function getGuildCategories(guildId) {
     if (!state.isReady) return [];
     try {
-        const guild = await client.guilds.fetch(guildId);
+        const guild = await state.client.guilds.fetch(guildId);
         const channels = await guild.channels.fetch();
         return channels
             .filter(channel => channel && channel.type === ChannelType.GuildCategory)

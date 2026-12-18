@@ -4,7 +4,7 @@
 const { EmbedBuilder, PermissionsBitField, ChannelType } = require('discord.js');
 const { db, collection, doc, getDoc, getDocs, updateDoc, query, where } = require('../firebaseAdmin');
 const { buildEventUrl } = require('../utils/eventUrl');
-const { client, state } = require('./client');
+const { state } = require('./client');
 
 const { getTimezone } = require('../utils/timezone');
 
@@ -17,7 +17,7 @@ async function createEventChannels(event) {
         const guildId = process.env.DISCORD_GUILD_ID;
         if (!guildId) return null;
 
-        const guild = await client.guilds.fetch(guildId);
+        const guild = await state.client.guilds.fetch(guildId);
         if (!guild) return null;
 
         // Check if event already has a channel
@@ -44,7 +44,7 @@ async function createEventChannels(event) {
             // neither post the welcome embed, nor add participants, nor delete the channel
             // ("Missing Access" 50001). Only rights of the invite (utils/botPermissions.js).
             {
-                id: client.user.id,
+                id: state.client.user.id,
                 allow: [
                     PermissionsBitField.Flags.ViewChannel,
                     PermissionsBitField.Flags.SendMessages,
@@ -130,7 +130,7 @@ async function addParticipantToEventChannels(event, userId) {
     if (!state.isReady || (!event.discordChannelId && !event.discordTextChannelId)) return false;
     try {
         const guildId = process.env.DISCORD_GUILD_ID;
-        const guild = await client.guilds.fetch(guildId);
+        const guild = await state.client.guilds.fetch(guildId);
 
         if (event.discordChannelId) {
             const channel = await guild.channels.fetch(event.discordChannelId).catch(() => null);
@@ -155,7 +155,7 @@ async function removeParticipantFromEventChannels(event, userId) {
     if (!state.isReady || (!event.discordChannelId && !event.discordTextChannelId)) return false;
     try {
         const guildId = process.env.DISCORD_GUILD_ID;
-        const guild = await client.guilds.fetch(guildId);
+        const guild = await state.client.guilds.fetch(guildId);
 
         if (event.discordChannelId) {
             const channel = await guild.channels.fetch(event.discordChannelId).catch(() => null);
@@ -211,7 +211,7 @@ async function deleteEventChannels(eventId) {
         if (!event.discordChannelId && !event.discordTextChannelId) return false;
 
         const guildId = process.env.DISCORD_GUILD_ID;
-        const guild = await client.guilds.fetch(guildId);
+        const guild = await state.client.guilds.fetch(guildId);
 
         await deleteChannel(guild, event.discordChannelId);
         await deleteChannel(guild, event.discordTextChannelId);

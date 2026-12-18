@@ -49,8 +49,8 @@ function assertInvalid(result, reason) {
 
 test('exports SDK_VERSION, PERMISSIONS and SETTING_TYPES', () => {
     assert.equal(SDK_VERSION, 1);
-    assert.equal(SDK_MINOR, 2);
-    assert.deepEqual(SDK_VERSIONS, [1, 1.1, 1.2]);
+    assert.equal(SDK_MINOR, 3);
+    assert.deepEqual(SDK_VERSIONS, [1, 1.1, 1.2, 1.3]);
     assert.deepEqual(PERMISSIONS, {
         'events:read': 'Events lesen',
         'events:draft': 'Events für das Team vorbereiten',
@@ -63,7 +63,7 @@ test('exports SDK_VERSION, PERMISSIONS and SETTING_TYPES', () => {
         'discord:groups': 'Gruppensuchen und private Discord-Kanäle verwalten',
     'discord:roles': 'Discord-Rollen vergeben und entziehen'
     });
-    assert.deepEqual(SETTING_TYPES, ['text', 'textarea', 'number', 'boolean', 'select', 'channel', 'role', 'secret']);
+    assert.deepEqual(SETTING_TYPES, ['text', 'textarea', 'number', 'boolean', 'select', 'channel', 'category', 'role', 'secret']);
 });
 
 test('accepts the spec manifest and returns a normalized copy', () => {
@@ -143,7 +143,7 @@ test('sdk 1.1 is accepted, other numbers stay incompatible', () => {
     const result = validate({ sdk: 1.1 });
     assert.equal(result.ok, true);
     assert.equal(result.manifest.sdk, 1.1);
-    for (const sdk of [1.3, 1.5, 0]) {
+    for (const sdk of [1.4, 1.5, 0]) {
         assert.deepEqual(validate({ sdk }), { ok: false, status: 'incompatible', reason: `Inkompatibel (SDK ${sdk})` });
     }
 });
@@ -230,4 +230,10 @@ test('group providers require SDK 1.2', () => {
     const permissions = ['discord:groups'];
     assert.equal(validate({ sdk: 1.1, permissions }).ok, false);
     assert.equal(validate({ sdk: 1.2, permissions }).ok, true);
+});
+
+test('category settings need SDK 1.3', () => {
+    const settings = [{ key: 'parent', label: 'Kategorie', type: 'category' }];
+    assert.equal(validate({ sdk: 1.2, settings }).ok, false);
+    assert.equal(validate({ sdk: 1.3, settings }).ok, true);
 });

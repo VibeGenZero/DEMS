@@ -1,8 +1,8 @@
 {
   "id": "spielesuche",
   "name": "Spielesuche",
-  "version": "1.2.0",
-  "sdk": 1.2,
+  "version": "1.3.0",
+  "sdk": 1.3,
   "description": "Mitspieler finden, Runden planen und private Sprach- und Textkanäle in Discord nutzen. Für Räume braucht der Bot Kanäle verwalten und Rollen verwalten.",
   "author": "DEMS",
   "server": "server.js",
@@ -16,9 +16,27 @@
   ],
   "settings": [
     {
+      "key": "autoChannels",
+      "type": "boolean",
+      "label": "Fehlende Discord-Kanäle automatisch erstellen",
+      "help": "Beim Speichern ergänzt der Bot die Kategorie Spielersuche sowie #spielersuchen und #interface. Deine Auswahl bleibt erhalten. Der Bot braucht dafür „Kanäle verwalten“."
+    },
+    {
+      "key": "category",
+      "type": "category",
+      "label": "Kategorie für neue Kanäle und private Spielrunden"
+    },
+    {
       "key": "board",
+      "required": true,
       "type": "channel",
       "label": "Kanal für Spielesuchen"
+    },
+    {
+      "key": "panel",
+      "type": "channel",
+      "required": true,
+      "label": "Kanal für die Schnellsuche mit Spielauswahl"
     },
     {
       "key": "rooms",
@@ -87,11 +105,6 @@
       "key": "history",
       "type": "number",
       "label": "KI-Kontext in Nachrichten · 1 bis 50, Standard 1"
-    },
-    {
-      "key": "panel",
-      "type": "channel",
-      "label": "Kanal für die Schnellsuche mit Spielauswahl"
     }
   ]
 }

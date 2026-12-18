@@ -8,7 +8,7 @@ const { sendAutomaticDM } = require('../utils/botSettings');
 const { buildEventUrl } = require('../utils/eventUrl');
 const { parseTemplate } = require('../utils/template');
 const { withEventLock } = require('../utils/eventLock');
-const { client, state } = require('./client');
+const { state } = require('./client');
 
 const { getTimezone } = require('../utils/timezone');
 
@@ -22,7 +22,7 @@ const { getTimezone } = require('../utils/timezone');
 async function sendGuestInvitation(guestUserId, registrant, event, registrationId) {
     if (!state.isReady) return false;
     try {
-        const user = await client.users.fetch(guestUserId);
+        const user = await state.client.users.fetch(guestUserId);
 
         const embed = new EmbedBuilder()
             .setTitle('🎟️ Gäste-Einladung erhalten')

@@ -43,7 +43,8 @@ const MESSAGES = {
     botToken: 'Bitte den Bot-Token eintragen (Schritt 3 der Anleitung).',
     guildId: 'Bitte eine gültige Server-ID eintragen (17–20 Ziffern, Schritt 5 der Anleitung).',
     invalidClient: 'Discord lehnt Client ID oder Client Secret ab. Prüfe beide Werte unter „OAuth2“ (Schritt 2 der Anleitung); ein neues Secret bekommst du mit „Reset Secret“.',
-    unreachable: 'Discord ist gerade nicht erreichbar. Bitte versuche es gleich noch einmal.',
+    unreachable: 'Die OAuth2-Prüfung bei Discord ist gerade nicht erreichbar. Prüfe die Verbindung des DEMS-Servers zu discord.com und versuche es erneut.',
+    rateLimited: 'Discord hat zu viele OAuth2-Anfragen erhalten. Bitte warte etwas, bevor du erneut prüfst.',
     notOnGuild: 'Der Bot ist nicht auf dem Server mit dieser ID. Lade ihn mit dem Einladungslink ein (Schritt 4 der Anleitung) und prüfe die Server-ID (Schritt 5).',
     discordFirst: 'Bitte zuerst den Discord-Schritt abschließen.',
     aiModel: 'Bitte wähle ein KI-Modell oder überspringe den KI-Schritt.',
@@ -61,6 +62,7 @@ function defaultDeps() {
     const bot = () => require('../bot');
     return {
         checkClientCredentials,
+        checkDiscordPermissions: config => bot().checkDiscordPermissions(config),
         restartBot: (token) => bot().restartBot(token),
         getGuildName: (guildId) => bot().getGuildName(guildId),
         getGuildRoles: (guildId) => bot().getGuildRoles(guildId),
@@ -213,6 +215,7 @@ function createSetupRouter(deps = {}) {
 
             const credentials = await discord.checkClientCredentials(values.DISCORD_CLIENT_ID, values.DISCORD_CLIENT_SECRET);
             if (!credentials.ok) {
+                if (credentials.error === 'rate_limited') return res.status(429).json({ error: MESSAGES.rateLimited });
                 return credentials.error === 'invalid_client'
                     ? res.status(400).json({ error: MESSAGES.invalidClient })
                     : res.status(502).json({ error: MESSAGES.unreachable });
@@ -262,6 +265,24 @@ function createSetupRouter(deps = {}) {
         } catch (err) {
             console.error('Setup guild error:', err);
             res.status(500).json({ error: MESSAGES.failed });
+        }
+    });
+
+    // Check the current selection before saving. Never take a guild or credentials from the preview.
+    router.post('/discord-permissions', requireUnlocked, async (req, res) => {
+        try {
+            if (!isDiscordDone()) return res.status(400).json({ error: MESSAGES.discordFirst });
+            const selected = (key, value) => text(systemConfig.isLocked(key) ? process.env[key] : value);
+            const announceChannelId = selected('DISCORD_ANNOUNCE_CHANNEL_ID', req.body.announceChannelId);
+            const eventCategoryId = selected('DISCORD_EVENT_CATEGORY_ID', req.body.eventCategoryId);
+            if ([announceChannelId, eventCategoryId].some(id => id && !SNOWFLAKE.test(id)))
+                return res.status(400).json({ error: 'Bitte wähle einen gültigen Kanal und eine gültige Kategorie.' });
+            const threadSync = systemConfig.isLocked('DISCORD_THREAD_SYNC')
+                ? process.env.DISCORD_THREAD_SYNC === 'true' : req.body.threadSync === true;
+            res.json(await discord.checkDiscordPermissions({ announceChannelId, eventCategoryId, threadSync }));
+        } catch (err) {
+            console.error('Setup permission check failed:', err.name);
+            res.status(500).json({ error: 'Die Discord-Rechte konnten nicht geprüft werden.' });
         }
     });
 

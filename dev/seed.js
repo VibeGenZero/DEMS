@@ -17,6 +17,16 @@ if (db.__type !== 'sqlite-db') {
     throw new Error('dev/seed.js darf nur die lokale SQLite-Datenbank befüllen, nicht PostgreSQL.');
 }
 const { buildSeedData, buildPluginSeedData, buildGameFinder } = require('./seedData');
+const { readSettings, writeSettings } = require('../plugin-sdk/state');
+const { CHANNEL_ID } = require('./mockGuild');
+
+async function seedGameChannels() {
+    const current = await readSettings('spielesuche');
+    if (!current.board || !current.panel) await writeSettings('spielesuche', {
+        ...current, board: current.board || CHANNEL_ID.SPIELERSUCHEN, panel: current.panel || CHANNEL_ID.INTERFACE
+    });
+}
+
 const { collectionName } = require('../plugin-sdk/data');
 
 // Stored names of the plugin collections the seed writes (plugin:<id>:<coll>)
@@ -98,6 +108,7 @@ async function addPluginStateToBatch(batch, pluginId, collections, now) {
  * @returns {Promise<Object|null>} -> Counts per collection, null when nothing was written.
  */
 async function seedIfEmpty(now = new Date()) {
+    await seedGameChannels();
     const marker = await getDoc(doc(db, MARKER_COLLECTION, MARKER_ID));
     const previous = marker.exists() ? marker.data() : undefined;
     if (previous?.spielesucheSeededAt) {
@@ -119,6 +130,7 @@ async function seedIfEmpty(now = new Date()) {
  * @returns {Promise<Object>} -> Counts per collection.
  */
 async function resetAndSeed(now = new Date()) {
+    await seedGameChannels();
     const batch = writeBatch(db);
     for (const name of SEED_COLLECTIONS) {
         const snapshot = await getDocs(collection(db, name));

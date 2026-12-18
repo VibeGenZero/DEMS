@@ -23,6 +23,44 @@ const router = express.Router();
 // Keys whose change makes the bot log in again
 const BOT_KEYS = ['DISCORD_BOT_TOKEN', 'DISCORD_GUILD_ID'];
 
+// Only inspect declared channel fields and the official group settings. No plugin code is called.
+async function permissionTargets() {
+    const host = require('../plugin-sdk').pluginHost();
+    const plugins = [];
+    for (const view of host.list()) {
+        if (view.status !== 'on') continue;
+        const has = key => view.permissions.some(p => p.key === key);
+        const groups = has('discord:groups');
+        const roles = has('discord:roles');
+        if (!groups && !roles && !has('discord:channel')) continue;
+        const values = await host.readPublicSettings(view.id);
+        const channels = view.settings.filter(field => field.type === 'channel' && values[field.key])
+            .map(({ key, label }) => ({ key, label, id: values[key] }));
+        const { board, panel, category, autoChannels, role, modRole, ping, rooms } = values;
+        plugins.push({ id: view.id, name: view.name, groups, roles, channels,
+            settings: groups ? { board, panel, category, autoChannels, role, modRole, ping, rooms } : {} });
+    }
+    return plugins;
+}
+
+router.post('/system/discord-permissions', async (req, res) => {
+    try {
+        const bot = require('../bot');
+        const settings = await bot.getBotSettings();
+        const report = await bot.checkDiscordPermissions({
+            announceChannelId: require('../utils/botSettings').announceChannelId(settings),
+            approvalChannelId: settings.approvalChannel,
+            eventCategoryId: process.env.DISCORD_EVENT_CATEGORY_ID,
+            threadSync: process.env.DISCORD_THREAD_SYNC === 'true',
+            plugins: await permissionTargets()
+        });
+        res.json(report);
+    } catch (err) {
+        console.error('Discord permission check failed:', err.name);
+        res.status(500).json({ error: 'Die Discord-Rechte konnten nicht geprüft werden.' });
+    }
+});
+
 /**
  * Facts for the overview of the "System" view; no ids, no secrets.
  *
