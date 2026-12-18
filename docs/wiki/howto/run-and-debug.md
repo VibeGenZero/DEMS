@@ -33,7 +33,7 @@ Personas `admin`, `raider`, `member`, `newbie` (`/auth/dev-login/<id>`); check-i
 
 ## Dev panel (mock mode)
 
-`DEBUG_MODE=true npm run dev:mock` → log in with a persona → button at the left edge or `Ctrl+Shift+D`. One dialog, no submenus: switch persona, jump to any section, simulate service outages and a planned maintenance (tile „Neu in <Version>“), CSS picker with token matching, JavaScript console against the app (`dems.state`, `$`, `$$`, `await`), API tester with CSRF token, the app's last requests, toasts/theme/DB reset. Only in mock mode, never in production. Details and how a release adds its actions: [dev-mock-mode](../modules/dev-mock-mode.md#dev-panel).
+`DEBUG_MODE=true npm run dev:mock` → log in with a persona → button at the left edge or `Ctrl+Shift+D`. One dialog, no submenus: switch persona, jump to any section, try what the newest release added (tile „Neu in <Version>“; service outages and a planned maintenance through `/api/dev/services/:id` and `/api/dev/maintenance` in the API tester), CSS picker with token matching, JavaScript console against the app (`dems.state`, `$`, `$$`, `await`), API tester with CSRF token, the app's last requests, toasts/theme/DB reset. Only in mock mode, never in production. Details and how a release adds its actions: [dev-mock-mode](../modules/dev-mock-mode.md#dev-panel).
 
 ## Debugging
 

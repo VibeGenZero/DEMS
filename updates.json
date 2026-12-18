@@ -1,6 +1,30 @@
 {
-    "version": "3.8.0",
+    "version": "3.9.0",
     "releases": [
+        {
+            "version": "3.9.0",
+            "date": "2026-12-18",
+            "news": [
+                {
+                    "title": "🎮 Neu: Spielersuche",
+                    "content": "Finde Mitspieler für eine Runde – direkt in Discord oder auf der Website. Starte eine Runde sofort oder plane sie für später, tritt mit einem Klick bei und sieh auf einen Blick, wo noch Plätze frei sind. Die Spielleitung verlängert, setzt die Runde ins Spotlight, öffnet einen eigenen Sprachraum und beendet sie über „Verwalten“. Nach der Runde bewertest du deine Mitspieler. Admins schalten die Spielersuche unter System › Plugins ein, die automatische Einrichtung legt die Kanäle an, und eine optionale Wartezeit verteilt das Spotlight fair.",
+                    "highlight": true
+                },
+                {
+                    "title": "🎯 Spielprofil, Spielalarm und Stammgruppe",
+                    "content": "Im Spielprofil hinterlegst du deine Gamertags und wählst die Farbe deiner Posts – gespeichert wird alles mit einem Knopf. Der Spielalarm schickt dir eine Discord-DM, sobald jemand eines deiner Spiele startet, und deine Stammgruppe lädst du mit einem Klick zur Runde ein. Ranglisten zeigen, wer am häufigsten sucht, mitspielt und den besten Ruf hat.",
+                    "highlight": true
+                },
+                {
+                    "title": "🧩 Plugins sicher einschalten",
+                    "content": "Ein Plugin mit Pflichtfeldern lässt sich erst einschalten, wenn alles ausgefüllt ist. System › Übersicht und die Plugin-Karte zeigen, welche Discord-Rechte dem Bot fehlen und wie du sie freigibst."
+                },
+                {
+                    "title": "🛠️ Datenschutzerklärung: Eingabe bleibt erhalten",
+                    "content": "Wer unter System › Datenschutz schon tippt, während der gespeicherte Text noch lädt, verliert seine Eingabe nicht mehr."
+                }
+            ]
+        },
         {
             "version": "3.8.0",
             "date": "2026-12-14",

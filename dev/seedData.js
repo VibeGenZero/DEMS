@@ -816,12 +816,85 @@ function buildFeedback(clock) {
     };
 }
 
+/** The first player leads each round. Keep all login personas free to host their own. */
+function buildGameFinder(now) {
+    const clock = createClock(now);
+    const games = {};
+    const seats = {};
+    const nextHour = HOUR - now.getTime() % HOUR;
+    function round(slug, game, platform, size, offset, players, note, spotlight = false) {
+        const gameId = 'dev-game-' + slug;
+        games[gameId] = {
+            game, platform, size, note, shop: '', voice: true, duration: '3h',
+            host: players[0].userId, planned: offset > 0,
+            start: clock.offset(offset), end: clock.offset(offset + 3 * HOUR),
+            ...(spotlight ? { boostUntil: clock.offset(45 * MINUTE) } : {})
+        };
+        for (const { userId, displayName } of players) {
+            seats[gameId + '_' + userId] = { gameId, userId, name: displayName };
+        }
+    }
+
+    round('minecraft', 'Minecraft', 'PC · Java Edition', 6, -15 * MINUTE,
+        [people.kira, people.mori, people.jonas], 'Wir bauen ein Dorf am See. Neue Mitspieler sind willkommen!', true);
+    round('valorant', 'Valorant', 'PC', 5, -40 * MINUTE,
+        [people.aylin, people.lena, people.ben], 'Modus: Ranked · Rang: Silber · Zwei Plätze frei, bitte mit Mikro.');
+    round('fortnite', 'Fortnite', 'Crossplay', 4, -25 * MINUTE,
+        [people.chiara, people.tom, people.elif, people.felix], 'Viererteam für Null Bauen.');
+    round('rocket', 'Rocket League', 'Crossplay', 3, nextHour + 2 * HOUR,
+        [people.ben, people.tom], 'Entspanntes 3 gegen 3 zum Aufwärmen.');
+    round('stardew', 'Stardew Valley', 'PC · Steam', 4, nextHour + 5 * HOUR,
+        [people.elif, people.mori, people.greta], 'Neue Farm im Koop. Wer kümmert sich um die Tiere?');
+    round('among-us', 'Among Us', 'PC & Mobil', 10, nextHour + DAY,
+        [people.felix, people.lena], 'Wir spielen auf The Skeld und erklären die Aufgaben vor dem Start.');
+    const stats = {};
+    const votes = {};
+    const examples = Object.entries(games);
+    examples.forEach(([id, game], index) => {
+        const { host } = game;
+        stats[host] = {
+            userId: host, name: seats[id + '_' + host].name, hosted: 12 - index, joined: 5 + index * 2,
+            last: clock.offset(-(index + 1) * DAY), recent: [id], favorites: [{ game: game.game, count: 3 + index }]
+        };
+        const target = examples[Math.floor(index / 2)][1].host;
+        const voter = examples[(index + 2) % examples.length][1].host;
+        votes['dev-vote-' + index] = { userId: voter, target, score: 1 };
+    });
+    // A round that ended an hour ago: the personas can still rate each other for a day.
+    const finished = [people.mori, people.lena, people.tom, people.kira];
+    const history = {};
+    for (const { userId } of finished) {
+        history['dev-game-portal_' + userId] = {
+            userId, gameId: 'dev-game-portal', game: 'Portal 2', until: clock.offset(23 * HOUR),
+            players: finished.map(p => ({ userId: p.userId, name: p.displayName }))
+        };
+    }
+    votes['dev-game-portal_' + people.tom.userId + '_' + people.kira.userId] = { userId: people.tom.userId, target: people.kira.userId, score: 1 };
+    const reports = {
+        'dev-report-start': {
+            userId: people.tom.userId, kind: 'Spielrunde', created: clock.offset(-2 * HOUR),
+            text: 'Among Us (Leitung Felix) Die Startzeit passt nicht zur Beschreibung.'
+        },
+        'dev-report-catalog': {
+            userId: people.lena.userId, kind: 'Wunsch', created: clock.offset(-DAY), resolved: true,
+            text: 'Bitte Helldivers 2 in den Spielekatalog aufnehmen.'
+        }
+    };
+    const bans = {
+        [people.dennis.userId]: {
+            userId: people.dennis.userId, reason: 'Mehrfach nicht zur Runde erschienen.', created: clock.offset(-3 * DAY), by: people.mori.userId
+        }
+    };
+    return { games, seats, stats, votes, history, reports, bans };
+}
+
 function buildPluginSeedData(now = new Date()) {
     const clock = createClock(now);
     return {
         'event-submissions': { submissions: buildSubmissions(clock) },
         badges: buildBadges(clock),
-        'event-feedback': buildFeedback(clock)
+        'event-feedback': buildFeedback(clock),
+        spielesuche: buildGameFinder(now)
     };
 }
 
@@ -841,7 +914,7 @@ function buildSeedData(now = new Date()) {
 }
 
 module.exports = {
-    buildSeedData, buildPluginSeedData, SUBMISSION_ID, EVENT_ID, SERIES_EVENT_IDS, CHECKIN_CODE, RAID_SLOT_ID, POLL_ID, EVENT_BANNERS,
+    buildSeedData, buildPluginSeedData, buildGameFinder, SUBMISSION_ID, EVENT_ID, SERIES_EVENT_IDS, CHECKIN_CODE, RAID_SLOT_ID, POLL_ID, EVENT_BANNERS,
     // Document builders, shared with the load-test volume (dev/volumeData.js)
     createClock, buildEvent, buildRegistration
 };

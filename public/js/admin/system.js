@@ -7,6 +7,7 @@
  * is a new version everybody accepts again).
  */
 import { registerActions } from '../core/actions.js';
+import { checkPermissions } from '../core/discordPermissions.js';
 import { loadBootTextCard } from './system-boot.js';
 import { refreshAiInfo } from '../core/boot.js';
 import { onRouteLeave, setLeaveGuard } from '../core/router.js';
@@ -135,6 +136,7 @@ export async function showSystemSection(param) {
     onRouteLeave(leftSystem);
     // The plugin list is loaded each time it is shown: a status can change at runtime (errors, message limit)
     if (category === 'plugins') await loadPluginsPanel();
+    if (category === 'overview' || category === 'discord') void checkPermissions(category);
     // A category switch keeps the loaded values and whatever was typed
     if (page.open) return;
     page.open = true;
@@ -273,8 +275,11 @@ async function loadPrivacyEditor() {
     } catch {
         policy = null;
     }
+    const field = document.getElementById('system-privacy-text');
+    // Text typed while the policy was loading stays; only an untouched field takes the stored text
+    const typed = field.value !== page.privacyText;
     page.privacyText = policy ? policy.markdown : '';
-    document.getElementById('system-privacy-text').value = page.privacyText;
+    if (!typed) field.value = page.privacyText;
     document.getElementById('system-privacy-version').textContent = policy
         ? `Aktuell: Fassung ${policy.version} vom ${new Date(policy.updatedAt).toLocaleDateString('de-DE')}.`
         : 'Noch keine Datenschutzerklärung veröffentlicht.';
@@ -372,6 +377,7 @@ async function confirmSystemSave() {
         if (data.restartRequired) showToast('Der Kommentar-Sync ändert sich erst nach einem Neustart von DEMS.', 'warning');
         // Only the saved fields are drawn again: input of the other categories stays
         await loadSettings(page.pendingGroup ? [page.pendingGroup] : GROUPS);
+        if (page.category === 'discord') void checkPermissions('discord');
         // A changed AI connection switches bubble and editor assistant without a reload
         await refreshAiInfo();
     } catch {

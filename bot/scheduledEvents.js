@@ -4,7 +4,7 @@
  */
 const { GuildScheduledEventEntityType, GuildScheduledEventStatus } = require('discord.js');
 const { bannerForDiscord } = require('../utils/bannerStore');
-const { client, state } = require('./client');
+const { state } = require('./client');
 
 // Discord limits of a scheduled event
 const NAME_MAX_LENGTH = 100;
@@ -55,7 +55,7 @@ function buildScheduledEventFields(event, now = new Date()) {
 async function getGuildScheduledEvents(guildId) {
     if (!state.isReady) return [];
     try {
-        const guild = await client.guilds.fetch(guildId);
+        const guild = await state.client.guilds.fetch(guildId);
         const events = await guild.scheduledEvents.fetch();
         return events.map(e => ({
             id: e.id,
@@ -80,7 +80,7 @@ async function createScheduledEvent(event) {
     if (!state.isReady) return null;
     try {
         const guildId = process.env.DISCORD_GUILD_ID;
-        const guild = await client.guilds.fetch(guildId);
+        const guild = await state.client.guilds.fetch(guildId);
 
         const scheduledEvent = await guild.scheduledEvents.create({
             ...buildScheduledEventFields(event),
@@ -114,7 +114,7 @@ async function createScheduledEvent(event) {
  * @returns {Promise<Object>} -> discord.js GuildScheduledEvent (throws 10070 when it is gone).
  */
 async function fetchScheduledEvent(event) {
-    const guild = await client.guilds.fetch(process.env.DISCORD_GUILD_ID);
+    const guild = await state.client.guilds.fetch(process.env.DISCORD_GUILD_ID);
     return guild.scheduledEvents.fetch(event.discordScheduledEventId);
 }
 
@@ -160,7 +160,7 @@ async function updateScheduledEvent(event, { bannerChanged = false, now = new Da
 async function removeScheduledEvent(event) {
     if (!state.isReady || !event?.discordScheduledEventId) return false;
     try {
-        const guild = await client.guilds.fetch(process.env.DISCORD_GUILD_ID);
+        const guild = await state.client.guilds.fetch(process.env.DISCORD_GUILD_ID);
         await guild.scheduledEvents.delete(event.discordScheduledEventId);
         return true;
     } catch (err) {

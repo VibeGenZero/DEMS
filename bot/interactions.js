@@ -35,6 +35,7 @@ const { state } = require('./client');
  * @param {Object} interaction -> Any discord.js interaction.
  */
 async function handleInteraction(interaction) {
+    if (await require('./groups').handleGroup(interaction)) return;
     // Handle autocomplete
     if (interaction.isAutocomplete()) {
         await handleAutocomplete(interaction);

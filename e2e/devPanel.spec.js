@@ -6,6 +6,7 @@
  */
 const { test, expect } = require('@playwright/test');
 const { watchErrors, loginAs, waitForDialog } = require('./helpers');
+const { releases } = require('../updates.json');
 
 async function openPanel(page) {
     await page.locator('#dev-panel-button').click();
@@ -43,6 +44,21 @@ test('the jump tile opens a section', async ({ page }) => {
     await panel.locator('#dev-tile-jump [data-hash="#profile"]').click();
     await expect(panel).toBeHidden();
     await expect(page.locator('#profile-section')).toBeVisible();
+});
+
+test('the release tile names the newest release and its action opens the page', async ({ page }) => {
+    const errors = watchErrors(page);
+    await loginAs(page, 'member');
+    const panel = await openPanel(page);
+    const tile = panel.locator('#dev-tile-release');
+    await expect(tile.locator('.dev-tile-title')).toContainText(`Neu in ${releases[0].version}`);
+    await expect(tile).not.toContainText('Keine Dev-Aktionen hinterlegt');
+    const open = tile.locator('[data-click="devOpenHash"]').first();
+    const hash = await open.getAttribute('data-hash');
+    await open.click();
+    await expect(panel).toBeHidden();
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe(hash);
+    expect(errors).toEqual([]);
 });
 
 test('the css picker names the element and its tokens', async ({ page }) => {

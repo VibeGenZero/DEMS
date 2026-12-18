@@ -1,0 +1,237 @@
+const { test, expect } = require('@playwright/test');
+const { loginAs } = require('./helpers');
+
+test('permission guidance is available on the overview and in the plugin card', async ({ page }) => {
+    await loginAs(page, 'admin');
+    await page.goto('/#system');
+    const overview = page.locator('#system-permissions');
+    await expect(overview).toContainText('Spielersuche');
+    await expect(overview).toContainText('Simulation');
+    const checked = page.waitForResponse(r => r.url().endsWith('/system/discord-permissions') && r.ok());
+    await overview.getByRole('button', { name: 'Rechte prüfen' }).click();
+    await checked;
+    await page.goto('/#system/plugins');
+    const card = page.locator('[data-permission-plugin="spielesuche"]');
+    await expect(card).toContainText('Keine Probleme');
+    await card.getByText(/erfolgreich geprüft/).click();
+    await expect(card.getByText(/Spotlight/)).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test('the setup switch fills the required channels before activation', async ({ page, isMobile }) => {
+    if (isMobile) return;
+    await loginAs(page, 'admin');
+    await page.route('**/api/admin/plugins', async route => {
+        const response = await route.fetch();
+        const json = await response.json();
+        const game = json.plugins.find(p => p.id === 'spielesuche');
+        Object.assign(game, { status: 'off', enabled: false, settingsValues: {} });
+        await route.fulfill({ response, json });
+    });
+    await page.goto('/#system/plugins');
+    const toggle = page.locator('#plugin-spielesuche-enabled');
+    await expect(toggle).toBeDisabled();
+    await page.getByLabel('Fehlende Discord-Kanäle automatisch erstellen').check();
+    await page.locator('[data-click=savePluginSettings][data-plugin-id=spielesuche]').click();
+    await expect(toggle).toBeEnabled();
+    await expect(page.getByLabel('Kategorie für neue Kanäle').locator('option:checked')).toHaveText('Spielersuche');
+    await expect(page.getByLabel('Kanal für Spielersuchen').locator('option:checked')).toContainText('spielersuchen');
+    await expect(page.getByLabel('Kanal für die Schnellsuche').locator('option:checked')).toContainText('interface');
+});
+
+test('an admin can set the Spotlight cooldown in the plugin settings', async ({ page, isMobile }) => {
+    await loginAs(page, 'admin');
+    await page.goto('/#system/plugins');
+    const cooldown = page.getByLabel('Spotlight-Cooldown pro Mitglied');
+    await expect(cooldown).toBeVisible();
+    if (isMobile) return; // Only one browser writes the shared server setting.
+    await cooldown.selectOption({ label: '30 Minuten' });
+    const saved = page.waitForResponse(r => r.url().endsWith('/api/admin/plugins/spielesuche/settings') && r.ok());
+    await page.locator('[data-click=savePluginSettings][data-plugin-id=spielesuche]').click();
+    await saved;
+    await page.reload();
+    await expect(cooldown).toHaveValue('30');
+});
+
+test('filter the mock rounds by start, availability and membership', async ({ page }) => {
+    await loginAs(page, 'admin');
+    await page.goto('/#p/spielesuche');
+    const demo = page.locator('#sg-games article[data-game^="dev-game-"]');
+    await expect(demo).toHaveCount(6);
+    await expect(demo.locator('progress')).toHaveCount(6);
+    await expect(page.locator('#sg-quick')).toBeHidden();
+    const columns = await page.locator('.sg-grid').first().evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length);
+    expect(columns).toBe(page.viewportSize().width < 600 ? 1 : 3);
+    await expect(demo.filter({ hasText: 'Läuft bis' })).toHaveCount(3);
+    await expect(demo.filter({ hasText: 'Voll' })).toHaveCount(1);
+    const active = page.getByRole('region', { name: /Aktive Runden/ });
+    const planned = page.getByRole('region', { name: /Geplante Runden/ });
+    await expect(active.locator('[data-game^="dev-game-"]')).toHaveCount(3);
+    await expect(planned.locator('[data-game^="dev-game-"]')).toHaveCount(3);
+    await expect(active).toContainText('Minecraft');
+    await expect(planned).toContainText('Stardew Valley');
+    await page.locator('[data-scope=active]').click();
+    await expect(demo).toHaveCount(3);
+    await expect(planned).toHaveCount(0);
+    await page.locator('[data-scope=planned]').click();
+    await expect(demo).toHaveCount(3);
+    await expect(active).toHaveCount(0);
+    await page.locator('[data-scope=free]').click();
+    await expect(demo).toHaveCount(5);
+    await page.locator('[data-scope=mine]').click();
+    await expect(demo).toHaveCount(2);
+    await expect(active.getByRole('heading', { level: 4 })).toHaveText('Aktive Runden 1');
+    await expect(planned.getByRole('heading', { level: 4 })).toHaveText('Geplante Runden 1');
+    await page.locator('#sg-filter').fill('Stardew Valley');
+    await expect(active).toHaveCount(0);
+    await expect(planned).toBeVisible();
+    await page.locator('#sg-filter').fill('Kein Treffer');
+    await expect(planned).toHaveCount(0);
+    await expect(page.getByText('Keine passenden Runden')).toBeVisible();
+});
+
+test('create and close a game through the member page', async ({ page }, info) => {
+    await loginAs(page, info.project.name === 'desktop' ? 'member' : 'raider');
+    await expect(page.locator('#nav-p-spielesuche-link')).toBeAttached();
+    await page.goto('/#p/spielesuche');
+    await expect(page.locator('#sg-filter')).toBeVisible();
+    await expect(page.locator('#sg-game')).toBeHidden();
+    await page.locator('#sg-new').click();
+    const game = 'Portal ' + info.project.name;
+    await page.locator('#sg-game').fill(game);
+    if (info.project.name === 'mobile') {
+        await page.locator('#sg-plan').check();
+        const time = new Date(Date.now() + 3600000);
+        time.setMinutes(time.getMinutes() - time.getTimezoneOffset());
+        await page.locator('#sg-start').fill(time.toISOString().slice(0, 16));
+        await page.getByRole('button', { name: 'Runde planen' }).click();
+    } else await page.locator('#sg-page').getByText('Runde starten').click();
+    const card = page.locator('#sg-games article').filter({ hasText: game });
+    await expect(card).toContainText('1/4');
+    await page.locator('[data-scope=planned]').click();
+    await expect(card).toHaveCount(info.project.name === 'mobile' ? 1 : 0);
+    await page.locator('[data-scope=mine]').click();
+    await expect(card).toBeVisible();
+    await page.locator('#sg-filter').fill('Kein Treffer');
+    await expect(card).toHaveCount(0);
+    await page.locator('[data-action=clear]').click();
+    await expect(card).toBeVisible();
+    await card.getByRole('button', { name: 'Verwalten' }).click();
+    const dialog = page.locator('#sg-manage');
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: '+10 Min.' }).click();
+    await expect(page.getByText('Runde verlängert.', { exact: true })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Runde beenden' }).click();
+    await dialog.getByRole('button', { name: 'Ja, Runde beenden' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(card).toHaveCount(0);
+});
+
+test('save a preset as a personal template and edit the community profile', async ({ page }, info) => {
+    await loginAs(page, info.project.name === 'desktop' ? 'admin' : 'newbie');
+    await expect(page.locator('#nav-p-spielesuche-link')).toBeAttached();
+    await page.goto('/#p/spielesuche');
+    await page.locator('#sg-new').click();
+    await page.locator('#sg-quick-search').fill('mine');
+    await page
+        .locator('#sg-quick')
+        .getByRole('button', { name: /Minecraft/ })
+        .click();
+    await expect(page.locator('#sg-game')).toHaveValue('Minecraft');
+    await page.locator('#sg-library summary').click();
+    await page.locator('#sg-title').fill('Meine Welt');
+    await page.locator('#sg-library [data-action=save]').click();
+    await expect(page.locator('#sg-templates')).toContainText('Meine Welt');
+    await page.locator('[data-view=profile]').click();
+    await expect(page.locator('#sg-tag-fields input')).toHaveCount(5);
+    await page.getByLabel('Steam').fill('Spieleabend');
+    await expect(page.locator('#sg-dirty')).toHaveText('Ungespeicherte Änderungen');
+    await page.locator('#sg-colors [aria-label=Lila]').click();
+    await page.locator('#sg-profile [data-action=saveProfile]').click();
+    await expect(page.getByText('Profil gespeichert.', { exact: true })).toBeVisible();
+    await expect(page.locator('#sg-dirty')).toBeEmpty();
+    await page.reload();
+    await page.locator('[data-view=profile]').click();
+    await expect(page.getByLabel('Steam')).toHaveValue('Spieleabend');
+    await expect(page.locator('#sg-colors [aria-label=Lila]')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('navigation keeps drafts intact and separates moderation from the board', async ({ page }, info) => {
+    const admin = info.project.name === 'desktop';
+    await loginAs(page, admin ? 'admin' : 'member');
+    await page.goto('/#p/spielesuche');
+    await expect(page.locator('#sg-new')).toBeVisible();
+    await expect(page.locator('[data-view=admin]')).toHaveCount(admin ? 1 : 0);
+    await page.locator('#sg-new').click();
+    await page.locator('#sg-game').fill('Testentwurf');
+    for (const key of ['profile', 'ranking', ...(admin ? ['admin'] : []), 'board']) {
+        await page.locator('#sg-nav [data-view=' + key + ']').click();
+        await expect(page.locator('#sg-' + key)).toBeVisible();
+        if (key === 'ranking') {
+            await expect(page.locator('#sg-leaders table')).toHaveCount(3);
+            await expect(page.locator('#sg-leaders .avatar').first()).toBeVisible();
+        }
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    }
+    await page.locator('#sg-new').click();
+    await expect(page.locator('#sg-game')).toHaveValue('Testentwurf');
+    if (admin) {
+        await page.locator('#sg-nav [data-view=admin]').click();
+        await expect(page.locator('#sg-reports')).toContainText('Tom');
+        await expect(page.locator('#sg-bans')).toContainText('Dennis');
+        await expect(page.locator('#sg-bans')).not.toContainText('200000000000000016');
+    }
+});
+
+test('members rate the finished round on the board', async ({ page, isMobile }) => {
+    await loginAs(page, isMobile ? 'raider' : 'member');
+    await page.goto('/#p/spielesuche');
+    const card = page.locator('#sg-ratings article').filter({ hasText: 'Portal 2' });
+    await expect(card).toBeVisible();
+    if (!isMobile) await expect(card.getByText('Positiv bewertet')).toHaveCount(1);
+    await card.getByRole('button', { name: 'Mori (Admin) positiv bewerten' }).click();
+    await expect(page.getByText('Bewertung gespeichert.', { exact: true })).toBeVisible();
+    await expect(card.getByText('Positiv bewertet')).toHaveCount(isMobile ? 1 : 2);
+});
+
+test('details only inform and moderators manage a round in a dialog', async ({ page, isMobile }) => {
+    await loginAs(page, isMobile ? 'raider' : 'admin');
+    await page.goto('/#p/spielesuche');
+    const minecraft = page.locator('#sg-games article[data-game="dev-game-minecraft"]');
+    await minecraft.getByRole('button', { name: /Details/ }).click();
+    await expect(minecraft.locator('.sg-tools')).toBeVisible();
+    await expect(minecraft.locator('.sg-tools .avatar').first()).toBeVisible();
+    await expect(minecraft.locator('.sg-tools')).toContainText('Leitung');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await expect(minecraft.getByRole('button', { name: 'Moderieren' })).toHaveCount(isMobile ? 0 : 1);
+    if (isMobile) return;
+    // Kira leads, Mori (admin) plays along: moderation removes Jonas or bans, but cannot extend
+    await minecraft.getByRole('button', { name: 'Moderieren' }).click();
+    const dialog = page.locator('#sg-manage');
+    await expect(dialog.getByRole('heading', { name: /Minecraft moderieren/ })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Entfernen' })).toHaveCount(1);
+    await expect(dialog.getByRole('button', { name: 'Sperren' })).toHaveCount(2);
+    await expect(dialog.getByRole('button', { name: '+10 Min.' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+});
+
+test('profile picks games and members by name, and keeps selections on reload', async ({ page, isMobile }) => {
+    await loginAs(page, isMobile ? 'raider' : 'member');
+    await page.goto('/#p/spielesuche');
+    const profile = page.locator('#sg-nav [data-view=profile]');
+    await profile.click();
+    await page.locator('#sg-watch').fill('Stardew');
+    await page.locator('#sg-watch-results').getByText('Stardew Valley').click();
+    await page.locator('#sg-squad').fill('Mori');
+    await page.locator('#sg-squad-results button').first().click();
+    const saved = page.waitForResponse(r => r.url().endsWith('/spielesuche/play') && r.ok());
+    await page.locator('[data-action=saveProfile]').click();
+    await saved;
+    await expect(page.getByText('Profil gespeichert.', { exact: true })).toBeVisible();
+    await page.reload();
+    await profile.click();
+    await expect(page.locator('#sg-squad-selected')).toContainText('Mori');
+    await expect(page.locator('#sg-watch-selected')).toContainText('Stardew Valley');
+    await expect(page.locator('#sg-squad-results')).toBeEmpty();
+});

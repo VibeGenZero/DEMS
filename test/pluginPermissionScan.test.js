@@ -101,6 +101,8 @@ test('requiredSdk', () => {
   assert.equal(requiredSdk(['discord:roles'], 1), 1.1);
   assert.equal(requiredSdk(['events:read'], 1.1), 1.1);
   assert.equal(requiredSdk([], 1), 1);
+  assert.equal(requiredSdk([], 1, [{ type: 'category' }]), 1.3);
+  assert.equal(requiredSdk(['discord:groups'], 1, [{ type: 'channel' }]), 1.2);
 });
 
 test('comparePermissions', () => {
@@ -127,14 +129,14 @@ test('hook list matches plugin-sdk/hooks', () => {
 
 test('guard: official plugins scan to their manifest', () => {
   const order = Object.keys(PERMISSIONS);
-  for (const name of ['badges', 'custom-design', 'event-feedback', 'event-submissions']) {
+  for (const name of ['badges', 'custom-design', 'event-feedback', 'event-submissions', 'spielesuche']) {
     const dir = path.join(__dirname, '..', 'plugins', name);
     const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'plugin.json'), 'utf8'));
     const { sources } = readPluginSourcesSync(dir);
     const r = scanPlugin(sources, manifest);
     assert.deepEqual(r.warnings, [], name);
     assert.deepEqual(r.permissions, order.filter((p) => manifest.permissions.includes(p)), name);
-    assert.equal(requiredSdk(r.permissions, 1), manifest.sdk, name);
+    assert.equal(requiredSdk(r.permissions, 1, manifest.settings), manifest.sdk, name);
   }
 });
 

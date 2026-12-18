@@ -44,7 +44,7 @@ test('only public channels are offered to members', async () => {
 });
 
 test('the mock server offers one category for event channels (#138)', async () => {
-    assert.deepEqual(await bot.getGuildCategories(GUILD.id), [{ id: CATEGORY_ID.EVENTS, name: 'Events' }]);
+    assert.deepEqual(await bot.getGuildCategories(GUILD.id), [{ id: CATEGORY_ID.EVENTS, name: 'Events' }, { id: CATEGORY_ID.SPIELERSUCHE, name: 'Spielersuche' }]);
 });
 
 test('scheduled events for the import lie in the future', async () => {

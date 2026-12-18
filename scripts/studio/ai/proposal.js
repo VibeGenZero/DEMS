@@ -55,7 +55,7 @@ function checkSyntax(file, source, asModule) {
 /** @returns {number|null} -> The sdk version plugin.json needs when it is higher than the declared one. */
 function needsSdk(raw, found, declared) {
     if (typeof raw.sdk !== 'number') return null;
-    const wanted = requiredSdk([...declared, ...found], raw.sdk);
+    const wanted = requiredSdk([...declared, ...found], raw.sdk, raw.settings);
     return wanted !== raw.sdk ? wanted : null;
 }
 

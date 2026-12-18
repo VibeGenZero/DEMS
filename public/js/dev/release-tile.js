@@ -44,6 +44,12 @@ const RELEASE_ACTIONS = {
         0: renderServiceSwitches,
         1: openButton('#system', 'System › Übersicht öffnen (Admin)'),
         2: renderMaintenance
+    },
+    '3.9.0': {
+        0: openButton('#p/spielesuche', 'Spielersuche öffnen'),
+        1: openButton('#p/spielesuche', 'Spielersuche öffnen (Tab „Spielprofil“)'),
+        2: openButton('#system/plugins', 'System › Plugins öffnen (Admin)'),
+        3: openButton('#system/privacy', 'System › Datenschutz öffnen (Admin)')
     }
 };
 

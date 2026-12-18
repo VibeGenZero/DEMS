@@ -9,7 +9,7 @@ const path = require('path');
 const readline = require('readline/promises');
 const childProcess = require('child_process');
 const { PackageError } = require('../plugin-sdk/errors');
-const { ID_PATTERN, validateManifest } = require('../plugin-sdk/manifest');
+const { ID_PATTERN, SDK_VERSIONS, validateManifest } = require('../plugin-sdk/manifest');
 const { analyzePlugin, writeManifest, packPlugin, installPackage, checkPackage } = require('../plugin-sdk/package');
 const { formatWarning } = require('../plugin-sdk/permissionScan');
 
@@ -85,7 +85,7 @@ function scaffoldFiles(id) {
         id,
         name: id,
         version: '0.1.0',
-        sdk: 1.1,
+        sdk: SDK_VERSIONS.at(-1),
         description: 'Neues DEMS-Plugin.',
         author: 'Unbekannt',
         server: 'server.js',

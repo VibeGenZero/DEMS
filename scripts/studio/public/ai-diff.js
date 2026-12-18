@@ -13,6 +13,7 @@ export const PERMISSION_TEXT = {
   network: 'ins Internet',
   theme: 'das Aussehen der ganzen Seite ändern',
   'registrations:read': 'Anmeldungen lesen',
+  'discord:groups': 'Gruppensuchen und private Discord-Kanäle verwalten',
   'discord:roles': 'Discord-Rollen vergeben und entziehen',
 };
 const isRisky = (permission) => permission === 'network' || permission.startsWith('discord:');

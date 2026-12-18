@@ -115,6 +115,24 @@ async function getGuildRoles() {
     return ROLES.map(({ id, name, color, managed }) => ({ id, name, color, managed }));
 }
 
+async function checkDiscordPermissions(config) {
+    mockLog('Discord-Rechte geprüft');
+    const report = require('../utils/discordPermissions').permissionReport({
+        has: () => true,
+        channel(id) {
+            const channel = CHANNELS.find(c => c.id === id);
+            if (channel) return { ...channel, has: () => true };
+            const category = CATEGORIES.find(c => c.id === id);
+            return category && { ...category, type: 'category', has: () => true };
+        },
+        role(id) {
+            const role = ROLES.find(r => r.id === id);
+            return role && { assignable: isPluginAssignableRole(role, guardOptions()) };
+        }
+    }, config);
+    return { ...report, simulated: true };
+}
+
 // Plugin roles (SDK 1.1): the real guard on the mock server; changes live in memory per member
 const pluginRoleSets = new Map();
 const BOT_ROLE = ROLES.find(role => role.managed);
@@ -146,6 +164,16 @@ async function getGuildChannels() {
 
 async function getPublicGuildChannels() {
     return listChannels(channel => channel.isPublic);
+}
+
+async function setupGroupChannels(settings) {
+    const { CHANNEL_ID, CATEGORY_ID } = require('./mockGuild');
+    mockLog('Kanäle für die Spielersuche eingerichtet');
+    return { values: {
+        board: settings.board || CHANNEL_ID.SPIELERSUCHEN,
+        panel: settings.panel || CHANNEL_ID.INTERFACE,
+        category: settings.category || CATEGORY_ID.SPIELERSUCHE
+    } };
 }
 
 async function getGuildCategories() {
@@ -482,15 +510,21 @@ async function setScheduledEventStatus(event, target) {
 }
 
 module.exports = {
+    async syncGroups() {
+        mockLog('Spielrunden und private Kanäle abgeglichen');
+        return true;
+    },
     startBot,
     restartBot,
     whenBotSettled,
     getGuildName,
     getGuildIconUrl,
     getGuildRoles,
+    checkDiscordPermissions,
     getGuildChannels,
     getPublicGuildChannels,
     getGuildCategories,
+    setupGroupChannels,
     getGuildScheduledEvents,
     getUserRoles,
     fetchMemberRoleIds,

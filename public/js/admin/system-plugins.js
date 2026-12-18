@@ -6,6 +6,7 @@
  * reset password). API: routes/adminPlugins.js.
  */
 import { registerActions } from '../core/actions.js';
+import { checkPermissions } from '../core/discordPermissions.js';
 import { emptyState } from '../core/components.js';
 import { state } from '../core/state.js';
 import { escapeHtml, showConfirmDialog, showToast, toggleElement } from '../core/ui.js';
@@ -22,7 +23,7 @@ const STATUS_TONES = { on: 'success', error: 'danger', invalid: 'danger', incomp
 const LOCKED_STATUSES = ['invalid', 'incompatible', 'safe', 'restart'];
 
 // views: answer of GET /api/admin/plugins in its order; trustId: plugin of the open trust dialog
-const panel = { safeMode: false, uploadEnabled: false, views: [], channels: [], roles: [], trustId: null };
+const panel = { safeMode: false, uploadEnabled: false, views: [], channels: [], categories: [], roles: [], trustId: null };
 
 const settingFieldId = (pluginId, key) => `plugin-${pluginId}-setting-${key}`;
 const passwordFieldId = (pluginId) => `plugin-${pluginId}-password`;
@@ -58,8 +59,25 @@ function warningLine(text) {
     return `<p class="plugin-warning mb-0"><i class="bi bi-exclamation-triangle me-2" aria-hidden="true"></i>${escapeHtml(text)}</p>`;
 }
 
+function missingSettings(view) {
+    return (view.settings || []).filter(field => {
+        if (!field.required) return false;
+        const value = view.settingsValues?.[field.key];
+        if (field.type === 'secret') return !value?.set;
+        return value == null || String(value).trim() === '';
+    });
+}
+
+function duplicateChannels(view) {
+    const values = view.settingsValues;
+    return view.id === 'spielesuche' && view.official && values?.board && values.board === values.panel;
+}
+
 function warningLines(view) {
     const lines = [];
+    const missing = missingSettings(view);
+    if (duplicateChannels(view)) lines.push(warningLine('Wähle für Spielersuchen und die Schnellsuche zwei verschiedene Kanäle.'));
+    if (missing.length) lines.push(warningLine('Vor dem Einschalten ausfüllen und speichern: ' + missing.map(field => field.label).join(', ') + '.'));
     // An error status already names the load error in its chip
     if (view.lastError && view.status !== 'error') {
         const at = view.lastErrorAt ? ` (${new Date(view.lastErrorAt).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })})` : '';
@@ -75,7 +93,7 @@ function switchHtml(view, safeMode) {
     // Safe mode runs no plugin: the stored switch shows, and only switching off is possible
     const on = safeMode ? view.enabled === true : view.status === 'on';
     const checked = on ? ' checked' : '';
-    const locked = safeMode ? !on : LOCKED_STATUSES.includes(view.status);
+    const locked = safeMode ? !on : LOCKED_STATUSES.includes(view.status) || (!on && (missingSettings(view).length > 0 || duplicateChannels(view)));
     const disabled = locked ? ' disabled' : '';
     return `<div class="form-check form-switch plugin-switch">
         <input class="form-check-input" type="checkbox" role="switch" id="plugin-${id}-enabled" data-change="togglePlugin" data-plugin-id="${id}" aria-label="Plugin ${escapeHtml(quoted(view.name))} einschalten"${checked}${disabled}>
@@ -96,20 +114,21 @@ function choiceOptions(choices, selected, missingLabel) {
  *
  * @param {Object} view -> Plugin view.
  * @param {Object} setting -> Manifest setting `{ key, type, label, help, options? }`.
- * @param {{ channels: Array<Object>, roles: Array<Object> }} lists -> Choices of `channel` and `role`.
+ * @param {{ channels: Array<Object>, categories: Array<Object>, roles: Array<Object> }} lists -> Choices of `channel`, `category` and `role`.
  * @returns {string} -> HTML.
  */
 function settingHtml(view, setting, lists) {
     const id = escapeHtml(settingFieldId(view.id, setting.key));
     const attrs = `id="${id}" data-group="plugin:${escapeHtml(view.id)}"`;
     const help = setting.help ? `<div class="setup-hint">${escapeHtml(setting.help)}</div>` : '';
-    const label = (extra = '') => `<label class="form-label" for="${id}">${escapeHtml(setting.label)}${extra}</label>`;
+    const required = setting.required ? ' ' + chip('Pflichtfeld') : '';
+    const label = (extra = '') => `<label class="form-label" for="${id}">${escapeHtml(setting.label)}${required}${extra}</label>`;
     const stored = (view.settingsValues || {})[setting.key];
     switch (setting.type) {
     case 'boolean':
         return `<div class="form-check setup-field">
             <input class="form-check-input" type="checkbox" ${attrs}>
-            <label class="form-check-label" for="${id}">${escapeHtml(setting.label)}</label>
+            <label class="form-check-label" for="${id}">${escapeHtml(setting.label)}${required}</label>
             ${help}
         </div>`;
     case 'textarea':
@@ -122,6 +141,10 @@ function settingHtml(view, setting, lists) {
     }
     case 'channel':
         return `<div class="setup-field">${label()}<select class="form-select" ${attrs}>${textChannelOptions(lists.channels, String(stored ?? ''), NO_CHOICE)}</select>${help}</div>`;
+    case 'category': {
+        const choices = lists.categories.map(item => ({ value: item.id, label: item.name }));
+        return `<div class="setup-field">${label()}<select class="form-select" ${attrs}>${choiceOptions(choices, String(stored ?? ''), 'Gespeicherte Kategorie')}</select>${help}</div>`;
+    }
     case 'role': {
         const choices = (Array.isArray(lists.roles) ? lists.roles : []).map(role => ({ value: role.id, label: role.name }));
         return `<div class="setup-field">${label()}<select class="form-select" ${attrs}>${choiceOptions(choices, String(stored ?? ''), 'Gespeicherte Rolle')}</select>${help}</div>`;
@@ -148,9 +171,18 @@ function settingsHtml(view, lists) {
             <div class="setup-hint">Nur nötig, um geheime Werte zu ändern.</div>
         </div>`
         : '';
+    const groups = new Map();
+    for (const setting of settings) {
+        const name = setting.group || '';
+        if (!groups.has(name)) groups.set(name, []);
+        groups.get(name).push(settingHtml(view, setting, lists));
+    }
+    const fields = [...groups].map(([name, content]) => name
+        ? `<fieldset class="setup-fields mb-3"><legend class="plugin-section-title">${escapeHtml(name)}</legend>${content.join('')}</fieldset>`
+        : `<div class="setup-fields">${content.join('')}</div>`).join('');
     return `<div class="plugin-settings">
-        <h5 class="plugin-section-title">Einstellungen</h5>
-        <div class="setup-fields">${settings.map(setting => settingHtml(view, setting, lists)).join('')}${password}</div>
+        ${groups.size === 1 && groups.has('') ? '<h5 class="plugin-section-title">Einstellungen</h5>' : ''}
+        ${fields}${password}
         <div class="setup-actions">
             <button type="button" class="btn btn-primary" data-click="savePluginSettings" data-plugin-id="${id}">
                 <i class="bi bi-check2 me-1" aria-hidden="true"></i>Einstellungen speichern
@@ -165,13 +197,14 @@ function settingsHtml(view, lists) {
  * @param {Object} view -> Plugin view of GET /api/admin/plugins (plugin-sdk/views.js + `settingsValues`).
  * @param {Object} [context]
  * @param {boolean} [context.safeMode] -> Safe mode: only the switch of a plugin stored on is enabled (to switch it off).
+ * @param {Array<Object>} [context.categories] -> Discord categories for `category` settings.
  * @param {Array<Object>} [context.channels] -> `GET /api/admin/channels` for `channel` settings.
  * @param {Array<Object>} [context.roles] -> `GET /api/admin/roles` for `role` settings.
  * @param {boolean} [context.uploadEnabled] -> Uploads allowed (PLUGINS_UPLOAD): a custom plugin that is off gets „Entfernen“.
  * @param {boolean} [context.readOnly] -> A custom folder that reuses an official id: facts only, no actions.
  * @returns {string} -> HTML.
  */
-export function renderPluginCard(view, { safeMode = false, channels = [], roles = [], uploadEnabled = false, readOnly = false } = {}) {
+export function renderPluginCard(view, { safeMode = false, channels = [], categories = [], roles = [], uploadEnabled = false, readOnly = false } = {}) {
     const id = escapeHtml(view.id);
     const orphaned = view.status === 'orphaned';
     const meta = [view.version ? `Version ${view.version}` : '', view.author].filter(Boolean).join(' · ');
@@ -204,7 +237,9 @@ export function renderPluginCard(view, { safeMode = false, channels = [], roles 
             <ul class="plugin-permissions">${permissionItems(view.permissions)}</ul>
         </div>`}
         ${warningLines(view)}
-        ${readOnly ? '' : settingsHtml(view, { channels, roles })}
+        ${!readOnly && view.status === 'on' && view.permissions?.some(p => ['discord:roles', 'discord:groups', 'discord:channel'].includes(p.key))
+            ? `<div class="rights-panel" data-permission-panel="plugins" data-permission-plugin="${id}"></div>` : ''}
+        ${readOnly ? '' : settingsHtml(view, { channels, categories, roles })}
         ${deleteButton}
     </article>`;
 }
@@ -227,6 +262,7 @@ function cardOf(index) {
     return renderPluginCard(view, {
         safeMode: panel.safeMode,
         channels: panel.channels,
+        categories: panel.categories,
         roles: panel.roles,
         uploadEnabled: panel.uploadEnabled,
         readOnly: viewIndex(view.id) !== index
@@ -240,6 +276,7 @@ function drawCard(index) {
     if (!slot || !view) return;
     slot.innerHTML = cardOf(index);
     fillSettings(view);
+    void checkPermissions('plugins');
 }
 
 function drawList() {
@@ -282,11 +319,13 @@ export async function loadPluginsPanel() {
         toggleElement(document.getElementById('plugin-upload-open'), panel.uploadEnabled && !panel.safeMode);
         panel.views = Array.isArray(data.plugins) ? data.plugins : [];
         const types = new Set(panel.views.flatMap(view => (view.settings || []).map(setting => setting.type)));
-        [panel.channels, panel.roles] = await Promise.all([
+        [panel.channels, panel.roles, panel.categories] = await Promise.all([
             types.has('channel') ? getList('/api/admin/channels') : [],
-            types.has('role') ? getList('/api/admin/roles') : []
+            types.has('role') ? getList('/api/admin/roles') : [],
+            types.has('category') ? getList('/api/admin/plugins/categories') : []
         ]);
         drawList();
+        void checkPermissions('plugins');
     } catch (err) {
         list.innerHTML = `<p class="text-secondary">${escapeHtml(err.message || LOAD_ERROR)}</p>`;
     }
@@ -415,9 +454,11 @@ function collectSettingChanges(view) {
             }
         } else if (setting.type === 'boolean') {
             const checked = element.checked === true;
-            if (checked !== (before === true)) values[setting.key] = checked;
+            const auto = view.official && view.id === 'spielesuche' && setting.key === 'autoChannels' && checked;
+            if (auto || checked !== (before === true) || (setting.required && before === undefined)) values[setting.key] = checked;
         } else if (setting.type === 'number') {
             const raw = String(element.value ?? '').trim();
+            if (!raw && before !== undefined) values[setting.key] = null;
             if (raw !== '' && Number(raw) !== before) values[setting.key] = Number(raw);
         } else {
             const text = String(element.value ?? '');
@@ -445,13 +486,21 @@ async function savePluginSettings(element) {
         body.password = password;
     }
     try {
+        element.disabled = true;
         const { ok, data } = await send(pluginUrl(id, 'settings'), 'PUT', body);
         if (!ok) return showToast(data.error || 'Die Einstellungen konnten nicht gespeichert werden.', 'danger');
+        if (id === 'spielesuche' && values.autoChannels) {
+            [panel.channels, panel.categories] = await Promise.all([getList('/api/admin/channels'), getList('/api/admin/plugins/categories')]);
+        }
         panel.views[index] = { ...view, settingsValues: data.settings || {} };
         drawCard(index);
-        showToast(`Einstellungen von ${quoted(view.name)} gespeichert.`, 'success');
+        const ready = !panel.safeMode && (missingSettings(view).length || duplicateChannels(view));
+        if (ready) document.getElementById('plugin-' + id + '-enabled')?.focus?.();
+        showToast(`Einstellungen von ${quoted(view.name)} gespeichert.` + (ready ? ' Du kannst das Plugin jetzt einschalten.' : ''), 'success');
     } catch {
         showToast('Die Einstellungen konnten nicht gespeichert werden.', 'danger');
+    } finally {
+        element.disabled = false;
     }
 }
 

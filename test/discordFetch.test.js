@@ -42,6 +42,11 @@ test('a rejected client id or secret answers invalid_client', async () => {
     assert.deepEqual(await checkClientCredentials('1', 'wrong'), { ok: false, error: 'invalid_client' });
 });
 
+test('a Discord rate limit is distinct from an unreachable OAuth endpoint', async () => {
+    global.fetch = async () => answer(429);
+    assert.deepEqual(await checkClientCredentials('1', 's'), { ok: false, error: 'rate_limited' });
+});
+
 test('an unreachable Discord answers unreachable, missing values invalid_client', async () => {
     global.fetch = async () => { throw new Error('offline'); };
     assert.deepEqual(await checkClientCredentials('1', 's'), { ok: false, error: 'unreachable' });

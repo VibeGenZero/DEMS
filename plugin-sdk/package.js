@@ -66,7 +66,7 @@ function analyzePlugin(dir) {
     if (Array.isArray(raw.permissions) || added.length) {
         nextRaw.permissions = [...(Array.isArray(raw.permissions) ? raw.permissions : []), ...added];
     }
-    const sdk = typeof raw.sdk === 'number' ? requiredSdk([...declared, ...added], raw.sdk) : raw.sdk;
+    const sdk = typeof raw.sdk === 'number' ? requiredSdk([...declared, ...added], raw.sdk, raw.settings) : raw.sdk;
     if (sdk !== undefined) nextRaw.sdk = sdk;
 
     return {

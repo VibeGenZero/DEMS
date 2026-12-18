@@ -1,0 +1,96 @@
+// New round form: quick start from the catalog, templates and scheduling.
+import { icon, kit } from './views.js';
+import { mark } from './board.js';
+
+export function createControls(ui, field, page, current) {
+    const { escapeHtml: esc } = ui.helpers;
+    const { button, option } = kit(esc);
+    const value = (key) => field(key).value;
+    let expanded = false;
+
+    function plan() {
+        const planned = field('plan').checked;
+        field('schedule').hidden = !planned;
+        page().querySelector('[data-action=create]').textContent = planned ? 'Runde planen' : 'Runde starten';
+    }
+    function quick() {
+        const data = current();
+        if (!data) return;
+        const term = value('quick-search').trim().toLowerCase();
+        const matches = data.presets.filter((g) => g.game.toLowerCase().includes(term));
+        const games = matches.slice(0, expanded || term ? undefined : 5);
+        const html = games.map((g) => `<button type="button" data-click="p:spielesuche:quick" data-index="${data.presets.indexOf(g)}">
+            ${mark(g.game)}<span>${esc(g.game)}<small>${g.size} Plätze</small></span>${icon('chevron-right')}</button>`).join('') ||
+            '<p>Kein Treffer. Du kannst dein Spiel selbst eintragen.</p>';
+        if (field('quick').innerHTML !== html) field('quick').innerHTML = html;
+        const more = page().querySelector('[data-action=more]');
+        more.hidden = !!term || data.presets.length <= 5;
+        more.setAttribute('aria-expanded', String(expanded));
+        more.textContent = expanded ? 'Weniger anzeigen' : 'Alle ' + data.presets.length + ' Spiele anzeigen';
+        field('quick').closest('.sg-shortcuts').hidden = !data.presets.length;
+    }
+    function toggleMore() {
+        expanded = !expanded;
+        quick();
+        if (!expanded) field('quick').scrollIntoView({ block: 'center' });
+    }
+    function load(t) {
+        const data = current();
+        if (!t || !data) return;
+        for (const key of ['game', 'size', 'note', 'platform', 'shop', 'duration']) {
+            field(key).value = t[key] || (key === 'duration' ? '3h' : key === 'size' ? 4 : '');
+        }
+        field('voice').checked = data.rooms && t.voice !== false;
+        field('extra').open = false;
+        field('extra-status').textContent = t.note || t.shop ? '· vorausgefüllt' : '';
+        field('preset').value = data.presets.includes(t) ? String(data.presets.indexOf(t)) : '';
+        field('plan').checked = false;
+        plan();
+        field('start').value = '';
+        field('choices').innerHTML = (t.options || []).map((o) => `<label>${esc(o.name)}<select class="form-select"><option value="">Offen</option>
+            ${o.choices.map((c) => option(o.name + ': ' + c, c)).join('')}</select></label>`).join('');
+        if (ui.user.isAdmin) field('catalog').value = (t.options || []).map((o) => o.name + ': ' + o.choices.join(', ')).join('; ');
+        field('title').value = t.title || '';
+    }
+    function round() {
+        const choices = [...field('choices').querySelectorAll('select')].map((e) => e.value).filter(Boolean);
+        return {
+            game: value('game'),
+            size: Number(value('size')),
+            platform: value('platform'),
+            duration: value('duration'),
+            shop: value('shop'),
+            note: [value('note'), ...choices].filter(Boolean).join(' · '),
+            invite: field('invite').checked,
+            voice: field('voice').checked,
+            title: value('title'),
+            start: field('plan').checked && value('start') ? new Date(value('start')).toISOString() : ''
+        };
+    }
+    function refresh(data, initial) {
+        if (initial) {
+            field('voice').checked = data.rooms;
+            field('voice').disabled = !data.rooms;
+            field('voice-option').hidden = !data.rooms;
+        }
+        quick();
+        page().querySelector('[data-action=template]').hidden = !data.template;
+        const previous = value('preset') ? field('preset').selectedOptions[0]?.textContent : null;
+        field('preset').innerHTML = option('', 'Spiel auswählen') + data.presets.map((p, i) => option(i, p.game)).join('');
+        const index = data.presets.findIndex((g) => g.game === previous);
+        field('preset').value = index < 0 ? '' : String(index);
+        field('no-templates').hidden = data.templates.length > 0;
+        field('templates').innerHTML = data.templates.map((t) => `<div class="sg-stack"><strong>${esc(t.title)} · ${esc(t.game)}</strong>
+            <div class="sg-actions">${button('load', 'Übernehmen', t.title)}${button('launch', 'Starten', t.title)}${button('forget', 'Löschen', t.title, 'ghost')}</div></div>`).join('');
+        if (ui.user.isAdmin) {
+            const chosen = value('catalog-game');
+            field('catalog-game').innerHTML = option('', 'Neues Spiel') + data.presets.map((g) => option(g.game, g.game)).join('');
+            field('catalog-game').value = chosen;
+        }
+    }
+    function reset() {
+        load({ size: 4, duration: '3h' });
+        field('invite').checked = false;
+    }
+    return { plan, quick, toggleMore, load, round, refresh, reset, start: () => { expanded = false; } };
+}

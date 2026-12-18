@@ -127,7 +127,7 @@ test('GET /api/plugins lists the client of every switched-on plugin', async () =
     assert.equal(res.status, 200);
     const list = await res.json();
     // Dev mock mode switches the official plugins on; the custom fixture follows them
-    assert.deepEqual(list.map(plugin => plugin.id), ['badges', 'custom-design', 'event-feedback', OFFICIAL_PLUGIN, PLUGIN]);
+    assert.deepEqual(list.map(plugin => plugin.id), ['badges', 'custom-design', 'event-feedback', OFFICIAL_PLUGIN, 'spielesuche', PLUGIN]);
     assert.deepEqual(list.find(plugin => plugin.id === PLUGIN), {
         id: PLUGIN,
         name: 'Hook-Rekorder',
@@ -199,7 +199,7 @@ test('safe mode shows in the admin list and refuses switching a plugin', async (
     assert.equal(list.status, 200);
     const body = await list.json();
     assert.equal(body.safeMode, true);
-    assert.deepEqual(body.plugins.map(plugin => [plugin.id, plugin.status]), [['badges', 'safe'], ['custom-design', 'safe'], ['event-feedback', 'safe'], [OFFICIAL_PLUGIN, 'safe'], [PLUGIN, 'safe'], [IDLE_PLUGIN, 'safe']]);
+    assert.deepEqual(body.plugins.map(plugin => [plugin.id, plugin.status]), [['badges', 'safe'], ['custom-design', 'safe'], ['event-feedback', 'safe'], [OFFICIAL_PLUGIN, 'safe'], ['spielesuche', 'safe'], [PLUGIN, 'safe'], [IDLE_PLUGIN, 'safe']]);
 
     const res = await admin.send('PUT', `/api/admin/plugins/${IDLE_PLUGIN}/enabled`, { enabled: true, trust: true, password: 'dev' });
     assert.equal(res.status, 409);
@@ -230,3 +230,35 @@ test('safe mode asks no plugin for profile badges', async () => {
     assert.equal(profile.badges.some(entry => entry.id.startsWith('p:')), false);
 });
 
+
+test('Spielersuche shares the roster, enforces membership and protects moderation', async () => {
+    const host = await loginAs('member');
+    const guest = await loginAs('raider');
+    const path = '/api/plugins/spielesuche';
+    const play = (client, body) => client.send('POST', path + '/play', body);
+    assert.equal((await play(host,{action:'create',game:'Portal',size:2})).status,200);
+    const board = await (await guest.request(path + '/board')).json();
+    const { id, host: hostId } = board.games.find(g => g.game === 'Portal');
+    assert.equal((await play(guest,{action:'join',id})).status,200);
+    assert.equal((await play(guest,{action:'close',id,userId:hostId})).status,403);
+    assert.equal((await guest.send('POST',path + '/ban',{})).status,403);
+    assert.equal((await play(host,{action:'close',id})).status,200);
+});
+
+test('Spielersuche statistics and data management require admin access, deletion requires reset password',async()=>{
+    const member=await loginAs('member');
+    const admin=await loginAs('admin');
+    const path='/api/plugins/spielesuche';
+    assert.equal((await member.request(path+'/statistics')).status,403);
+    assert.equal((await member.send('POST',path+'/export',{target:'111111111111111111'})).status,403);
+    assert.equal((await admin.send('POST',path+'/erase',{target:'111111111111111111'})).status,401);
+    const created=await admin.send('POST',path+'/play',{action:'create',game:'Statistik',size:3});
+    assert.equal(created.status,200);
+    const games=(await (await admin.request(path+'/board')).json()).games;
+    const id=games.find(g=>g.game==='Statistik').id;
+    assert.equal((await member.send('POST',path+'/play',{action:'join',id})).status,200);
+    assert.equal((await admin.send('POST',path+'/play',{action:'close',id})).status,200);
+    const stats=await (await admin.request(path+'/statistics')).json();
+    assert.ok(stats.total>=1);
+    assert.ok(stats.maximum>=2);
+});

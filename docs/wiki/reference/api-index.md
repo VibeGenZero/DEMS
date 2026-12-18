@@ -54,7 +54,8 @@ Only in setup mode (afterwards 409 `Die Einrichtung ist bereits abgeschlossen.`)
 | GET | `/api/setup/status` → `{ required, unlocked, locked, httpsRequired (production over plain HTTP), defaults: { BASE_URL, TIMEZONE } }`, with `P` also `discordDone`, `values` (non-secret), `secretsSet`, `aiProviders` (`[{ id, label, defaultBaseUrl, keyRequired }]`) | — |
 | POST | `/api/setup/unlock` `{ pin }` (5 attempts / 15 min / IP → 429; new session) | — |
 | GET | `/api/setup/invite-url?clientId=` → `{ url }` | P |
-| POST | `/api/setup/discord` `{ clientId, clientSecret, botToken, guildId }` → `{ guildName, roles, channels, categories }`; 400 names the guide step, `inviteUrl` when the bot is not on the guild | P |
+| POST | `/api/setup/discord-permissions` previews `{ announceChannelId, eventCategoryId, threadSync }` after the Discord step. Locked settings take precedence. | P |
+| POST | `/api/setup/discord` `{ clientId, clientSecret, botToken, guildId }` → `{ guildName, roles, channels, categories }`; 400 names the guide step, `inviteUrl` when the bot is not on the guild. Discord OAuth throttling returns 429. A 502 distinguishes OAuth transport errors (15 s timeout) from bot login or gateway readiness failures (30 s timeout). | P |
 | GET | `/api/setup/guild` → roles, channels, categories again | P |
 | POST | `/api/setup/ai/test`, `/api/setup/ai/models` `{ provider, baseUrl, apiKey, model }` → same answers as `/api/admin/ai/test` and `/api/admin/ai/models` (optional step „KI") | P |
 | POST | `/api/setup/complete` `{ baseUrl, serverName, timezone, adminRoleId, announceChannelId, eventCategoryId, threadSync, adminResetPassword, aiProvider?, aiBaseUrl?, aiApiKey?, aiModel?, privacyMarkdown? }` → `{ success, restartRequired }`; AI values only with a provider, which needs a model (400); ends setup mode and the session | P |
@@ -114,6 +115,7 @@ Only in setup mode (afterwards 409 `Die Einrichtung ist bereits abgeschlossen.`)
 | GET | `/api/admin/roles`, `/channels`, `/stats`, `/all-events`, `/import/discord-events` |
 | GET | `/api/admin/ai/settings`, `/api/admin/ai/usage` (AI integration), `/api/admin/system/settings`, `/system/invite-url` (#138), `/system/update-status` (newest GitHub release vs. running version), `/system/service-status` (service monitor, [service-status](../concepts/service-status.md)), `/api/admin/boot-text` (`{ mode, customText }`) |
 | PUT | `/api/admin/ai/settings` (behaviour settings, no password), `/api/admin/system/settings` (#138, needs `password` = admin reset password), `/api/admin/privacy` (#138, `{ markdown }`), `/api/admin/boot-text` (`{ mode, customText }`, no password) |
+| POST | `/api/admin/system/discord-permissions` returns the bot, configured channels and active plugin checks with repair instructions. Read-only, no changes to Discord. |
 | POST | `/api/admin/ai/test`, `/api/admin/ai/models` (typed, unsaved connection values; test always answers 200) |
 | POST | `/api/admin/ai/event-draft` (`{ message, draft, history }` → `{ patch, reply, questions }`), `/api/admin/ai/text` (`{ kind, draft }` → `{ text }`) — editor assistant, 404 while `adminAssistant` is off, nothing saved |
 | POST | `/api/admin/events`, `/events/preview` |
@@ -135,15 +137,26 @@ Only in setup mode (afterwards 409 `Die Einrichtung ist bereits abgeschlossen.`)
 | GET | `/api/admin/audit-log` |
 | DELETE | `/api/admin/reset` (`targets` incl. `pluginData`; `users` wipes plugin data too) |
 | GET | `/api/admin/plugins` (`{ safeMode, uploadEnabled, plugins }`, views + public `settingsValues`) |
+| GET | `/api/admin/plugins/categories` (Discord category choices as `{ id, name }[]`) |
 | POST | `/api/admin/plugins/upload/check` (raw `application/octet-stream` `.dems` ≤ 5 MB, 413 above; `PLUGINS_UPLOAD=true` else 403, 409 in safe mode or when `PLUGINS_DIR` is not outside `<app>/plugins` („Der Plugin-Ordner ist falsch eingestellt.“, also for install), 429 after 10 checks per 10 min per session; writes nothing → `{ uploadId, report }`, `uploadId` only for a package without errors, `report.replaces` for an installed id) |
 | POST | `/api/admin/plugins/upload/install` (`{ uploadId, password, replace }`; reset password (401) before the upload is taken, 410 expired or used, 409 already installed without `replace` or plugin on, 400 package error → `{ plugin }`; audit `PLUGIN_UPLOAD`) |
-| PUT | `/api/admin/plugins/:id/enabled` (`{ enabled, trust?, password? }`; custom plugin on needs `trust` + reset password), `/plugins/:id/settings` (`{ values, password? }`; a secret needs the reset password) |
+| PUT | `/api/admin/plugins/:id/enabled` (`{ enabled, trust?, password? }`; missing required settings block activation with 409, custom plugin on needs `trust` + reset password), `/plugins/:id/settings` (`{ values, password? }`; official Spielersuche can send `autoChannels: true` to populate missing channels on save, a secret needs the reset password) |
 | DELETE | `/api/admin/plugins/:id/data` (only while off; `{ deleted }`) |
 | DELETE | `/api/admin/plugins/:id` (`{ password }`; `PLUGINS_UPLOAD=true` else 403; custom and off only, deletes the folder, the state stays („Verwaist“) → `{ removed: true }`; audit `PLUGIN_REMOVE`) |
 | GET | `/api/admin/bot/status`, `/bot/running-events` |
 | GET / PUT | `/api/admin/bot/settings` |
 | GET / PUT | `/api/admin/maintenance` |
 | POST | `/api/admin/maintenance/panic`, `/maintenance/panic/deactivate` |
+
+## /api/plugins/spielesuche — official Spielersuche plugin
+
+| Method | Path |
+|---|---|
+| GET | `/api/plugins/spielesuche/board` returns the roster (with `subtitle`, `facts`, `comment`, `vacancy`, `players[].avatar`), game templates, profile, squad members, ranking tables and open ratings (`history[].players[].vote`). Reports and bans are admin-only. |
+| GET | `/api/plugins/spielesuche/members?q=…` searches member names for the squad picker and the admin member picker. It returns up to 20 results excluding the caller. |
+| POST | `/api/plugins/spielesuche/play` runs member actions with ownership and moderation checks; `saveProfile` (`tags`, `showTags`, `showStats`, `color`, `watch`, `squad`) checks every part before it stores any. `/board` also returns `colors` (the ten `/spielprofil farbe` presets), `platforms` (the five gamertag fields) and for admins `bans[]`/`inbox[]` with `name` and `avatar`. |
+| GET | `/api/plugins/spielesuche/statistics?days=30` (admin) |
+| POST | `/api/plugins/spielesuche/ban` (admin), `/api/plugins/spielesuche/export` and `/api/plugins/spielesuche/erase` (admin with reset password) |
 
 ## /api/plugins/custom-design — official plugin „Design anpassen“ ([plugin-sdk](../concepts/plugin-sdk.md), all A)
 

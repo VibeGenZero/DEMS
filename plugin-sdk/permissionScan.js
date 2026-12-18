@@ -16,6 +16,7 @@ const AREA_PERMISSIONS = {
   members: { get: 'members:read', search: 'members:read' },
   registrations: { list: 'registrations:read' },
   discord: {
+    groups: 'discord:groups',
     sendDM: 'discord:dm',
     sendChannelMessage: 'discord:channel',
     listRoles: 'discord:roles',
@@ -235,8 +236,10 @@ function comparePermissions(declared, found) {
   };
 }
 
-/** @returns {number} -> 1.1 when a permission needs it, else `current` (never lowers). */
-function requiredSdk(permissions, current) {
+/** @returns {number} -> Minimum SDK for the permissions and setting types (never lowers). */
+function requiredSdk(permissions, current, settings) {
+  if (Array.isArray(settings) && settings.some(field => field?.type === 'category')) return Math.max(current, 1.3);
+  if (permissions.includes('discord:groups')) return Math.max(current, 1.2);
   return permissions.some(p => SDK_1_1_PERMISSIONS.includes(p)) ? Math.max(1.1, current) : current;
 }
 

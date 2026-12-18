@@ -6,7 +6,7 @@
  * every change, so a role that gains such a right in Discord after an admin
  * chose it is refused from then on.
  */
-const { client, state } = require('./client');
+const { state } = require('./client');
 const { FORBIDDEN_ROLE_PERMISSIONS, isPluginAssignableRole } = require('../utils/pluginRoleGuard');
 
 /** `#rrggbb` of a Discord colour number, null for "no colour" (0). */
@@ -36,7 +36,7 @@ function toGuardRole(guild, role) {
 
 /** The configured guild and what the guard needs from it. */
 async function fetchGuardContext() {
-    const guild = await client.guilds.fetch(process.env.DISCORD_GUILD_ID);
+    const guild = await state.client.guilds.fetch(process.env.DISCORD_GUILD_ID);
     const me = guild.members.me || await guild.members.fetchMe();
     return {
         guild,
@@ -92,4 +92,4 @@ async function setPluginRole(userId, roleId, give) {
     }
 }
 
-module.exports = { FORBIDDEN_ROLE_PERMISSIONS, isPluginAssignableRole, listPluginRoles, setPluginRole };
+module.exports = { FORBIDDEN_ROLE_PERMISSIONS, isPluginAssignableRole, toGuardRole, listPluginRoles, setPluginRole };

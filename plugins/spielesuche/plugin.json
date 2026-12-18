@@ -1,0 +1,139 @@
+{
+  "id": "spielesuche",
+  "name": "Spielersuche",
+  "version": "1.5.0",
+  "sdk": 1.3,
+  "description": "Mitspieler finden, Runden planen und private Sprach- und Textkanäle in Discord nutzen. Für Räume braucht der Bot Kanäle verwalten und Rollen verwalten.",
+  "author": "DEMS",
+  "server": "server.js",
+  "client": "client.js",
+  "permissions": [
+    "members:read",
+    "discord:groups",
+    "discord:dm",
+    "discord:roles",
+    "discord:channel"
+  ],
+  "settings": [
+    {
+      "key": "autoChannels",
+      "group": "Einrichtung",
+      "type": "boolean",
+      "label": "Fehlende Discord-Kanäle automatisch erstellen",
+      "help": "Beim Speichern ergänzt der Bot die Kategorie Spielersuche sowie #spielersuchen und #interface. Deine Auswahl bleibt erhalten. Der Bot braucht dafür „Kanäle verwalten“."
+    },
+    {
+      "key": "category",
+      "group": "Einrichtung",
+      "type": "category",
+      "label": "Kategorie für neue Kanäle und private Spielrunden"
+    },
+    {
+      "key": "board",
+      "group": "Kanäle",
+      "required": true,
+      "type": "channel",
+      "label": "Kanal für Spielersuchen"
+    },
+    {
+      "key": "panel",
+      "group": "Kanäle",
+      "type": "channel",
+      "required": true,
+      "label": "Kanal für die Schnellsuche mit Spielauswahl"
+    },
+    {
+      "key": "rooms",
+      "group": "Kanäle",
+      "type": "boolean",
+      "label": "Private Text- und Sprachkanäle pro Runde erstellen"
+    },
+    {
+      "key": "chatGrace",
+      "group": "Kanäle",
+      "type": "select",
+      "label": "Textchat nach Rundenende löschen",
+      "help": "Standardmäßig bleibt der Chat noch fünf Minuten geöffnet. Ein belegter Sprachraum bleibt erhalten, bis er leer ist.",
+      "options": [
+        { "value": "0", "label": "Sofort" },
+        { "value": "5", "label": "Nach 5 Minuten" },
+        { "value": "10", "label": "Nach 10 Minuten" },
+        { "value": "15", "label": "Nach 15 Minuten" },
+        { "value": "30", "label": "Nach 30 Minuten" }
+      ]
+    },
+    {
+      "key": "role",
+      "group": "Rollen",
+      "type": "role",
+      "label": "Frei wählbare Mitspieler-Rolle"
+    },
+    {
+      "key": "ping",
+      "group": "Rollen",
+      "type": "boolean",
+      "label": "Mitspieler-Rolle bei neuen Suchen einmal erwähnen"
+    },
+    {
+      "key": "spotlightCooldown",
+      "group": "Spotlight",
+      "type": "select",
+      "label": "Spotlight-Cooldown pro Mitglied",
+      "help": "Die Wartezeit beginnt nach dem einstündigen Spotlight oder beim vorzeitigen Rundenende. Sie gilt auch für neue Runden. „Keine Auswahl“ schaltet sie aus.",
+      "options": [
+        { "value": "5", "label": "5 Minuten" },
+        { "value": "15", "label": "15 Minuten" },
+        { "value": "30", "label": "30 Minuten" },
+        { "value": "60", "label": "1 Stunde" },
+        { "value": "120", "label": "2 Stunden" },
+        { "value": "180", "label": "3 Stunden" },
+        { "value": "360", "label": "6 Stunden" },
+        { "value": "720", "label": "12 Stunden" },
+        { "value": "1440", "label": "24 Stunden" },
+        { "value": "2880", "label": "48 Stunden" }
+      ]
+    },
+    {
+      "key": "log",
+      "group": "Moderation",
+      "type": "channel",
+      "label": "Privater Moderationskanal"
+    },
+    {
+      "key": "modRole",
+      "group": "Moderation",
+      "type": "role",
+      "label": "Moderationsrolle für Sperren und Meldungen"
+    },
+    {
+      "key": "threshold",
+      "group": "Moderation",
+      "type": "number",
+      "label": "Rufwarnung ab diesem negativen Wert · leer zum Ausschalten"
+    },
+    {
+      "key": "funAi",
+      "group": "Fun-KI",
+      "type": "boolean",
+      "label": "Fun-KI im privaten Textkanal bei Erwähnung aktivieren"
+    },
+    {
+      "key": "prompt",
+      "group": "Fun-KI",
+      "type": "textarea",
+      "label": "Anweisungen für die Fun-KI"
+    },
+    {
+      "key": "chance",
+      "group": "Fun-KI",
+      "type": "number",
+      "label": "Zufällige KI-Antworten in Prozent · 0 bis 100"
+    },
+    {
+      "key": "history",
+      "group": "Fun-KI",
+      "type": "number",
+      "label": "KI-Kontext in Nachrichten · 1 bis 50, Standard 1"
+    }
+  ]
+}

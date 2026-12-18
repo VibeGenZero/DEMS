@@ -24,6 +24,7 @@ after(async () => {
 });
 
 const EXPORTS = [
+    'syncGroups', 'setupGroupChannels', 'checkDiscordPermissions',
     'client', 'startBot', 'restartBot', 'whenBotSettled', 'stopBot', 'sendDM', 'sendChannelMessage',
     'refreshEventAnnouncements', 'isGoneDiscordError', 'buildPollMessage',
     'buildPollVoteReply', 'refreshPollMessages', 'markPollMessagesDeleted', 'buildSlotModal',

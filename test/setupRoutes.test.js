@@ -46,6 +46,7 @@ function resetDiscord() {
 }
 
 const deps = {
+    checkDiscordPermissions: async input => ({ checks: [], input }),
     checkClientCredentials: async () => discord.credentials,
     restartBot: async (token) => {
         discord.restartCalls++;
@@ -105,6 +106,19 @@ const COMPLETE_BODY = {
     threadSync: false, adminResetPassword: 'ein-langes-passwort'
 };
 
+test('permission previews require the PIN and a completed Discord step and accept only server selections', async () => {
+    const url = '/api/setup/discord-permissions';
+    const body = { announceChannelId: GUILD_ID, eventCategoryId: '', threadSync: true, botToken: 'ignored' };
+    assert.equal((await createClient(baseUrl).send('POST', url, body)).status, 403);
+    const client = await unlockedClient();
+    assert.equal((await client.send('POST', url, body)).status, 400);
+    await client.send('POST', '/api/setup/discord', DISCORD_BODY);
+    const preview = await client.send('POST', url, body);
+    assert.equal(preview.status, 200);
+    assert.deepEqual((await preview.json()).input, { announceChannelId: GUILD_ID, eventCategoryId: '', threadSync: true });
+    assert.equal((await client.send('POST', url, { announceChannelId: 'invalid' })).status, 400);
+});
+
 test('the Discord step stores the values, logs the bot in and lists roles and channels', async () => {
     const client = await unlockedClient();
     const res = await client.send('POST', '/api/setup/discord', DISCORD_BODY);
@@ -128,7 +142,9 @@ for (const [name, setup, pattern, status] of [
     ['a rejected client secret', () => { discord.credentials = { ok: false, error: 'invalid_client' }; }, /Client Secret.*Schritt 2/s, 400],
     ['a rejected bot token', () => { discord.restart = { ok: false, error: 'invalid_token' }; }, /Bot-Token.*Schritt 3/s, 400],
     ['the Server Members Intent switched off', () => { discord.restart = { ok: false, error: 'disallowed_intents' }; }, /Server Members Intent.*Schritt 3/s, 400],
-    ['a bot that does not answer', () => { discord.restart = { ok: false, error: 'timeout' }; }, /Bot/, 502]
+    ['a bot that does not answer', () => { discord.restart = { ok: false, error: 'timeout' }; }, /Bot.*30 Sekunden/, 502],
+    ['an unreachable OAuth endpoint', () => { discord.credentials = { ok: false, error: 'unreachable' }; }, /OAuth2/, 502],
+    ['a throttled OAuth check', () => { discord.credentials = { ok: false, error: 'rate_limited' }; }, /zu viele/i, 429]
 ]) {
     test(`${name} is refused with a hint and nothing is stored`, async () => {
         setup();
@@ -152,6 +168,11 @@ test('a bot that is not on the guild gets the invite link', async () => {
     assert.match(body.error, /Schritt 4/);
     assert.match(body.inviteUrl, new RegExp(`client_id=${CLIENT_ID}`));
     assert.equal(process.env.DISCORD_GUILD_ID, undefined);
+    discord.guildName = 'Gilde';
+    const retry = await client.send('POST', '/api/setup/discord', DISCORD_BODY);
+    assert.equal(retry.status, 200);
+    assert.equal(discord.restartCalls, 2);
+    assert.equal((await stored()).values.DISCORD_GUILD_ID, GUILD_ID);
 });
 
 test('invalid ids and missing secrets are refused before Discord is asked', async () => {

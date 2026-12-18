@@ -131,6 +131,8 @@ declare namespace DemsPlugin {
         text: string;
         /** Optionaler Link-Button. */
         link?: DiscordLink;
+        /** Nur für offizielle Gruppenanbieter. */
+        group?: {kind: 'invite'|'alert', id:string} | {kind:'rating', id:string, players:Array<{userId:string,name:string}>};
     }
 
     /** Eine Discord-Rolle, die ein Plugin vergeben darf. */
@@ -285,6 +287,11 @@ declare namespace DemsPlugin {
 
     /** Discord über den Bot, mit Limits. */
     interface DiscordApi {
+        /**
+         * Gruppensuche für offizielle Plugins (SDK 1.2).
+         * @permission discord:groups
+         */
+        groups(provider: (input?: {action?: string, command?: string, userId: string, name: string, id?: string, admin?: boolean, roles?: string[], value?: string, target?: string, values?: string[], fields?: Record<string,string>, reason?: string, options?: Record<string,unknown>, timezone?: string, game?: string, size?: number, start?: string}) => Promise<Array<{id: string, text: string, channel: string, members: string[], rooms: boolean, report?: boolean, pingRole?: string | null, voice?: boolean, spotlight?: boolean, color?: number, panel?: string[], board?: string, category?: string, role?: string, privateRooms?: boolean, chatGrace?: number, activeCount?: number, plannedCount?: number, game?: string, host?: string, size?: number, platform?: string, note?: string, start?: string, end?: string, scheduled?: boolean, shop?: string, tags?: Record<string, string>, stats?: { hosted: number, joined: number }, subtitle?: string, facts?: Array<{ name: string, value: string }>, comment?: string, hostAvatar?: string, count?: number, vacancy?: string}> | string[] | string | Record<string,unknown>>, commands?: Array<Record<string,unknown>>): void;
         /**
          * Schickt eine Direktnachricht; true, wenn sie gesendet wurde.
          * @permission discord:dm

@@ -9,12 +9,12 @@
 
 /** SDK major version this DEMS release supports. */
 const SDK_VERSION = 1;
-/** Newest minor of that major: 1.1 adds registrations, roles, member search and profile badges. */
-const SDK_MINOR = 1;
+/** SDK 1.3 adds category settings and checks required values before activation. */
+const SDK_MINOR = 3;
 /** Values `plugin.json` may name as `sdk`; 1.x plugins only add to 1.0, so every one of them runs. */
-const SDK_VERSIONS = Object.freeze([1, 1.1]);
+const SDK_VERSIONS = Object.freeze([1, 1.1, 1.2, 1.3]);
 
-/** Known permissions of SDK 1.1 with the German label shown to admins. */
+/** Known permissions of SDK 1.3 with the German label shown to admins. */
 const PERMISSIONS = Object.freeze({
     'events:read': 'Events lesen',
     'events:draft': 'Events für das Team vorbereiten',
@@ -24,14 +24,15 @@ const PERMISSIONS = Object.freeze({
     network: 'Verbindungen ins Internet aufbauen',
     theme: 'Aussehen der ganzen Seite ändern',
     'registrations:read': 'Anmeldungen lesen',
+    'discord:groups': 'Gruppensuchen und private Discord-Kanäle verwalten',
     'discord:roles': 'Discord-Rollen vergeben und entziehen'
 });
 
-/** Permissions a manifest may only declare with `sdk: 1.1`. */
+/** Permissions a manifest may declare from `sdk: 1.1`. */
 const SDK_1_1_PERMISSIONS = Object.freeze(['registrations:read', 'discord:roles']);
 
 /** Allowed `settings[].type` values. */
-const SETTING_TYPES = Object.freeze(['text', 'textarea', 'number', 'boolean', 'select', 'channel', 'role', 'secret']);
+const SETTING_TYPES = Object.freeze(['text', 'textarea', 'number', 'boolean', 'select', 'channel', 'category', 'role', 'secret']);
 
 const ID_PATTERN = /^[a-z][a-z0-9-]{2,31}$/;
 const SETTING_KEY_PATTERN = /^[a-zA-Z][a-zA-Z0-9]{0,31}$/;
@@ -44,6 +45,7 @@ const CLIENT_CSS = 'client.css';
  * @property {string} type -> One of `SETTING_TYPES`.
  * @property {string} label -> German label.
  * @property {string} help -> German help text (`''` when absent).
+ * @property {string} [group] -> Optional German heading shared by related settings.
  * @property {boolean} required -> Whether the admin must fill it in.
  * @property {Array<string|{value: string, label: string}>} [options] -> Choices of a `select`.
  */
@@ -106,6 +108,11 @@ function normalizeSetting(raw) {
     if (help !== undefined && typeof help !== 'string') return null;
     if (required !== undefined && typeof required !== 'boolean') return null;
     const setting = { key, type, label, help: help || '', required: required === true };
+    if (raw.group !== undefined) {
+        const group = readText(raw.group, 60, true);
+        if (!group || !group.trim()) return null;
+        setting.group = group;
+    }
     if (type === 'select') {
         if (!Array.isArray(options) || options.length === 0 || !options.every(isValidOption)) return null;
         setting.options = options.map((option) => (typeof option === 'string' ? option : { value: option.value, label: option.label }));
@@ -161,6 +168,7 @@ function validateManifest(raw, folderName, { fileExists }) {
             return invalid(`Unbekannte Berechtigung ${String(permission)}.`);
         }
     }
+    if (raw.sdk < 1.2 && permissions.includes('discord:groups')) return invalid('Gruppensuchen brauchen SDK 1.2.');
     const newer = raw.sdk === 1 && permissions.find(permission => SDK_1_1_PERMISSIONS.includes(permission));
     if (newer) return invalid(`Die Berechtigung „${newer}“ braucht SDK 1.1.`);
 
@@ -170,6 +178,7 @@ function validateManifest(raw, folderName, { fileExists }) {
     const seenKeys = new Set();
     for (const rawSetting of rawSettings) {
         const setting = normalizeSetting(rawSetting);
+        if (setting?.type === 'category' && raw.sdk < 1.3) return invalid('Kategorien brauchen SDK 1.3.');
         if (!setting || seenKeys.has(setting.key)) {
             const key = isPlainObject(rawSetting) ? String(rawSetting.key) : String(rawSetting);
             return invalid(`Einstellung ${key} ist fehlerhaft.`);

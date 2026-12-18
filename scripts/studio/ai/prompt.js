@@ -59,7 +59,7 @@ ${FILE_RULE}
 - Im Client-Code kein \`style="…"\`, kein \`<style>\`, keine Inline-Handler wie \`onclick=\` (die CSP von DEMS blockiert sie); Aktionen über \`data-click\`/\`data-change\`/\`data-input\` und \`ui.actions.register\`.
 - Symbole nur als Bootstrap Icons (\`bi-*\`), keine Emojis.
 - Erfinde keine SDK-Methoden: nutze nur, was die Typbeschreibung auflistet. Keine npm-Pakete, keine DEMS-Dateien.
-- Deklariere in plugin.json jede Berechtigung, die der Code nutzt, und nur diese. Für ${sdk11} braucht plugin.json \`"sdk": 1.1\`.
+- Deklariere in plugin.json jede Berechtigung, die der Code nutzt, und nur diese. Für ${sdk11} braucht plugin.json mindestens \`"sdk": 1.1\`.
 - plugin.json ist gültiges JSON ohne Kommentare; \`id\` gleich dem Ordnernamen, \`version\` x.y.z, \`server\`/\`client\` nur für Dateien, die es gibt.
 - server.js ist CommonJS (\`module.exports = { register }\`), client.js ein ES-Modul (\`export function register(ui)\`); den Parameter immer \`ctx\` bzw. \`ui\` nennen.
 - Stehen unten „Aktuelle Fehler“, behebe sie zuerst. Dateien unter „Nicht mitgeschickt“ kennst du nicht: schreibe sie nicht neu.`;

@@ -10,7 +10,7 @@ const {
     webhookName, isThreadSyncEnabled, loadCommentWithEvent, loadAnsweredComment, storeDiscordMessageId,
     formatDiscordContent, findEventByThreadId, commentByDiscordMessageId, topLevelReplyTarget
 } = require('../utils/threadSync');
-const { client, state } = require('./client');
+const { state } = require('./client');
 const { hasAdministratorPermission, isDemsAdmin } = require('../utils/adminAccess');
 const { isGoneDiscordError } = require('./messages');
 const { isEventOver } = require('../utils/eventListing');
@@ -151,8 +151,8 @@ function postWithWebhook(channel, botUserId, payload) {
  * @returns {Promise<Object>} -> The channel that owns the webhook.
  */
 async function threadParent(threadId) {
-    const thread = await client.channels.fetch(threadId);
-    return thread.parent || client.channels.fetch(thread.parentId);
+    const thread = await state.client.channels.fetch(threadId);
+    return thread.parent || state.client.channels.fetch(thread.parentId);
 }
 
 /**
@@ -173,7 +173,7 @@ async function mirrorCommentToThread(commentId) {
 
         const answered = await loadAnsweredComment(comment.replyTo);
         parent = await threadParent(event.discordThread.threadId);
-        const message = await postWithWebhook(parent, client.user.id, buildThreadPost(comment, event, answered));
+        const message = await postWithWebhook(parent, state.client.user.id, buildThreadPost(comment, event, answered));
         await storeDiscordMessageId(commentId, message.id);
         return message.id;
     } catch (err) {
@@ -197,11 +197,11 @@ async function deleteMirroredMessage(comment, event) {
     let channel = null;
     try {
         if (fromDiscord) {
-            channel = await client.channels.fetch(threadId);
+            channel = await state.client.channels.fetch(threadId);
             await channel.messages.delete(comment.discordMessageId);
         } else {
             channel = await threadParent(threadId);
-            await withWebhook(channel, client.user.id, webhook => webhook.deleteMessage(comment.discordMessageId, threadId));
+            await withWebhook(channel, state.client.user.id, webhook => webhook.deleteMessage(comment.discordMessageId, threadId));
         }
         return true;
     } catch (err) {

@@ -5,7 +5,7 @@
 const { Events } = require('discord.js');
 const { debugLog } = require('../utils/debugLog');
 const { buildBotInviteUrl } = require('../utils/botPermissions');
-const { client, state, applyGatewayOptions } = require('./client');
+const { createClient, state, applyGatewayOptions } = require('./client');
 const { registerSlashCommands } = require('./commands');
 const { applyBotSettings, stopPresenceUpdates } = require('./settings');
 const { handleInteraction } = require('./interactions');
@@ -20,25 +20,31 @@ const BOT_SETTLE_TIMEOUT_MS = 2 * 60 * 1000;
 let clientWired = false;
 
 /**
- * Attach the ready, error and interaction listeners to the client, once.
- * bot.js calls it when it is loaded.
+ * The group scheduler belongs to the process, listeners belong to each client.
  */
 function wireClient() {
     if (clientWired) return;
     clientWired = true;
+    setInterval(() => require('./groups').syncGroups(), 15000).unref();
+    attachListeners(state.client);
+    state.client.once(Events.ClientReady, onClientReady);
+}
 
-    // "on", not "once": restartBot() logs in again after a token or guild change (#138)
-    client.on(Events.ClientReady, async () => {
-        console.log(`🤖 Bot logged in as ${client.user.tag}`);
-        debugLog('bot.ready', { tag: client.user.tag, guildId: process.env.DISCORD_GUILD_ID });
-        state.isReady = true;
-        state.startedAt = new Date();
-        settleBotStart(true);
-        await registerSlashCommands();
-        logBotInviteUrl();
-        await applyBotSettings();
-    });
+async function onClientReady(client) {
+    if (client !== state.client) return;
+    console.log(`🤖 Bot logged in as ${client.user.tag}`);
+    debugLog('bot.ready', { tag: client.user.tag, guildId: process.env.DISCORD_GUILD_ID });
+    state.isReady = true;
+    state.startedAt = new Date();
+    settleBotStart(true);
+    await registerSlashCommands();
+    if (client !== state.client || !state.isReady) return;
+    void require('./groups').syncGroups();
+    logBotInviteUrl();
+    await applyBotSettings();
+}
 
+function attachListeners(client) {
     client.on('error', (err) => {
         console.error('🤖 Bot error:', err.message);
     });
@@ -47,6 +53,7 @@ function wireClient() {
 
     // Comment ↔ thread sync (B-16); the handlers return at once without DISCORD_THREAD_SYNC
     client.on(Events.MessageCreate, (message) => {
+        void require('./groupChat').onMessage(message);
         handleThreadMessage(message).catch(err => console.error('Thread message sync error:', err.message));
     });
     client.on(Events.MessageUpdate, (oldMessage, newMessage) => {
@@ -61,7 +68,7 @@ function wireClient() {
  * Generate and log the bot invite URL with all required permissions
  */
 function logBotInviteUrl() {
-    const clientId = process.env.DISCORD_CLIENT_ID || client.user?.id;
+    const clientId = process.env.DISCORD_CLIENT_ID || state.client.user?.id;
     if (!clientId) {
         console.warn('⚠️ Keine Client ID verfügbar — Invite URL konnte nicht generiert werden.');
         return;
@@ -87,7 +94,7 @@ async function startBot(token) {
     }
     try {
         applyGatewayOptions();
-        await client.login(token);
+        await state.client.login(token);
         return true;
     } catch (err) {
         console.error('❌ Bot login fehlgeschlagen:', err.message);
@@ -118,8 +125,8 @@ function classifyLoginError(err) {
 
 /**
  * Log the bot out (if it is logged in) and in again with a token, without a
- * restart of DEMS (#138). The reminder scheduler keeps running; the ready
- * handler registers the slash commands and applies the bot-center settings again.
+ * restart of DEMS (#138). A destroyed discord.js client cannot reliably emit
+ * ClientReady again. All area modules follow the replacement via state.client.
  *
  * @param {string} token -> Bot token.
  * @param {Object} [options] -> `{ timeoutMs }` how long to wait for the ready event.
@@ -127,23 +134,31 @@ function classifyLoginError(err) {
  */
 async function restartBot(token, { timeoutMs = RESTART_TIMEOUT_MS } = {}) {
     if (!token) return { ok: false, error: 'invalid_token' };
-    let timer;
+    let timer, client, onReady;
     try {
         stopPresenceUpdates();
         state.isReady = false;
-        await client.destroy();
+        state.startedAt = null;
+        await state.client.destroy();
+        client = createClient();
+        state.client = client;
+        attachListeners(client);
+        applyGatewayOptions();
 
-        const ready = new Promise(resolve => client.once(Events.ClientReady, () => resolve(true)));
+        const ready = new Promise(resolve => {
+            onReady = () => resolve(true);
+            client.once(Events.ClientReady, onReady);
+        });
         const timeout = new Promise(resolve => {
             timer = setTimeout(() => resolve(false), timeoutMs);
-            if (typeof timer.unref === 'function') timer.unref();
         });
-        // Takes effect on a first login (setup wizard); an existing gateway keeps its intents
-        applyGatewayOptions();
-        await client.login(token);
-        if (!(await Promise.race([ready, timeout]))) return { ok: false, error: 'timeout' };
+        const connected = Promise.all([client.login(token), ready]);
+        if (!(await Promise.race([connected, timeout]))) {
+            void client.destroy().catch(() => {});
+            return { ok: false, error: 'timeout' };
+        }
 
-        settleBotStart(true);
+        void onClientReady(client);
         const guild = client.guilds.cache.get(process.env.DISCORD_GUILD_ID);
         return { ok: true, guildName: guild ? guild.name : null };
     } catch (err) {
@@ -151,6 +166,7 @@ async function restartBot(token, { timeoutMs = RESTART_TIMEOUT_MS } = {}) {
         return { ok: false, error: classifyLoginError(err) };
     } finally {
         clearTimeout(timer);
+        if (onReady) client.off(Events.ClientReady, onReady);
     }
 }
 
@@ -177,7 +193,7 @@ function stopBot() {
     stopReminderScheduler();
     stopPresenceUpdates();
     if (state.isReady) {
-        client.destroy();
+        state.client.destroy();
         state.isReady = false;
     }
     console.log('🤖 Bot & Reminder Scheduler gestoppt.');

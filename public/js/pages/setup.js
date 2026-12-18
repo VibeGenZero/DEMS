@@ -4,6 +4,7 @@
  * first; while DEMS is not set up, this page replaces login and router.
  */
 import { registerActions } from '../core/actions.js';
+import { checkPermissions } from '../core/discordPermissions.js';
 import { state } from '../core/state.js';
 import { escapeHtml, renderMarkdownSafe, showElement, toggleElement } from '../core/ui.js';
 import { GUIDE_FIELD_STEPS, guideStepLink, mountDiscordGuide, openGuideStep, resetDiscordGuide, updateGuideInviteUrl } from './discord-guide.js';
@@ -203,7 +204,10 @@ export function showSetupStep(step) {
         mountDiscordGuide('setup-guide', { baseUrl: valueOf('BASE_URL') || defaults.BASE_URL || '', inviteUrl: '' });
         refreshInviteUrl(inputValue('setup-client-id') || valueOf('DISCORD_CLIENT_ID'));
     }
-    if (step === 'server') renderServerFields();
+    if (step === 'server') {
+        renderServerFields();
+        void checkPermissions('setup');
+    }
     if (step === 'security') renderSecurityFields();
     if (step === 'ai') renderAiFields();
 }

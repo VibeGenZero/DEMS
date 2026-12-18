@@ -428,14 +428,16 @@ async function loadFrontendApp(routes, { storage = {}, confirm = true, reducedMo
             removeItem: (key) => items.delete(key)
         };
     };
+    // An answer reads as JSON or as text (the dev panel's devApi reads text)
+    const answer = (status, body) => ({ ok: status < 400, status, json: async () => body, text: async () => JSON.stringify(body) });
     const fetch = async (url, options = {}) => {
         requests.push({ url, method: options.method || 'GET', headers: options.headers || {}, body: options.body });
-        if (!(url in routes)) return { ok: false, status: 404, json: async () => ({ error: 'Nicht gefunden' }) };
+        if (!(url in routes)) return answer(404, { error: 'Nicht gefunden' });
         const route = routes[url];
         const body = typeof route === 'function' ? await route(options) : route;
-        if (body instanceof HttpAnswer) return { ok: body.status < 400, status: body.status, json: async () => body.body };
+        if (body instanceof HttpAnswer) return answer(body.status, body.body);
         if (body instanceof StreamAnswer) return body.toResponse(options.signal);
-        return { ok: true, status: 200, json: async () => body };
+        return answer(200, body);
     };
     const noop = () => {};
     const gsap = createGsapRecorder(animations);
@@ -499,6 +501,8 @@ async function loadFrontendApp(routes, { storage = {}, confirm = true, reducedMo
         URL, URLSearchParams, AbortController,
         // Streamed answers (streamAnswer) are decoded like in the browser
         TextDecoder, TextEncoder,
+        // The dev panel times its requests (devApi)
+        performance,
         setTimeout: setTimer, clearTimeout: clearTimer, setInterval: () => 0, clearInterval: noop,
         matchMedia,
         getComputedStyle: () => ({ getPropertyValue: () => '' }),

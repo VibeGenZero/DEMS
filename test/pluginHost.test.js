@@ -1230,3 +1230,24 @@ test('studio: a syntax error in server.js reports file and line of the plugin fo
         }
     }
 });
+
+test('required settings gate activation and startup, including secret and falsy values', async () => {
+    const dirs = roots();
+    const settings = ['secret', 'number', 'boolean', 'category'].map(type => ({ key: type, type, label: type, required: true }));
+    writePlugin(dirs.officialDir, 'strict', { manifest: { sdk: 1.3, settings } });
+    await enabledState('strict');
+    const host = createPluginHost(dirs);
+    await host.start();
+    assert.equal(host.isEnabled('strict'), false);
+    assert.equal(host.wasLoaded('strict'), false);
+    await assert.rejects(host.setEnabled('strict', true), /secret.*Pflichtfeld/);
+    const values = { secret: 'token', number: 0, boolean: false, category: '123456789012345678' };
+    await assert.rejects(host.saveSettings('strict', { ...values, category: 'abc' }), /Discord-ID/);
+    await host.saveSettings('strict', values);
+    await host.setEnabled('strict', true);
+    assert.equal(host.isEnabled('strict'), true);
+    assert.deepEqual((await host.readPublicSettings('strict')).secret, { set: true });
+    await assert.rejects(host.saveSettings('strict', { secret: ' ' }), /Pflichtfeld/);
+    await host.wipeAllData();
+    assert.equal(host.isEnabled('strict'), false);
+});

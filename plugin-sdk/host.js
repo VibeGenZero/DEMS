@@ -91,8 +91,19 @@ function checkSetting(setting, raw) {
         const values = setting.options.map(option => (typeof option === 'string' ? option : option.value));
         if (!values.includes(raw)) fail('Dieser Wert steht nicht zur Auswahl.');
     }
-    if ((setting.type === 'channel' || setting.type === 'role') && !SNOWFLAKE.test(raw)) fail('Erwartet eine Discord-ID.');
+    if (['channel', 'role', 'category'].includes(setting.type) && !SNOWFLAKE.test(raw)) fail('Erwartet eine Discord-ID.');
     return raw;
+}
+
+function checkRequired({ manifest, official }, values) {
+    for (const field of manifest.settings) {
+        if (!field.required) continue;
+        const value = Object.hasOwn(values, field.key) ? values[field.key] : undefined;
+        if (value === undefined || checkSetting(field, value) === undefined)
+            throw new PluginHostError(`„${field.label}“ ist ein Pflichtfeld.`);
+    }
+    if (official && manifest.id === 'spielesuche' && values.board && values.board === values.panel)
+        throw new PluginHostError('Wähle für Spielersuchen und die Schnellsuche zwei verschiedene Kanäle.');
 }
 
 /** Real path of `dir`, or its resolved path while it does not exist. */
@@ -100,7 +111,10 @@ function realOrResolved(dir) {
     try {
         return fs.realpathSync(dir);
     } catch {
-        return path.resolve(dir);
+        // Compare missing upload folders under the same canonical parent (e.g. /tmp on macOS).
+        const absolute = path.resolve(dir);
+        const parent = path.dirname(absolute);
+        return parent === absolute ? absolute : path.join(realOrResolved(parent), path.basename(absolute));
     }
 }
 
@@ -231,6 +245,7 @@ function createPluginHost({
             routes: record.routes,
             disableCallbacks: record.disableCallbacks,
             isRegistering: () => attempt.open,
+            setGroups(provider,commands = []) { record.groups = {provide:provider,commands:structuredClone(commands)}; },
             setProfileProvider: provider => { record.profileProvider = provider; },
             recordCollection: async coll => {
                 const current = state.normalizeState(record.state || {}).collections;
@@ -328,6 +343,13 @@ function createPluginHost({
     /** The plugin under development (`plugin dev`) is trusted by its author: on and confirmed in mock mode. */
     const isDevPlugin = record => mockMode && devPluginId !== '' && record.id === devPluginId && !record.entry.official;
 
+    async function checkActivation(record) {
+        const { manifest } = record.entry;
+        if (manifest.settings.some(field => field.required)) {
+            await serializeWrite(record.id, async () => checkRequired(record.entry, await state.readSettings(record.id)));
+        }
+    }
+
     async function startPlugin(record) {
         if (!record.state && record.entry.official && mockMode) {
             await persist(record, { enabled: true, enabledAt: nowIso(), enabledBy: '' });
@@ -340,6 +362,13 @@ function createPluginHost({
             });
         }
         if (!record.state || !record.state.enabled) return;
+        try {
+            await checkActivation(record);
+        } catch (error) {
+            if (!(error instanceof PluginHostError)) throw error;
+            await persist(record, { enabled: false });
+            return;
+        }
         if (needsConfirmation(record)) {
             setRuntime(record, 'confirm');
             return;
@@ -440,6 +469,7 @@ function createPluginHost({
             if (enabled && record.runtime === 'restart') throw new PluginHostError(MESSAGES.restartFirst);
             const { manifest, official } = record.entry;
             if (enabled) {
+                await checkActivation(record);
                 const patch = { enabled: true, enabledAt: nowIso(), enabledBy: String(adminId || '') };
                 if (!official) {
                     patch.confirmedVersion = manifest.version;
@@ -646,7 +676,7 @@ function createPluginHost({
      *
      * @throws {PluginHostError} -> German message naming the bad field.
      */
-    async function saveSettings(id, values) {
+    async function saveSettings(id, values, prepare) {
         const record = recordOf(id);
         const manifest = record.entry && record.entry.manifest;
         if (!manifest) throw new PluginHostError(MESSAGES.noSettings);
@@ -657,12 +687,17 @@ function createPluginHost({
             for (const setting of manifest.settings) {
                 const raw = Object.hasOwn(values, setting.key) ? values[setting.key] : undefined;
                 const value = raw === undefined ? current[setting.key] : checkSetting(setting, raw);
-                if (value === undefined) {
-                    if (setting.required) throw new PluginHostError(`„${setting.label}“ ist ein Pflichtfeld.`);
-                    continue;
-                }
-                next[setting.key] = value;
+                if (value !== undefined) next[setting.key] = value;
             }
+            // Only trusted host callers supply this hook. Validate both the input
+            // and generated IDs inside the same per-plugin write queue.
+            if (prepare) {
+                const generated = await prepare({ ...next });
+                for (const setting of manifest.settings) {
+                    if (Object.hasOwn(generated, setting.key)) next[setting.key] = checkSetting(setting, generated[setting.key]);
+                }
+            }
+            checkRequired(record.entry, next);
             await state.writeSettings(id, next);
             if (!record.state) {
                 // A state entry makes the settings findable when the folder disappears (orphaned)
@@ -706,6 +741,8 @@ function createPluginHost({
     async function wipeAllData() {
         let deleted = 0;
         for (const [id, record] of records) {
+            if (record.state?.enabled && isLoadable(record) && record.entry.manifest.settings.some(field => field.required))
+                await setEnabled(id, false);
             deleted += await serializeWrite(id, async () => {
                 const count = await wipePluginData(id, state.normalizeState(record.state || {}).collections);
                 await deleteTheme(id);
@@ -738,6 +775,8 @@ function createPluginHost({
             const record = records.get(id);
             return record && record.entry ? record.entry : null;
         },
+        groupProviders: () => [...records.values()].filter(r => r.groups && isEnabled(r.id))
+            .map(r => ({ id: r.id, ...r.groups, settings: () => state.readSettings(r.id) })),
         /** @returns {import('./context').RouteDef[]} */
         routesOf: id => {
             const record = records.get(id);
@@ -761,6 +800,15 @@ function createPluginHost({
         reportError,
         readPublicSettings,
         saveSettings,
+        async resetGroupSettings(id) {
+            const record = recordOf(id);
+            if (!record.entry?.official || !record.groups) throw new PluginHostError(MESSAGES.noSettings);
+            await setEnabled(id, false);
+            await onSwitchChain(id, async () => {
+                if (record.state.enabled) throw new PluginHostError('Bitte deaktiviere das Plugin zuerst.');
+                await serializeWrite(id, () => state.deleteSettings(id));
+            });
+        },
         deleteData,
         purgeUser,
         wipeAllData
