@@ -838,7 +838,7 @@ function buildGameFinder(now) {
     round('minecraft', 'Minecraft', 'PC · Java Edition', 6, -15 * MINUTE,
         [people.kira, people.mori, people.jonas], 'Wir bauen ein Dorf am See. Neue Mitspieler sind willkommen!', true);
     round('valorant', 'Valorant', 'PC', 5, -40 * MINUTE,
-        [people.aylin, people.lena, people.ben, people.dennis], 'Noch ein Platz für unsere Ranglistenrunde auf Silber.');
+        [people.aylin, people.lena, people.ben], 'Modus: Ranked · Rang: Silber · Zwei Plätze frei, bitte mit Mikro.');
     round('fortnite', 'Fortnite', 'Crossplay', 4, -25 * MINUTE,
         [people.chiara, people.tom, people.elif, people.felix], 'Viererteam für Null Bauen.');
     round('rocket', 'Rocket League', 'Crossplay', 3, nextHour + 2 * HOUR,
@@ -860,7 +860,32 @@ function buildGameFinder(now) {
         const voter = examples[(index + 2) % examples.length][1].host;
         votes['dev-vote-' + index] = { userId: voter, target, score: 1 };
     });
-    return { games, seats, stats, votes };
+    // A round that ended an hour ago: the personas can still rate each other for a day.
+    const finished = [people.mori, people.lena, people.tom, people.kira];
+    const history = {};
+    for (const { userId } of finished) {
+        history['dev-game-portal_' + userId] = {
+            userId, gameId: 'dev-game-portal', game: 'Portal 2', until: clock.offset(23 * HOUR),
+            players: finished.map(p => ({ userId: p.userId, name: p.displayName }))
+        };
+    }
+    votes['dev-game-portal_' + people.tom.userId + '_' + people.kira.userId] = { userId: people.tom.userId, target: people.kira.userId, score: 1 };
+    const reports = {
+        'dev-report-start': {
+            userId: people.tom.userId, kind: 'Spielrunde', created: clock.offset(-2 * HOUR),
+            text: 'Among Us (Leitung Felix) Die Startzeit passt nicht zur Beschreibung.'
+        },
+        'dev-report-catalog': {
+            userId: people.lena.userId, kind: 'Wunsch', created: clock.offset(-DAY), resolved: true,
+            text: 'Bitte Helldivers 2 in den Spielekatalog aufnehmen.'
+        }
+    };
+    const bans = {
+        [people.dennis.userId]: {
+            userId: people.dennis.userId, reason: 'Mehrfach nicht zur Runde erschienen.', created: clock.offset(-3 * DAY), by: people.mori.userId
+        }
+    };
+    return { games, seats, stats, votes, history, reports, bans };
 }
 
 function buildPluginSeedData(now = new Date()) {

@@ -34,9 +34,12 @@ const EXPECTED_COUNTS = {
     'plugin:event-feedback:answers': 2,
     'plugin:event-feedback:requests': 1,
     'plugin:spielesuche:games': 6,
-    'plugin:spielesuche:seats': 18,
+    'plugin:spielesuche:seats': 17,
     'plugin:spielesuche:stats': 6,
-    'plugin:spielesuche:votes': 6
+    'plugin:spielesuche:votes': 7,
+    'plugin:spielesuche:history': 4,
+    'plugin:spielesuche:reports': 2,
+    'plugin:spielesuche:bans': 1
 };
 
 async function countDocs(name) {
@@ -339,9 +342,11 @@ test('an older dev database gets Spielesuche once and keeps its edits and plugin
     await seedIfEmpty();
     assert.equal((await getDoc(marker)).data().seededAt, seededAt);
     assert.deepEqual((await getDoc(manual)).data(), { game: 'Eigene Runde' });
-    assert.deepEqual((await getDoc(state)).data(), { enabled: false, collections: ['profiles', 'games', 'seats', 'stats', 'votes'] });
+    assert.deepEqual((await getDoc(state)).data(), {
+        enabled: false, collections: ['profiles', 'games', 'seats', 'stats', 'votes', 'history', 'reports', 'bans']
+    });
     assert.equal(await countDocs('plugin:spielesuche:games'), 7);
-    assert.equal(await countDocs('plugin:spielesuche:seats'), 18);
+    assert.equal(await countDocs('plugin:spielesuche:seats'), 17);
     const seat = (await getDocs(collection(db, 'plugin:spielesuche:seats'))).docs[0];
     await deleteDoc(seat.ref);
     assert.equal(await seedIfEmpty(), null);

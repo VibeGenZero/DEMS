@@ -175,4 +175,4 @@ function settingsPatch(operation, o) {
     }
     return null;
 }
-module.exports = { commands, route, settingsPatch };
+module.exports = { commands, route, settingsPatch, colors };

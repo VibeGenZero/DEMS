@@ -2,7 +2,8 @@ const { rate, count, rankings } = require('./community');
 const { randomUUID } = require('node:crypto');
 
 const { hour, iso, clean, durations, startTime, validate, post } = require('./game');
-const { describe, vacancy } = require('./labels');
+const { describe, vacancy, TAG_PLATFORMS } = require('./labels');
+const { colors } = require('./commands');
 
 exports.register = function register(ctx) {
     const db = ctx.data;
@@ -158,6 +159,23 @@ exports.register = function register(ctx) {
             }
         }
     }
+    function watchList(value) {
+        const watch = clean(value);
+        check(
+            watch.split(',').length <= 20 && watch.split(',').every((v) => v.trim().length <= 60),
+            'Maximal 20 Spiele mit je 60 Zeichen.'
+        );
+        return watch;
+    }
+    async function squadIds(value, userId) {
+        const ids = [...new Set(clean(value).split(/[ ,]+/).filter(Boolean))];
+        check(
+            ids.length <= 10 && ids.every((v) => /^\d{17,20}$/.test(v) && v !== userId),
+            'Bitte maximal zehn fremde Discord-IDs eintragen.'
+        );
+        for (const member of ids) check(await ctx.members.get(member), 'Unbekanntes Mitglied.');
+        return ids;
+    }
     async function act(input, admin = false) {
         let { userId, name, action, id, game, start, target, invite } = input;
         const settings = await ctx.settings.get();
@@ -212,23 +230,24 @@ exports.register = function register(ctx) {
             return 'Rolle aktualisiert.';
         }
         if (action === 'squad') {
-            const ids = [...new Set(clean(game).split(/[ ,]+/).filter(Boolean))];
-            check(
-                ids.length <= 10 && ids.every((v) => /^\d{17,20}$/.test(v) && v !== userId),
-                'Bitte maximal zehn fremde Discord-IDs eintragen.'
-            );
-            for (const member of ids) check(await ctx.members.get(member), 'Unbekanntes Mitglied.');
-            await db.set('squads', userId, { userId, ids });
+            await db.set('squads', userId, { userId, ids: await squadIds(game, userId) });
             return 'Stammgruppe gespeichert.';
         }
         if (action === 'watch') {
-            const watch = clean(game);
-            check(
-                watch.split(',').length <= 20 && watch.split(',').every((v) => v.trim().length <= 60),
-                'Maximal 20 Spiele mit je 60 Zeichen.'
-            );
-            await db.set('watch', userId, { userId, game: watch });
+            await db.set('watch', userId, { userId, game: watchList(game) });
             return 'Spielalarm gespeichert.';
+        }
+        if (action === 'saveProfile') {
+            // Check every part first so a refused value saves nothing.
+            const color = clean(input.color);
+            check(!color || /^#?[0-9a-f]{6}$/i.test(color), 'Bitte eine Farbe als Hex-Code angeben.');
+            const watch = watchList(input.watch);
+            const ids = await squadIds(input.squad, userId);
+            await profiles.personal({ action: 'profile', userId, tags: input.tags, showStats: input.showStats, showTags: input.showTags });
+            if (color) await profiles.personal({ action: 'color', userId, color });
+            await db.set('watch', userId, { userId, game: watch });
+            await db.set('squads', userId, { userId, ids });
+            return 'Profil gespeichert.';
         }
         if (action === 'create') {
             const round = validate(input, check);
@@ -349,7 +368,7 @@ exports.register = function register(ctx) {
                 userId,
                 id,
                 kind: 'Spielrunde',
-                reason: group.game + ' (Leitung ' + group.host + ') ' + clean(input.reason)
+                reason: group.game + ' (Leitung ' + (group.players.find((p) => p.userId === group.host)?.name || group.host) + ') ' + clean(input.reason)
             });
         check(action === 'join' && group.players.length < group.size, 'Kein freier Platz.');
         check(!group.players.some((p) => p.userId === userId), 'Du bist schon dabei.');
@@ -408,6 +427,10 @@ exports.register = function register(ctx) {
         serial(async () => {
             const settings = await ctx.settings.get();
             const member = memberLookup();
+            const named = (rows) => Promise.all(rows.map(async (row) => {
+                const found = await member(row.userId);
+                return { ...row, name: found?.name || 'Unbekanntes Mitglied', avatar: found?.avatar || '' };
+            }));
             const games = await Promise.all((await active()).map(async (g) => ({
                 ...g,
                 ...describe(g),
@@ -442,8 +465,10 @@ exports.register = function register(ctx) {
                 role: !!settings.role,
                 rooms: !!settings.rooms,
                 reports: true,
-                bans: user.isAdmin ? await db.list('bans') : [],
-                inbox: user.isAdmin ? await db.list('reports') : []
+                colors: Object.entries(colors).map(([name, hex]) => ({ name, hex: '#' + hex })),
+                platforms: TAG_PLATFORMS,
+                bans: user.isAdmin ? await named(await db.list('bans')) : [],
+                inbox: user.isAdmin ? await named(await db.list('reports')) : []
             };
         })
     );

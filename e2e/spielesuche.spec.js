@@ -116,9 +116,14 @@ test('create and close a game through the member page', async ({ page }, info) =
     await expect(card).toHaveCount(0);
     await page.locator('[data-action=clear]').click();
     await expect(card).toBeVisible();
-    await card.getByText('Runde verwalten').click();
-    await card.getByText('Beenden', { exact: true }).click();
-    await page.locator('#confirmModal').getByRole('button', { name: 'Runde beenden' }).click();
+    await card.getByRole('button', { name: 'Verwalten' }).click();
+    const dialog = page.locator('#sg-manage');
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: '+10 Min.' }).click();
+    await expect(page.getByText('Runde verlängert.', { exact: true })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Runde beenden' }).click();
+    await dialog.getByRole('button', { name: 'Ja, Runde beenden' }).click();
+    await expect(dialog).toBeHidden();
     await expect(card).toHaveCount(0);
 });
 
@@ -138,12 +143,17 @@ test('save a preset as a personal template and edit the community profile', asyn
     await page.locator('#sg-library [data-action=save]').click();
     await expect(page.locator('#sg-templates')).toContainText('Meine Welt');
     await page.locator('[data-view=profile]').click();
-    await page.locator('#sg-tags').fill('Spieleabend');
-    await page.locator('#sg-profile [data-action=profile]').click();
-    await expect(page.locator('#sg-summary')).toContainText('Spieleabend');
+    await expect(page.locator('#sg-tag-fields input')).toHaveCount(5);
+    await page.getByLabel('Steam').fill('Spieleabend');
+    await expect(page.locator('#sg-dirty')).toHaveText('Ungespeicherte Änderungen');
+    await page.locator('#sg-colors [aria-label=Lila]').click();
+    await page.locator('#sg-profile [data-action=saveProfile]').click();
+    await expect(page.getByText('Profil gespeichert.', { exact: true })).toBeVisible();
+    await expect(page.locator('#sg-dirty')).toBeEmpty();
     await page.reload();
     await page.locator('[data-view=profile]').click();
-    await expect(page.locator('#sg-tags')).toHaveValue('Spieleabend');
+    await expect(page.getByLabel('Steam')).toHaveValue('Spieleabend');
+    await expect(page.locator('#sg-colors [aria-label=Lila]')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('navigation keeps drafts intact and separates moderation from the board', async ({ page }, info) => {
@@ -165,6 +175,45 @@ test('navigation keeps drafts intact and separates moderation from the board', a
     }
     await page.locator('#sg-new').click();
     await expect(page.locator('#sg-game')).toHaveValue('Testentwurf');
+    if (admin) {
+        await page.locator('#sg-nav [data-view=admin]').click();
+        await expect(page.locator('#sg-reports')).toContainText('Tom');
+        await expect(page.locator('#sg-bans')).toContainText('Dennis');
+        await expect(page.locator('#sg-bans')).not.toContainText('200000000000000016');
+    }
+});
+
+test('members rate the finished round on the board', async ({ page, isMobile }) => {
+    await loginAs(page, isMobile ? 'raider' : 'member');
+    await page.goto('/#p/spielesuche');
+    const card = page.locator('#sg-ratings article').filter({ hasText: 'Portal 2' });
+    await expect(card).toBeVisible();
+    if (!isMobile) await expect(card.getByText('Positiv bewertet')).toHaveCount(1);
+    await card.getByRole('button', { name: 'Mori (Admin) positiv bewerten' }).click();
+    await expect(page.getByText('Bewertung gespeichert.', { exact: true })).toBeVisible();
+    await expect(card.getByText('Positiv bewertet')).toHaveCount(isMobile ? 1 : 2);
+});
+
+test('details only inform and moderators manage a round in a dialog', async ({ page, isMobile }) => {
+    await loginAs(page, isMobile ? 'raider' : 'admin');
+    await page.goto('/#p/spielesuche');
+    const minecraft = page.locator('#sg-games article[data-game="dev-game-minecraft"]');
+    await minecraft.getByRole('button', { name: /Details/ }).click();
+    await expect(minecraft.locator('.sg-tools')).toBeVisible();
+    await expect(minecraft.locator('.sg-tools .avatar').first()).toBeVisible();
+    await expect(minecraft.locator('.sg-tools')).toContainText('Leitung');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await expect(minecraft.getByRole('button', { name: 'Moderieren' })).toHaveCount(isMobile ? 0 : 1);
+    if (isMobile) return;
+    // Kira leads, Mori (admin) plays along: moderation removes Jonas or bans, but cannot extend
+    await minecraft.getByRole('button', { name: 'Moderieren' }).click();
+    const dialog = page.locator('#sg-manage');
+    await expect(dialog.getByRole('heading', { name: /Minecraft moderieren/ })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Entfernen' })).toHaveCount(1);
+    await expect(dialog.getByRole('button', { name: 'Sperren' })).toHaveCount(2);
+    await expect(dialog.getByRole('button', { name: '+10 Min.' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
 });
 
 test('profile picks games and members by name, and keeps selections on reload', async ({ page, isMobile }) => {
@@ -174,13 +223,12 @@ test('profile picks games and members by name, and keeps selections on reload', 
     await profile.click();
     await page.locator('#sg-watch').fill('Stardew');
     await page.locator('#sg-watch-results').getByText('Stardew Valley').click();
-    await page.locator('[data-action=watch]').click();
-    await expect(page.getByText('Spielalarm gespeichert.', { exact: true })).toBeVisible();
     await page.locator('#sg-squad').fill('Mori');
     await page.locator('#sg-squad-results button').first().click();
     const saved = page.waitForResponse(r => r.url().endsWith('/spielesuche/play') && r.ok());
-    await page.locator('[data-action=squad]').click();
+    await page.locator('[data-action=saveProfile]').click();
     await saved;
+    await expect(page.getByText('Profil gespeichert.', { exact: true })).toBeVisible();
     await page.reload();
     await profile.click();
     await expect(page.locator('#sg-squad-selected')).toContainText('Mori');

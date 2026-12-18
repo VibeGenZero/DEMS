@@ -43,4 +43,7 @@ function vacancy(count, size) {
     return free + (free === 1 ? ' Platz frei' : ' Plätze frei');
 }
 
-module.exports = { describe, vacancy };
+// The five gamertag fields of the Discord form and the web profile (a Discord form holds at most five).
+const TAG_PLATFORMS = ['Steam', 'Epic Games', 'Battle.net', 'Riot Games', 'Xbox'];
+
+module.exports = { describe, vacancy, TAG_PLATFORMS };

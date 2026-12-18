@@ -67,7 +67,8 @@ function fixture(settings = {}, { avatar = '' } = {}) {
     });
     const play = (action, body = {}, id = 'alice') =>
         routes['/play']({ user: { id, name: id }, body: { action, ...body } });
-    return { snapshot: () => provider(), play, board: (id = 'alice') => routes['/board']({ user: { id } }), provider, dms };
+    const board = (id = 'alice', isAdmin = false) => routes['/board']({ user: { id, isAdmin } });
+    return { snapshot: () => provider(), play, board, provider, dms, routes };
 }
 
 test('everyone gets all template slots, 20 watches, color, unlimited server searches and Spotlight', async () => {
@@ -434,4 +435,37 @@ test('one DM rating saves several players and the board shows each vote', async 
     assert.equal((await board()).summary.score, 1);
     const [fresh] = (await board('carol')).history;
     assert.deepEqual(fresh.players.map(p => p.vote), [null, null, null]);
+});
+
+test('one profile save checks everything first, then stores tags, visibility, color, alarm and squad', async () => {
+    const { play, board } = fixture();
+    const base = { tags: 'Steam: alice', showStats: false, showTags: true, color: '#5865f2', watch: 'Portal', squad: '' };
+    await assert.rejects(play('saveProfile', { ...base, color: 'grün' }), /Hex-Code/);
+    await assert.rejects(play('saveProfile', { ...base, watch: Array.from({ length: 21 }, (_, i) => 'G' + i).join(',') }), /20 Spiele/);
+    await assert.rejects(play('saveProfile', { ...base, squad: 'bob' }), /Discord-IDs/);
+    let data = await board();
+    assert.equal(data.profile.tags || '', '');
+    assert.equal(data.watch, '');
+    assert.equal(await play('saveProfile', { ...base, tags: 'Steam: alice · Notiz', watch: 'Portal, Minecraft', squad: '123456789012345678' }), 'Profil gespeichert.');
+    data = await board();
+    assert.deepEqual([data.profile.tags, data.profile.showStats, data.profile.showTags, data.profile.color], ['Steam: alice · Notiz', false, true, '#5865F2']);
+    assert.equal(data.watch, 'Portal, Minecraft');
+    assert.deepEqual(data.squad, ['123456789012345678']);
+    assert.equal(data.colors.length, 10);
+    assert.deepEqual(data.colors[0], { name: 'Aqua', hex: '#1ABC9C' });
+    assert.deepEqual(data.platforms, ['Steam', 'Epic Games', 'Battle.net', 'Riot Games', 'Xbox']);
+    // Leaving the color out keeps the stored one
+    await play('saveProfile', { ...base, color: '' });
+    assert.equal((await board()).profile.color, '#5865F2');
+});
+
+test('the admin board names reporters and banned members with avatars', async () => {
+    const avatar = 'https://cdn.discordapp.com/avatars/1/a.png';
+    const { play, board, routes } = fixture({}, { avatar });
+    await play('feedback', { kind: 'Fehler', reason: 'Etwas klemmt' }, 'bob');
+    await routes['/ban']({ body: { target: '123456789012345678', reason: 'Spam' }, user: { id: 'alice', isAdmin: true } });
+    const data = await board('alice', true);
+    assert.deepEqual([data.inbox[0].name, data.inbox[0].avatar, data.inbox[0].text], ['bob', avatar, 'Etwas klemmt']);
+    assert.deepEqual([data.bans[0].name, data.bans[0].avatar, data.bans[0].reason], ['123456789012345678', avatar, 'Spam']);
+    assert.deepEqual((await board('bob')).bans, []);
 });

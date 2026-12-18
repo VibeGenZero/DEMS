@@ -139,8 +139,8 @@ Only in setup mode (afterwards 409 `Die Einrichtung ist bereits abgeschlossen.`)
 | Method | Path |
 |---|---|
 | GET | `/api/plugins/spielesuche/board` returns the roster (with `subtitle`, `facts`, `comment`, `vacancy`, `players[].avatar`), game templates, profile, squad members, ranking tables and open ratings (`history[].players[].vote`). Reports and bans are admin-only. |
-| GET | `/api/plugins/spielesuche/members?q=…` searches member names for the squad picker. It returns up to 20 results excluding the caller. |
-| POST | `/api/plugins/spielesuche/play` runs member actions with ownership and moderation checks. |
+| GET | `/api/plugins/spielesuche/members?q=…` searches member names for the squad picker and the admin member picker. It returns up to 20 results excluding the caller. |
+| POST | `/api/plugins/spielesuche/play` runs member actions with ownership and moderation checks; `saveProfile` (`tags`, `showTags`, `showStats`, `color`, `watch`, `squad`) checks every part before it stores any. `/board` also returns `colors` (the ten `/spielprofil farbe` presets), `platforms` (the five gamertag fields) and for admins `bans[]`/`inbox[]` with `name` and `avatar`. |
 | GET | `/api/plugins/spielesuche/statistics?days=30` (admin) |
 | POST | `/api/plugins/spielesuche/ban` (admin), `/api/plugins/spielesuche/export` and `/api/plugins/spielesuche/erase` (admin with reset password) |
 
