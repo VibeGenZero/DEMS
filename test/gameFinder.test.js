@@ -42,7 +42,7 @@ test('only fellow players can rate once per round', async () => {
     await assert.rejects(vote('a'));
 });
 
-function fixture(settings = {}) {
+function fixture(settings = {}, { avatar = '' } = {}) {
     const tables = {};
     const table = (key) => (tables[key] ||= new Map());
     const data = {
@@ -59,7 +59,7 @@ function fixture(settings = {}) {
         hooks: { on() {} },
         routes: { get: (k, fn, h) => (routes[k] = h), post: (k, fn, h) => (routes[k] = h) },
         settings: { get: async () => settings },
-        members: { get: async id => ({ id, name: id, avatar: '' }) },
+        members: { get: async id => ({ id, name: id, avatar }), search: async () => [] },
         audit: async () => {},
         discord: { groups: (fn) => (provider = fn), sendDM: async () => true },
         httpError: (_, msg) => new Error(msg)
@@ -235,4 +235,38 @@ test('management works before a room exists and rechecks ownership at confirmati
     assert.equal((await board()).games.length, 1);
     await run('confirmClose', 'bob', { roles: ['mod'] });
     assert.equal((await board()).games.length, 0);
+});
+
+test('shared labels split options from the note and describe vacancy', () => {
+    const { describe, vacancy } = require('../plugins/spielesuche/labels');
+    assert.deepEqual(describe({ platform: 'PC', note: 'Battle Royale – Squad bis zu 4 Spieler. · Modus: Battle Royale · Rolle: Support' }), {
+        subtitle: 'Battle Royale · PC',
+        facts: [{ name: 'Rolle', value: 'Support' }],
+        comment: 'Squad bis zu 4 Spieler.'
+    });
+    assert.deepEqual(describe({}), { subtitle: 'Alle Plattformen', facts: [], comment: '' });
+    const many = describe({ note: 'A: 1 · B: 2 · C: 3 · D: 4 · frei' });
+    assert.deepEqual(many.facts.map(f => f.name), ['A', 'B', 'C']);
+    assert.equal(many.comment, 'D: 4 · frei');
+    assert.equal(describe({ note: 'Infos unter https://example.test/a' }).comment, 'Infos unter https://example.test/a');
+    assert.equal(vacancy(1, 4), '3 Plätze frei');
+    assert.equal(vacancy(3, 4), '1 Platz frei');
+    assert.equal(vacancy(4, 4), 'Voll');
+});
+
+test('the Discord post and the board share the wording, the seat count and avatars', async () => {
+    const avatar = 'https://cdn.discordapp.com/avatars/1/a.png';
+    const { snapshot, play, board } = fixture({ board: 'board' }, { avatar });
+    await play('create', { game: 'Portal', size: 2, platform: 'PC', note: 'Modus: Koop · Mikro bitte' });
+    const [post] = await snapshot();
+    assert.equal(post.subtitle, 'Koop · PC');
+    assert.deepEqual(post.facts, []);
+    assert.equal(post.comment, 'Mikro bitte');
+    assert.equal(post.hostAvatar, avatar);
+    assert.equal(post.count, 1);
+    const [game] = (await board()).games;
+    assert.equal(game.subtitle, post.subtitle);
+    assert.equal(game.comment, post.comment);
+    assert.equal(game.vacancy, '1 Platz frei');
+    assert.equal(game.players[0].avatar, avatar);
 });

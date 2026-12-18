@@ -2,6 +2,7 @@ const { rate, count, rankings } = require('./community');
 const { randomUUID } = require('node:crypto');
 
 const { hour, iso, clean, durations, startTime, validate, post } = require('./game');
+const { describe, vacancy } = require('./labels');
 
 exports.register = function register(ctx) {
     const db = ctx.data;
@@ -15,6 +16,14 @@ exports.register = function register(ctx) {
         if (!ok) throw ctx.httpError(status, message);
     }
     const profiles = require('./profile').profiles(ctx, check);
+    // One lookup per member and request; unknown members keep the seat name.
+    function memberLookup() {
+        const seen = new Map();
+        return (id) => {
+            if (!seen.has(id)) seen.set(id, Promise.resolve().then(() => ctx.members.get(id)).catch(() => null));
+            return seen.get(id);
+        };
+    }
     async function spotlightReadyAt(group, settings) {
         if (!group || group.spotlight || !settings.spotlightCooldown) return null;
         const endedAt = group.boostUntil || (await db.get('spotlights', group.host))?.endedAt;
@@ -331,7 +340,8 @@ exports.register = function register(ctx) {
             serial(async () => {
                 if (input) return discord.handle(input);
                 const settings = await ctx.settings.get();
-                const posts = (await active()).map((g) => post(g, settings));
+                const member = memberLookup();
+                const posts = await Promise.all((await active()).map(async (g) => post(g, settings, (await member(g.host))?.avatar)));
                 if (settings.panel)
                     posts.push({
                         id: 'panel',
@@ -357,7 +367,13 @@ exports.register = function register(ctx) {
     ctx.routes.get('/board', { access: 'member' }, ({ user }) =>
         serial(async () => {
             const settings = await ctx.settings.get();
-            const games = await active();
+            const member = memberLookup();
+            const games = await Promise.all((await active()).map(async (g) => ({
+                ...g,
+                ...describe(g),
+                vacancy: vacancy(g.players.length, g.size),
+                players: await Promise.all(g.players.map(async (p) => ({ ...p, avatar: (await member(p.userId))?.avatar || '' })))
+            })));
             const squad = (await db.get('squads', user.id))?.ids || [];
             const history = (await db.list('history'))
                 .filter((r) => r.userId === user.id && Date.parse(r.until) > Date.now())

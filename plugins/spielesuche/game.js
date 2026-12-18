@@ -1,4 +1,5 @@
 const defaults = require('./presets.json');
+const { describe } = require('./labels');
 const hour = 3600000;
 const durations = { '10m': 10, '20m': 20, '30m': 30, '1h': 60, '3h': 180, '24h': 1440 };
 const shops = new Set([
@@ -56,11 +57,17 @@ function startTime(start, now, timezone = 'Europe/Berlin') {
     return Date.parse(start);
 }
 
-function post(g, settings) {
+// Only Discord CDN avatars can be shown as a thumbnail in a public post.
+const discordAvatar = (url) => (typeof url === 'string' && /^https:\/\/cdn\.discordapp\.com\//.test(url) ? url : '');
+
+function post(g, settings, hostAvatar = '') {
     const scheduled = Date.parse(g.start) > Date.now();
     const host = g.players.find((p) => p.userId === g.host);
     const stamp = (time) => '<t:' + Math.floor(Date.parse(time) / 1000) + ':f>';
     return {
+        ...describe(g),
+        count: g.players.length,
+        hostAvatar: discordAvatar(hostAvatar),
         id: g.id,
         channel: settings.board || '',
         rooms: !!settings.rooms && !scheduled,
