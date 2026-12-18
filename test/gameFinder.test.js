@@ -54,6 +54,7 @@ function fixture(settings = {}, { avatar = '' } = {}) {
     };
     let provider;
     const routes = {};
+    const dms = [];
     require('../plugins/spielesuche/server').register({
         data,
         hooks: { on() {} },
@@ -61,12 +62,12 @@ function fixture(settings = {}, { avatar = '' } = {}) {
         settings: { get: async () => settings },
         members: { get: async id => ({ id, name: id, avatar }), search: async () => [] },
         audit: async () => {},
-        discord: { groups: (fn) => (provider = fn), sendDM: async () => true },
+        discord: { groups: (fn) => (provider = fn), sendDM: async (to, message) => dms.push([to, message]) > 0 },
         httpError: (_, msg) => new Error(msg)
     });
     const play = (action, body = {}, id = 'alice') =>
         routes['/play']({ user: { id, name: id }, body: { action, ...body } });
-    return { snapshot: () => provider(), play, board: () => routes['/board']({ user: { id: 'alice' } }), provider };
+    return { snapshot: () => provider(), play, board: (id = 'alice') => routes['/board']({ user: { id } }), provider, dms };
 }
 
 test('everyone gets all template slots, 20 watches, color, unlimited server searches and Spotlight', async () => {
@@ -403,4 +404,34 @@ test('the manage menu is flat for the host, limited for moderators and refused t
     assert.deepEqual(ask.rows.flat().map(b => b[0]), ['cancelClose', 'confirmClose']);
     assert.match((await provider({ userId: 'alice', action: 'cancelClose', id: game.id })).title, /verwalten/);
     assert.equal(await provider({ userId: 'alice', action: 'reportSave', id: game.id, reason: 'Spam' }), 'Meldung gespeichert.');
+});
+
+test('one DM rating saves several players and the board shows each vote', async () => {
+    const { play, provider, board, dms } = fixture();
+    await play('create', { game: 'Portal', size: 4 });
+    const [{ id }] = (await board()).games;
+    for (const user of ['bob', 'carol', 'dave']) await play('join', { id }, user);
+    await play('close', { id });
+    await new Promise(setImmediate);
+    const dm = dms.find(([to]) => to === 'bob')[1];
+    assert.equal(dm.group.kind, 'rating');
+    assert.deepEqual(dm.group.players.map(p => p.userId), ['alice', 'carol', 'dave']);
+    assert.match(dm.text, /^### Runde beendet: Portal\nBewerte deine Mitspieler bis <t:\d+:R>/);
+    const bob = action => values => provider({ userId: 'bob', name: 'bob', action, id, values });
+    const first = await bob('rateUp')(['alice', 'carol']);
+    assert.deepEqual(first.rating, { id, players: [{ userId: 'dave', name: 'dave' }] });
+    assert.match(first.text, /2 positiv bewertet/);
+    await assert.rejects(bob('rateDown')(['mallory']), /Ungültiges Mitglied/);
+    await assert.rejects(bob('rateDown')([]), /Ungültiges Mitglied/);
+    await assert.rejects(provider({ userId: 'mallory', action: 'rateUp', id, values: ['alice'] }), /Bewertungsfrist/);
+    // alice was rated already: only dave counts
+    const done = await bob('rateDown')(['dave', 'alice']);
+    assert.deepEqual(done.rating.players, []);
+    assert.match(done.text, /1 negativ bewertet/);
+    assert.match(done.text, /alle Mitspieler bewertet/);
+    const [round] = (await board('bob')).history;
+    assert.deepEqual(round.players.map(p => [p.userId, p.vote]), [['alice', 1], ['carol', 1], ['dave', -1]]);
+    assert.equal((await board()).summary.score, 1);
+    const [fresh] = (await board('carol')).history;
+    assert.deepEqual(fresh.players.map(p => p.vote), [null, null, null]);
 });

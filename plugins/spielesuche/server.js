@@ -44,12 +44,13 @@ exports.register = function register(ctx) {
             group.players.length > 1 &&
             Date.parse(group.start) <= Date.now()
         ) {
+            const until = iso(Date.now() + 24 * hour);
             for (const p of group.players) {
                 await db.set('history', group.id + '_' + p.userId, {
                     userId: p.userId,
                     gameId: group.id,
                     game: group.game,
-                    until: iso(Date.now() + 24 * hour),
+                    until,
                     players: group.players.map(({ userId, name }) => ({ userId, name }))
                 });
                 void ctx.discord.sendDM(p.userId, {
@@ -60,10 +61,8 @@ exports.register = function register(ctx) {
                             .filter((v) => v.userId !== p.userId)
                             .sort((a, b) => Number(b.userId === group.host) - Number(a.userId === group.host))
                     },
-                    text:
-                        'Runde beendet: ' +
-                        group.game +
-                        '. Bewerte deine Mitspieler innerhalb von 24 Stunden in der Spielesuche.'
+                    text: ratingHead(group.game) +
+                        '\nBewerte deine Mitspieler bis ' + stamp(until) + '. Jede Person einmal, positiv oder negativ.'
                 });
             }
         }
@@ -127,6 +126,37 @@ exports.register = function register(ctx) {
         if ((await ctx.settings.get()).log)
             await ctx.discord.sendChannelMessage('log', { text: 'Meldung von ' + userId + ': ' + text });
         return 'Meldung gespeichert.';
+    }
+    const stamp = (time) => '<t:' + Math.floor(Date.parse(time) / 1000) + ':R>';
+    const ratingHead = (game) => '### Runde beendet: ' + game;
+    // Fellow players a member has not rated yet, in the order of the round.
+    async function unrated(gameId, userId, players) {
+        const open = [];
+        for (const p of players) {
+            if (p.userId !== userId && !(await db.get('votes', gameId + '_' + userId + '_' + p.userId))) {
+                open.push({ userId: p.userId, name: p.name });
+            }
+        }
+        return open;
+    }
+    // One vote, then a reputation warning to the log channel when the target drops below the threshold.
+    async function vote(group, userId, target, score, settings) {
+        try {
+            await rate(db, group, userId, target, score);
+        } catch {
+            throw ctx.httpError(400, 'Nur eine Bewertung pro Mitspieler ab Spielbeginn möglich.');
+        }
+        if (settings.threshold < 0 && settings.log) {
+            const { score: total } = await profiles.visible(target);
+            const alert = await db.get('alerts', target);
+            if (total <= settings.threshold && !(Date.parse(alert?.until) > Date.now())) {
+                await db.set('alerts', target, { userId: target, until: iso(Date.now() + 24 * hour) });
+                await ctx.discord.sendChannelMessage('log', {
+                    group: { kind: 'alert', id: target },
+                    text: 'Rufwarnung: <@' + target + '> hat ' + total + ' Punkte. Bitte prüfen.'
+                });
+            }
+        }
     }
     async function act(input, admin = false) {
         let { userId, name, action, id, game, start, target, invite } = input;
@@ -244,30 +274,40 @@ exports.register = function register(ctx) {
             }
             return 'Runde erstellt.';
         }
-        if (action === 'up' || action === 'down') {
+        if (['up', 'down', 'rateUp', 'rateDown'].includes(action)) {
             if (!group) {
                 const last = await db.get('history', id + '_' + userId);
                 check(last && last.gameId === id && Date.parse(last.until) > Date.now(), 'Bewertungsfrist abgelaufen.');
                 group = { ...last, id, start: iso(0) };
             }
-            check(typeof target === 'string', 'Ungültiges Mitglied.');
-            try {
-                await rate(db, group, userId, target, action === 'up' ? 1 : -1);
-            } catch {
-                throw ctx.httpError(400, 'Nur eine Bewertung pro Mitspieler ab Spielbeginn möglich.');
+            const score = action === 'up' || action === 'rateUp' ? 1 : -1;
+            if (action === 'up' || action === 'down') {
+                check(typeof target === 'string', 'Ungültiges Mitglied.');
+                await vote(group, userId, target, score, settings);
+                return 'Bewertung gespeichert.';
             }
-            if (settings.threshold < 0 && settings.log) {
-                const { score } = await profiles.visible(target);
-                const alert = await db.get('alerts', target);
-                if (score <= settings.threshold && !(Date.parse(alert?.until) > Date.now())) {
-                    await db.set('alerts', target, { userId: target, until: iso(Date.now() + 24 * hour) });
-                    await ctx.discord.sendChannelMessage('log', {
-                        group: { kind: 'alert', id: target },
-                        text: 'Rufwarnung: ' + target + ' hat ' + score + ' Punkte. Bitte prüfen.'
-                    });
-                }
+            // A DM menu sends several players at once; already rated ones are skipped.
+            const targets = Array.isArray(input.values) ? input.values : [];
+            check(
+                targets.length > 0 && targets.length <= 25 &&
+                    targets.every((t) => t !== userId && group.players.some((p) => p.userId === t)),
+                'Ungültiges Mitglied.'
+            );
+            let saved = 0;
+            for (const t of targets) {
+                if (await db.get('votes', id + '_' + userId + '_' + t)) continue;
+                await vote(group, userId, t, score, settings);
+                saved++;
             }
-            return 'Bewertung gespeichert.';
+            const players = await unrated(id, userId, group.players);
+            return {
+                rating: { id, players },
+                text: [
+                    ratingHead(group.game),
+                    saved + ' ' + (score > 0 ? 'positiv' : 'negativ') + ' bewertet.',
+                    players.length ? 'Noch offen: ' + players.length + '.' : 'Danke, du hast alle Mitspieler bewertet.'
+                ].join('\n')
+            };
         }
         check(group, 'Diese Runde ist vorbei.');
         if (['voice', 'endVoice', 'kick', 'spotlight', 'extend'].includes(action)) {
@@ -375,9 +415,17 @@ exports.register = function register(ctx) {
                 players: await Promise.all(g.players.map(async (p) => ({ ...p, avatar: (await member(p.userId))?.avatar || '' })))
             })));
             const squad = (await db.get('squads', user.id))?.ids || [];
-            const history = (await db.list('history'))
+            const history = await Promise.all((await db.list('history'))
                 .filter((r) => r.userId === user.id && Date.parse(r.until) > Date.now())
-                .sort((a, b) => b.until.localeCompare(a.until));
+                .sort((a, b) => b.until.localeCompare(a.until))
+                .map(async (r) => ({
+                    ...r,
+                    players: await Promise.all(r.players.filter((p) => p.userId !== user.id).map(async (p) => ({
+                        ...p,
+                        avatar: (await member(p.userId))?.avatar || '',
+                        vote: (await db.get('votes', r.gameId + '_' + user.id + '_' + p.userId))?.score ?? null
+                    })))
+                })));
             return {
                 games,
                 spotlightReadyAt: await spotlightReadyAt(games.find((g) => g.host === user.id), settings),

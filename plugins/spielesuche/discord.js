@@ -238,7 +238,7 @@ function discord(ctx, { check, active, profiles, act, ban, remove, feedback, spo
             case 'restart':
                 return { refresh: true, text: 'Interface wird aktualisiert.' };
             default:
-                return play(action, { id, target: input.value || input.target, duration: input.duration });
+                return play(action, { id, target: input.value || input.target, values: input.values, duration: input.duration });
         }
     }
     return { handle, commands };

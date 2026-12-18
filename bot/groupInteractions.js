@@ -2,6 +2,7 @@ const { MessageFlags } = require('discord.js');
 const { state } = require('./client');
 const { getTimezone } = require('../utils/timezone');
 const { reply, preview, published } = require('./groupViews');
+const { groupMessage } = require('../plugin-sdk/discord');
 
 const row = (components) => ({ type: 1, components });
 const field = (custom_id, label, { style = 1, max = 100, required = false, value, placeholder } = {}) =>
@@ -26,6 +27,9 @@ const MODALS = {
         field('reason', 'Was ist los?', { style: 2, max: 1000, required: true })
     ] })
 };
+// Actions a DM may send: the invite, old rating buttons and the rating menus.
+const DIRECT = ['join', 'up', 'down', 'rateUp', 'rateDown'];
+const RATING = ['rateUp', 'rateDown'];
 const SUBMITTED = { customSave: ['game', 'platform', 'size', 'note'], detailsSave: ['platform', 'note', 'shop', 'start'] };
 // The form opens at once; a slow prefill only costs the prefilled values.
 const PREFILL_MS = 1500;
@@ -68,7 +72,7 @@ async function handle(interaction, providers, sync, joinedRoom, postedLink) {
     const [prefix, plugin, action, id, target] = (interaction.customId || '').split(':');
     if (!slash && prefix !== 'group') return false;
     const direct = !interaction.guildId;
-    if (direct && (slash || !['join', 'up', 'down'].includes(action))) return false;
+    if (direct && (slash || !DIRECT.includes(action))) return false;
     const provider = providers().find((p) =>
         slash ? p.commands.some((c) => c.name === interaction.commandName) : p.id === plugin
     );
@@ -129,7 +133,8 @@ async function handle(interaction, providers, sync, joinedRoom, postedLink) {
             });
             return true;
         }
-        if (interaction.message?.flags?.has?.(MessageFlags.Ephemeral)) await interaction.deferUpdate();
+        // Menus in a private answer or a rating DM change their own message.
+        if (interaction.message?.flags?.has?.(MessageFlags.Ephemeral) || (direct && RATING.includes(action))) await interaction.deferUpdate();
         else await interaction.deferReply({ flags: MessageFlags.Ephemeral });
         const member = direct
             ? await state.client.guilds.cache.get(process.env.DISCORD_GUILD_ID).members.fetch(interaction.user.id)
@@ -190,9 +195,10 @@ async function handle(interaction, providers, sync, joinedRoom, postedLink) {
             result = result.reset ? 'Spielesuche zurückgesetzt und deaktiviert. Richte sie unter System → Plugins neu ein.' : 'Einstellungen gespeichert.';
         }
         // joinedRoom and postedLink reconcile on their own; a preview changes nothing yet.
-        const needsSync = !result.roomFor && !result.preview && !(result.published && postedLink);
+        const needsSync = !result.roomFor && !result.preview && !result.rating && !(result.published && postedLink);
         let payload;
-        if (result.preview) payload = preview(result, provider.id);
+        if (result.rating) payload = groupMessage(provider.id, result.text, null, { kind: 'rating', ...result.rating });
+        else if (result.preview) payload = preview(result, provider.id);
         else if (result.published) {
             const url = postedLink ? await postedLink(provider.id, result.published).catch(() => null) : null;
             payload = published(result, url, provider.id);

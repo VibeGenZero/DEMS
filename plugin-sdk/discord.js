@@ -10,7 +10,8 @@
  * `allowedMentions: { parse: [] }`, so plugin text never pings anyone.
  * Refusals answer `false` and log one warning; only a missing permission throws.
  */
-const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require('discord.js');
+const { DEMS_ACCENT } = require('../bot/layout');
 const { buildSiteUrl } = require('../utils/eventUrl');
 const { getTimezone } = require('../utils/timezone');
 const { PluginPermissionError, PluginDataError } = require('./errors');
@@ -135,6 +136,41 @@ function buildPayload(text, link) {
     return { content: text, components, allowedMentions: { parse: [] } };
 }
 
+const RATING_MAX = 25;
+
+/**
+ * Message of an official group search (`discord:groups`) as Components V2:
+ * the text in a container, then the kind's controls. A rating offers two
+ * multi-selects for up to 25 fellow players; without players it is text only.
+ *
+ * @param {string} pluginId -> Plugin id for the custom ids.
+ * @param {string} text -> Checked message text.
+ * @param {{ label: string, url: string }|null} link -> Checked DEMS link or null.
+ * @param {{ kind?: string, id: string, players?: Array<{ userId: string, name: string }> }|null} group
+ * @returns {Object} -> Payload for `user.send` or `channel.send`.
+ */
+function groupMessage(pluginId, text, link, group) {
+    if (!group) return buildPayload(text, link);
+    const id = action => ['group', pluginId, action, group.id].join(':');
+    const button = (action, label, style) => ({ type: 2, style, label, custom_id: id(action) });
+    const body = [{ type: 10, content: text }];
+    const buttons = [];
+    if (group.kind === 'invite') buttons.push(button('join', 'Dabei', ButtonStyle.Success));
+    if (group.kind === 'alert') buttons.push(button('modBan', 'Sperren', ButtonStyle.Danger), button('ignore', 'Ignorieren', ButtonStyle.Secondary));
+    if (group.kind === 'rating') {
+        const options = (group.players || []).filter(p => isSnowflake(p.userId)).slice(0, RATING_MAX)
+            .map(p => ({ label: String(p.name || 'Mitglied').slice(0, 100), value: p.userId }));
+        if (options.length) {
+            for (const [action, placeholder] of [['rateUp', 'Positiv bewerten …'], ['rateDown', 'Negativ bewerten …']]) {
+                body.push({ type: 1, components: [{ type: 3, custom_id: id(action), placeholder, min_values: 1, max_values: options.length, options }] });
+            }
+        }
+    }
+    if (link) buttons.push({ type: 2, style: ButtonStyle.Link, label: link.label, url: link.url });
+    if (buttons.length) body.push({ type: 1, components: buttons });
+    return { flags: MessageFlags.IsComponentsV2, components: [{ type: 17, accent_color: DEMS_ACCENT, components: body }], allowedMentions: { parse: [] } };
+}
+
 const POST_NOT_DELIVERED = 'Die Kanalnachricht wurde nicht gesendet (der Bot ist nicht bereit oder der Kanal ist nicht erreichbar).';
 const DM_NOT_DELIVERED = 'Die Direktnachricht wurde nicht zugestellt (DM-Benachrichtigungen sind ausgeschaltet oder das Mitglied ist nicht erreichbar).';
 
@@ -189,17 +225,10 @@ function createDiscordApi({
         if (!granted.has(permission)) throw new PluginPermissionError(permission);
     }
 
-    function payload(text,link,group) {
-        const message = buildPayload(text,link);
-        if (!group || !official || !granted.has('discord:groups') || !/^[a-zA-Z0-9-]{1,36}$/.test(group.id)) return message;
-        const row = (...buttons) => new ActionRowBuilder().addComponents(buttons.map(([action,label,style,target=''])=>
-            new ButtonBuilder().setStyle(style).setLabel(label.slice(0,80))
-                .setCustomId(['group',pluginId,action,group.id,target].join(':'))));
-        if (group.kind==='invite') message.components=[row(['join','Dabei',ButtonStyle.Success])];
-        if (group.kind==='alert') message.components=[row(['modBan','Sperren',ButtonStyle.Danger],['ignore','Ignorieren',ButtonStyle.Secondary])];
-        if (group.kind==='rating') message.components=group.players.slice(0,4).filter(p=>isSnowflake(p.userId)).map(p=>
-            row(['up','+1 '+p.name,ButtonStyle.Success,p.userId],['down','−1 '+p.name,ButtonStyle.Danger,p.userId]));
-        return message;
+    // Group controls only for official plugins with discord:groups; everyone else sends text and a link.
+    function payload(text, link, group) {
+        const allowed = group && official && granted.has('discord:groups') && /^[a-zA-Z0-9-]{1,36}$/.test(group.id);
+        return allowed ? groupMessage(pluginId, text, link, group) : buildPayload(text, link);
     }
 
     /** Take from the budget; a refusal warns at most once per window and kind. */
@@ -373,4 +402,4 @@ function createDiscordApi({
     };
 }
 
-module.exports = { createMessageLimiter, createDiscordApi, isDemsUrl };
+module.exports = { createMessageLimiter, createDiscordApi, isDemsUrl, groupMessage };

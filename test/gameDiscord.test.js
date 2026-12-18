@@ -531,3 +531,53 @@ test('the jump link after publishing points at the stored post', async () => {
         await deleteDoc(ref);
     }
 });
+
+test('group DMs are Components V2: invite, warning and a rating for up to 25 players', () => {
+    const { groupMessage } = require('../plugin-sdk/discord');
+    const players = Array.from({ length: 30 }, (_, i) => ({ userId: String(100000000000000000n + BigInt(i)), name: 'Spieler ' + i }));
+    const rating = groupMessage('spielesuche', '### Runde beendet: Portal', null, { kind: 'rating', id: 'game', players });
+    assertV2(rating);
+    const selects = walk(rating.components).filter(c => c.type === 3);
+    assert.deepEqual(selects.map(s => [s.custom_id, s.placeholder, s.min_values, s.max_values, s.options.length]), [
+        ['group:spielesuche:rateUp:game', 'Positiv bewerten …', 1, 25, 25],
+        ['group:spielesuche:rateDown:game', 'Negativ bewerten …', 1, 25, 25]
+    ]);
+    assert.equal(selects[0].options[0].label, 'Spieler 0');
+    assert.match(textOf(rating), /Runde beendet: Portal/);
+    const finished = groupMessage('spielesuche', 'Danke', null, { kind: 'rating', id: 'game', players: [] });
+    assert.equal(walk(finished.components).some(c => c.type === 3), false);
+    const invite = groupMessage('spielesuche', 'Alice sucht Mitspieler', { label: 'Zur Seite', url: 'https://dems.test/x' }, { kind: 'invite', id: 'k' });
+    assertV2(invite);
+    assert.deepEqual(buttonsOf(invite).map(b => b.label), ['Dabei', 'Zur Seite']);
+    const alert = groupMessage('spielesuche', 'Rufwarnung', null, { kind: 'alert', id: '123456789012345678' });
+    assert.deepEqual(buttonsOf(alert).map(b => b.custom_id), ['group:spielesuche:modBan:123456789012345678', 'group:spielesuche:ignore:123456789012345678']);
+    assert.deepEqual(groupMessage('spielesuche', 'Nur Text', null, null), { content: 'Nur Text', components: [], allowedMentions: { parse: [] } });
+});
+
+test('a rating in a DM updates that message and passes every chosen player', async t => {
+    const { handle } = require('../bot/groupInteractions');
+    const guildId = process.env.DISCORD_GUILD_ID;
+    const original = client.guilds.cache.get(guildId);
+    t.after(() => original ? client.guilds.cache.set(guildId, original) : client.guilds.cache.delete(guildId));
+    client.guilds.cache.set(guildId, { members: { fetch: async id => ({ roles: { cache: new Map() }, displayName: id }) } });
+    const inputs = [];
+    const provider = { id: 'spielesuche', commands: [], provide: async input => {
+        inputs.push(input);
+        return { rating: { id: 'game', players: [{ userId: '200000000000000000', name: 'Carol' }] }, text: '### Runde beendet: Portal\n2 positiv bewertet.' };
+    } };
+    const i = createFakeInteraction({ kind: 'select', customId: 'group:spielesuche:rateUp:game', userId, values: ['300000000000000000', '400000000000000000'] });
+    i.guildId = null;
+    i.message = { flags: { has: () => false } };
+    assert.equal(await handle(i, () => [provider], async () => {}, async () => null), true);
+    assert.equal(i.calls[0][0], 'deferUpdate');
+    assert.deepEqual(inputs[0].values, ['300000000000000000', '400000000000000000']);
+    assert.equal(inputs[0].action, 'rateUp');
+    const payload = i.calls.at(-1)[1];
+    assertV2(payload);
+    assert.match(textOf(payload), /2 positiv bewertet/);
+    assert.deepEqual(walk(payload.components).filter(c => c.type === 3).map(s => s.options.map(o => o.value)),
+        [['200000000000000000'], ['200000000000000000']]);
+    const other = createFakeInteraction({ kind: 'button', customId: 'group:spielesuche:manage:game', userId });
+    other.guildId = null;
+    assert.equal(await handle(other, () => [provider], async () => {}, async () => null), false);
+});
