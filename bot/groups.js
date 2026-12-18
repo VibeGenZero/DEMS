@@ -12,7 +12,7 @@ function commands() {
     return providers().flatMap((p) => p.commands);
 }
 function handleGroup(interaction) {
-    return interactions.handle(interaction, providers, syncGroups, joinedRoom);
+    return interactions.handle(interaction, providers, syncGroups, joinedRoom, postedLink);
 }
 
 // A join may overlap the periodic sync. Wait for that pass, then reconcile
@@ -24,6 +24,16 @@ async function joinedRoom(plugin, id, userId) {
     const record = (await getDoc(doc(db, 'discordGroups', plugin + '_' + id))).data();
     if (!record?.textId || record.deleteTextAt || !record.members?.split(',').includes(userId)) return null;
     return record.textId;
+}
+
+// After publishing, wait for the post and link to it from the private answer.
+async function postedLink(plugin, id) {
+    if (!state.isReady) return null;
+    if (inFlight) await inFlight;
+    await syncGroups();
+    const record = (await getDoc(doc(db, 'discordGroups', plugin + '_' + id))).data();
+    if (!record?.message || !record.channel) return null;
+    return 'https://discord.com/channels/' + process.env.DISCORD_GUILD_ID + '/' + record.channel + '/' + record.message;
 }
 
 async function ignoreMissing(fn) {
@@ -357,4 +367,4 @@ async function runSync(refresh) {
     }
 }
 
-module.exports = { commands, handleGroup, syncGroups, reconcile, permissionFailures };
+module.exports = { commands, handleGroup, syncGroups, reconcile, permissionFailures, postedLink };

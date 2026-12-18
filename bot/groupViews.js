@@ -146,7 +146,7 @@ function endedPost(saved) {
  */
 function panel(group) {
     const prefix = prefixOf(group.plugin);
-    const buttons = [['editTags', 'Gamertags', 2]];
+    const buttons = [['customGame', 'Eigenes Spiel', 1], ['editTags', 'Gamertags', 2]];
     if (group.role) buttons.push(['role', 'Rolle erhalten', 2], ['unrole', 'Rolle abgeben', 2]);
     const target = group.board ? '<#' + group.board + '>' : 'der Übersicht';
     return v2([container(DEMS_ACCENT, [
@@ -200,8 +200,67 @@ function chatClosed(deleteAt) {
 }
 
 /**
+ * Preview of a new round: the post as it will look, then menus for the mode
+ * options, seats, start and duration, and the publish buttons.
+ *
+ * @param {Object} result -> Provider preview (`preview: true`, `round`, `options`, `seats`, `starts`, `durations`).
+ * @param {string} plugin -> Plugin id for the custom ids.
+ * @returns {{ flags: number, components: Array, allowedMentions: Object }}
+ */
+function preview(result, plugin) {
+    const prefix = prefixOf(plugin);
+    const { id, round } = result;
+    const when = round.scheduled ? 'Start ' + stamp(round.start, 'f') + ' (' + stamp(round.start, 'R') + ')' : 'startet sofort';
+    const lines = ['**' + round.vacancy + '** · ' + when + ' · Dauer ' + round.length];
+    const facts = (round.facts || []).map(f => '**' + escapeMarkdown(f.name) + '** ' + escapeMarkdown(f.value)).join(' · ');
+    if (facts) lines.push(facts);
+    const shop = round.shop ? '[Zum Shop](<' + new URL(round.shop).href + '>)' : '';
+    const note = [round.comment && '**Hinweis** ' + escapeMarkdown(round.comment), shop].filter(Boolean).join(' · ');
+    if (note) lines.push(note);
+    const header = 'Vorschau · Spielersuche · ' + (round.scheduled ? 'Geplant' : 'Läuft');
+    const picked = (options, value) => options.map(item => ({ ...item, default: item.value === String(value) }));
+    const seats = Array.from({ length: 24 }, (_, i) => choice(String(i + 2) + ' Plätze', i + 2));
+    if (result.seats > 25) seats.push(choice(result.seats + ' Plätze', result.seats));
+    return v2([
+        container(round.scheduled ? BLURPLE : TEAL, [
+            heading(header, escapeMarkdown(round.game), escapeMarkdown(round.subtitle || ''), round.hostAvatar),
+            separator(),
+            ...lines.map(text)
+        ]),
+        ...(result.options || []).map((option, i) =>
+            select(prefix + 'choice:' + id + ':' + i, option.name + ' wählen …', picked(option.choices.map(v => choice(v, v)), option.value))),
+        select(prefix + 'capacity:' + id, 'Plätze', picked(seats, result.seats)),
+        select(prefix + 'startAt:' + id, 'Start', picked(result.starts.map(s => choice(s.label, s.value)), result.start)),
+        select(prefix + 'length:' + id, 'Dauer', picked(result.durations.map(d => choice(d.label, d.value)), result.duration)),
+        row([
+            button(prefix, ['confirm', 'Veröffentlichen', 3], id),
+            button(prefix, ['details', 'Details …', 2], id),
+            button(prefix, ['cancel', 'Abbrechen', 2], id)
+        ])
+    ]);
+}
+
+/**
+ * Answer after publishing: link to the post and the management menu.
+ *
+ * @param {{ published: string, scheduled: boolean }} result -> Provider result.
+ * @param {string|null} url -> Jump link to the post, null when it is not posted yet.
+ * @param {string} plugin -> Plugin id for the custom ids.
+ * @returns {{ flags: number, components: Array, allowedMentions: Object }}
+ */
+function published(result, url, plugin) {
+    const buttons = [...(url ? [link('Zum Post', url)] : []), button(prefixOf(plugin), ['manage', 'Verwalten', 2], result.published)];
+    return v2([container(result.scheduled ? BLURPLE : TEAL, [
+        text('### Runde veröffentlicht\n' + (result.scheduled
+            ? 'Mitglieder können sich jetzt voranmelden. Zum Start erinnert der Bot alle.'
+            : 'Mitglieder können jetzt beitreten.') + '\nÄndern oder beenden kannst du sie jederzeit über „Verwalten“.'),
+        row(buttons)
+    ])]);
+}
+
+/**
  * Ephemeral reply to an interaction: a string or the provider's result object
- * (`title`, `text`, `buttons`, `guests`, `join`, `options`).
+ * (`title`, `text`, `buttons` (one row), `rows` (several), `guests`, `join`, `options`).
  *
  * @param {string|Object} result -> Provider result.
  * @param {string} plugin -> Plugin id for the custom ids.
@@ -213,9 +272,12 @@ function reply(result, plugin) {
     const body = [];
     if (result.title) body.push(text('### ' + escapeMarkdown(result.title)));
     if (result.text) body.push(text(fitText(result.text, 3000)));
-    if (result.buttons?.length) body.push(row(result.buttons.map(b => button(prefix, b, result.id))));
+    for (const buttons of [result.buttons, ...(result.rows || [])]) {
+        if (buttons?.length) body.push(row(buttons.map(b => button(prefix, b, result.id))));
+    }
     for (let i = 0; i < (result.guests || []).length; i += 25) {
-        body.push(select(prefix + 'kick:' + result.id + ':' + i, 'Mitglied entfernen · ' + (i + 1) + '–' + Math.min(i + 25, result.guests.length),
+        const range = result.guests.length > 25 ? ' · ' + (i + 1) + '–' + Math.min(i + 25, result.guests.length) : '';
+        body.push(select(prefix + 'kick:' + result.id + ':' + i, 'Teilnehmer entfernen …' + range,
             result.guests.slice(i, i + 25).map(guest => choice(guest.name || guest.id, guest.id))));
     }
     if (result.join) body.push(...menus(prefix, 'chooseJoin', result.join.map(g => choice(g.label, g.id))));
@@ -228,4 +290,4 @@ function reply(result, plugin) {
     return v2([container(result.accent ?? DEMS_ACCENT, body)]);
 }
 
-module.exports = { post, endedPost, panel, controls, reminder, chatClosed, reply, text, GREY };
+module.exports = { post, endedPost, panel, controls, reminder, chatClosed, preview, published, reply, text, GREY };

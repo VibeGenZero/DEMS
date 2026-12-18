@@ -63,9 +63,12 @@ test('registration, slash preview, confirmation, AI scope and disable use the re
     assertV2(preview);
     assert.match(textOf(preview), /Portal/);
     const created = await send('button', buttonsOf(preview).find(b => b.label === 'Veröffentlichen').custom_id);
-    assert.match(textOf(created), /erstellt/);
-    assert.match(textOf(created), /\/runde verwalten/);
+    assertV2(created);
+    assert.match(textOf(created), /Runde veröffentlicht/);
     const [post] = await host.groupProviders()[0].provide();
+    assert.ok(buttonsOf(created).some(b => b.label === 'Verwalten' && b.custom_id === 'group:spielesuche:manage:' + post.id));
+    // No board channel in this setup: the answer has no jump link yet.
+    assert.equal(buttonsOf(created).some(b => b.label === 'Zum Post'), false);
     assert.deepEqual(post.members, [userId]);
     const manage = await send('button', 'group:spielesuche:manage:' + post.id);
     assert.match(textOf(manage), /Portal verwalten/);
@@ -236,7 +239,7 @@ test('the game interface separates catalog ranges and preserves preset indices',
     assert.equal(menus.length, 2);
     assert.match(menus[1].placeholder, /N.*Z/);
     assert.equal(menus[1].options[0].value, '0');
-    assert.deepEqual(buttonsOf(payload).map(b => b.label), ['Gamertags', 'Rolle erhalten', 'Rolle abgeben']);
+    assert.deepEqual(buttonsOf(payload).map(b => b.label), ['Eigenes Spiel', 'Gamertags', 'Rolle erhalten', 'Rolle abgeben']);
     assert.doesNotMatch(JSON.stringify(payload), /premium/i);
 });
 
@@ -459,4 +462,72 @@ test('slash commands pass subcommand groups and open modals before deferring', a
         assert.match(i.calls[0][1].title, title);
     }
     assert.equal(inputs.length, 1);
+});
+
+test('menus update in place, the post opens new private replies and modals come before deferring', async () => {
+    const { handle } = require('../bot/groupInteractions');
+    const inputs = [];
+    let answer = { id: 'draft', preview: true, round: { game: 'Portal', size: 4, vacancy: '3 Plätze frei', subtitle: 'PC',
+        start: new Date().toISOString(), length: '3 Std.' }, options: [], seats: 4, start: 'now',
+        starts: [{ value: 'now', label: 'Sofort' }], duration: '3h', durations: [{ value: '3h', label: '3 Std.' }] };
+    const provider = { id: 'spielesuche', commands: [], provide: async input => { inputs.push(input); return answer; } };
+    const ephemeral = { flags: { has: flag => flag === MessageFlags.Ephemeral } };
+    const click = (kind, customId, message, extra = {}) => {
+        const i = createFakeInteraction({ kind, customId, userId, roles: [], ...extra });
+        i.guildId = process.env.DISCORD_GUILD_ID;
+        i.message = message;
+        return i;
+    };
+    const run = i => handle(i, () => [provider], async () => {}, async () => null, async () => 'https://discord.com/channels/1/2/3');
+    const select = click('select', 'group:spielesuche:startAt:draft', ephemeral, { values: ['+15m'] });
+    await run(select);
+    assert.equal(select.calls[0][0], 'deferUpdate');
+    assert.equal(inputs.at(-1).value, '+15m');
+    assertV2(select.calls.at(-1)[1]);
+    assert.ok(buttonsOf(select.calls.at(-1)[1]).some(b => b.label === 'Veröffentlichen'));
+    const fromPost = click('button', 'group:spielesuche:manage:game', { flags: { has: () => false } });
+    answer = { id: 'game', title: 'Portal verwalten', text: 'Läuft', rows: [[['close', 'Runde beenden', 4]]] };
+    await run(fromPost);
+    assert.equal(fromPost.calls[0][0], 'deferReply');
+    assert.equal(fromPost.calls[0][1].flags, MessageFlags.Ephemeral);
+    assert.match(textOf(fromPost.calls.at(-1)[1]), /Portal verwalten/);
+    answer = { published: 'game', scheduled: false };
+    const confirm = click('button', 'group:spielesuche:confirm:draft', ephemeral);
+    await run(confirm);
+    const published = confirm.calls.at(-1)[1];
+    assert.deepEqual(buttonsOf(published).map(b => b.label), ['Zum Post', 'Verwalten']);
+    assert.equal(buttonsOf(published)[0].url, 'https://discord.com/channels/1/2/3');
+    const count = inputs.length;
+    answer = { platform: 'PC', note: 'Mikro', shop: '', start: '' };
+    for (const [customId, title, message] of [['group:spielesuche:details:draft', /Details/, ephemeral],
+        ['group:spielesuche:customGame:', /Eigenes Spiel/, { flags: { has: () => false } }],
+        ['group:spielesuche:report:game', /melden/, { flags: { has: () => false } }]]) {
+        const i = click('button', customId, message);
+        await run(i);
+        assert.equal(i.calls[0][0], 'showModal');
+        assert.match(i.calls[0][1].title, title);
+    }
+    const details = click('button', 'group:spielesuche:details:draft', ephemeral);
+    await run(details);
+    assert.equal(details.calls[0][1].components[0].components[0].value, 'PC');
+    assert.equal(inputs.length, count + 2);
+    const modal = click('modal', 'group:spielesuche:detailsSave:draft', ephemeral);
+    modal.fields.getTextInputValue = key => ({ platform: 'Xbox', note: '', shop: '', start: '+1h' })[key];
+    answer = { id: 'draft', title: 'x', text: 'y' };
+    await run(modal);
+    assert.equal(modal.calls[0][0], 'deferUpdate');
+    assert.deepEqual(inputs.at(-1).fields, { platform: 'Xbox', note: '', shop: '', start: '+1h' });
+});
+
+test('the jump link after publishing points at the stored post', async () => {
+    const { db, doc, setDoc, deleteDoc } = require('../firebaseAdmin');
+    const ref = doc(db, 'discordGroups', 'spielesuche_linked');
+    await setDoc(ref, { message: '555555555555555555', channel: '666666666666666666' });
+    try {
+        assert.equal(await groups.postedLink('spielesuche', 'linked'),
+            'https://discord.com/channels/' + process.env.DISCORD_GUILD_ID + '/666666666666666666/555555555555555555');
+        assert.equal(await groups.postedLink('spielesuche', 'unknown'), null);
+    } finally {
+        await deleteDoc(ref);
+    }
 });

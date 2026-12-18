@@ -108,4 +108,4 @@ function post(g, settings, hostAvatar = '') {
             .slice(0, 4000)
     };
 }
-module.exports = { clean, hour, iso, validate, startTime, post, durations, defaults };
+module.exports = { clean, hour, iso, validate, startTime, post, durations, defaults, discordAvatar };

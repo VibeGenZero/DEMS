@@ -1,34 +1,44 @@
 const { commands, route, settingsPatch } = require('./commands');
-const { clean, validate } = require('./game');
+const { clean, validate, discordAvatar } = require('./game');
+const { drafts } = require('./draft');
 const { rankings } = require('./community');
 
 function discord(ctx, { check, active, profiles, act, ban, remove, feedback, spotlightReadyAt }) {
     const db = ctx.data;
-    const pending = new Map();
-    const preview = (userId, game) => {
-        const token = require('node:crypto').randomUUID();
-        for (const [id, row] of pending) if (row.until < Date.now() || row.userId === userId) pending.delete(id);
-        pending.set(token, { userId, game, until: Date.now() + 300000 });
-        return {
-            text: [
-                game.game,
-                game.platform,
-                game.size + ' Plätze',
-                game.duration,
-                game.start || 'Sofort',
-                game.note,
-                game.shop
-            ]
-                .filter(Boolean)
-                .join(' · '),
-            id: token,
-            buttons: [
-                ['confirm', 'Veröffentlichen', 3],
-                ['cancel', 'Abbrechen', 2]
-            ],
-            options: game.options
-        };
-    };
+    const stamp = (time, format) => '<t:' + Math.floor(Date.parse(time) / 1000) + ':' + format + '>';
+    const draft = drafts({
+        check,
+        active,
+        avatar: async (id) => discordAvatar(await Promise.resolve().then(() => ctx.members.get(id)).then((m) => m?.avatar, () => ''))
+    });
+    const MENU = ['manage', 'close', 'confirmClose', 'cancelClose', 'extend10', 'extend30', 'extend', 'spotlight', 'voice', 'endVoice', 'kick'];
+    const LENGTH = { extend10: '10m', extend30: '30m', extend: '1h' };
+    // Private answer with a heading: a list as bullet lines, or the empty text.
+    const card = (title, lines, empty) => ({ title, text: lines.filter(Boolean).join('\n') || empty });
+    const bullets = (items) => items.map((item) => '- ' + item);
+
+    // Flat management menu: the host gets every control, moderators removal and closing.
+    async function menu(round, owner, settings, notice = '') {
+        const begun = Date.parse(round.start) <= Date.now();
+        const lines = notice ? ['**' + notice + '**'] : [];
+        lines.push(
+            (begun
+                ? 'Läuft bis ' + stamp(round.end, 't') + ' (' + stamp(round.end, 'R') + ')'
+                : 'Start ' + stamp(round.start, 'f') + ' · Ende ' + stamp(round.end, 't')) +
+                ' · ' + round.players.length + '/' + round.size + ' Plätze'
+        );
+        const rows = [];
+        if (owner) {
+            const ready = await spotlightReadyAt(round, settings);
+            if (round.spotlight) lines.push('Spotlight aktiv bis ' + stamp(round.boostUntil, 't') + '.');
+            else if (ready) lines.push('Spotlight wieder verfügbar ' + stamp(ready, 'R') + '.');
+            rows.push([['extend10', '+10 Min.', 2], ['extend30', '+30 Min.', 2], ['extend', '+1 Std.', 2], ['spotlight', 'Spotlight', 1, !!(ready || round.spotlight)]]);
+            const voice = settings.rooms ? [round.voice === false ? ['voice', 'Sprachraum öffnen', 2] : ['endVoice', 'Sprachraum schließen', 2]] : [];
+            rows.push([...voice, ['close', 'Runde beenden', 4]]);
+        } else rows.push([['close', 'Runde beenden', 4]]);
+        const guests = round.players.filter((p) => p.userId !== round.host).map((p) => ({ id: p.userId, name: p.name }));
+        return { id: round.id, title: round.game + ' verwalten', text: lines.join('\n'), rows, guests };
+    }
     async function handle(input) {
         const { userId, action, command, id, admin, roles = [], options: o = {} } = input;
         if (action === 'autocomplete') {
@@ -48,6 +58,8 @@ function discord(ctx, { check, active, profiles, act, ban, remove, feedback, spo
             admin || (!!settings.modRole && settings.modRole !== settings.role && roles.includes(settings.modRole));
         const play = (action, body = {}) =>
             act({ ...body, userId, name: input.name, action }, admin || (mod && ['kick', 'close'].includes(action)));
+        const drafted = await draft.handle(input, play);
+        if (drafted !== undefined) return drafted;
         if (['setup', 'moderation', 'ai', 'restart', 'reset'].includes(op)) check(admin, 'Nur für Administratoren.', 403);
         const patch = settingsPatch(op, o);
         if (patch) {
@@ -61,27 +73,14 @@ function discord(ctx, { check, active, profiles, act, ban, remove, feedback, spo
         if (action === 'preset') {
             const game = (await profiles.presets())[Number(input.value)];
             check(game, 'Spiel nicht gefunden.');
-            return preview(userId, game);
+            return draft.open(userId, game, undefined, input.timezone);
         }
-        if (['confirm', 'cancel', 'choice', 'capacity'].includes(action)) {
-            const draft = pending.get(id);
-            check(draft?.userId === userId && draft.until > Date.now(), 'Vorschau abgelaufen.');
-            if (action === 'capacity') {
-                draft.game = { ...draft.game, size: Number(input.value) };
-                return 'Plätze angepasst.';
-            }
-            if (action === 'choice') {
-                const option = draft.game.options[Number(input.target)];
-                check(option?.choices.includes(input.value), 'Ungültige Auswahl.');
-                draft.selection ||= {};
-                draft.selection[option.name] = input.value;
-                return option.name + ': ' + input.value;
-            }
-            pending.delete(id);
-            if (action === 'cancel') return 'Abgebrochen.';
-            const note = [draft.game.note, ...Object.entries(draft.selection || {}).map(([key, value]) => key + ': ' + value)].filter(Boolean).join(' · ');
-            return (await play('create', { ...draft.game, note })) + ' Mit /runde verwalten kannst du die Runde anpassen oder beenden.';
+        if (action === 'customSave') {
+            const f = input.fields || {};
+            const game = validate({ game: f.game, platform: f.platform, size: Number(f.size || 4), note: f.note }, check);
+            return draft.open(userId, game, undefined, input.timezone);
         }
+        if (action === 'reportSave') return play('report', { id, reason: input.reason });
         if (action === 'feedback') return feedback(input);
         if (action === 'tags') return play('profile', { tags: o.tags });
         if (action === 'modBan' || action === 'ignore') {
@@ -98,40 +97,26 @@ function discord(ctx, { check, active, profiles, act, ban, remove, feedback, spo
         }
         const games = await active();
         const own = games.find((g) => g.host === userId);
-        if (op === 'manage' || ['manage', 'duration', 'participants', 'close', 'confirmClose', 'cancelClose'].includes(action)) {
+        if (op === 'manage' || (!command && MENU.includes(action))) {
             const round = op === 'manage'
                 ? games.find(g => g.host === (o.leitung || userId))
                 : games.find(g => g.id === id);
             check(round, 'Keine passende Spielrunde gefunden.');
             const owner = round.host === userId;
-            check(owner || mod, 'Nur die Spielleitung oder die Moderation darf diese Runde verwalten.', 403);
-            const menu = (text, buttons) => ({ id: round.id, text, buttons });
-            if (action === 'confirmClose') return play('close', { id: round.id });
-            if (action === 'close') return menu('„' + round.game + '“ für alle beenden? Die Suche wird geschlossen.', [
-                ['cancelClose', 'Abbrechen', 2], ['confirmClose', 'Runde beenden', 4]
-            ]);
-            if (action === 'participants') {
-                const guests = round.players.filter(p => p.userId !== round.host);
-                return { ...menu(guests.length ? 'Wen möchtest du entfernen?' : 'Keine weiteren Teilnehmer.', [['manage', 'Zurück', 2]]),
-                    guests: guests.map(p => ({ id: p.userId, name: p.name })) };
+            check(owner || mod, 'Nur die Spielleitung oder die Moderation kann diese Runde verwalten.', 403);
+            const step = op === 'manage' ? 'manage' : action;
+            if (step === 'confirmClose') return play('close', { id: round.id });
+            if (step === 'close') {
+                return { id: round.id, title: round.game + ' beenden?', text: '„' + round.game + '“ für alle beenden? Die Suche wird geschlossen.',
+                    rows: [[['cancelClose', 'Abbrechen', 2], ['confirmClose', 'Runde beenden', 4]]] };
             }
-            if (action === 'duration') {
-                check(owner, 'Nur die Spielleitung darf verlängern.', 403);
-                return menu('Wie lange möchtest du verlängern?', [
-                    ['extend10', '+10 Min.', 2], ['extend30', '+30 Min.', 2], ['extend', '+1 Stunde', 1]
-                ]);
+            let notice = '';
+            if (!['manage', 'cancelClose'].includes(step)) {
+                // A kick menu sends its page index as target and the chosen member as value.
+                notice = await play(LENGTH[step] ? 'extend' : step, { id: round.id, duration: LENGTH[step], target: input.value || input.target });
             }
-            const buttons = [];
-            const lines = ['**' + round.game + ' verwalten**', 'Ende <t:' + Math.floor(Date.parse(round.end) / 1000) + ':f>'];
-            if (owner) {
-                const ready = await spotlightReadyAt(round, settings);
-                buttons.push(['duration', 'Verlängern', 1], ['spotlight', 'Spotlight', 2, !!(ready || round.spotlight)]);
-                if (ready) lines.push('Spotlight wieder verfügbar <t:' + Math.floor(Date.parse(ready) / 1000) + ':R>.');
-                if (round.spotlight) lines.push('Spotlight aktiv.');
-                if (settings.rooms) buttons.push(round.voice === false ? ['voice', 'Sprachraum öffnen', 2] : ['endVoice', 'Sprachraum schließen', 2]);
-            }
-            buttons.push(['participants', 'Teilnehmer', 2], ['close', 'Runde beenden', 4]);
-            return menu(lines.join('\n'), buttons);
+            const fresh = (await active()).find(g => g.id === round.id) || round;
+            return menu(fresh, owner, settings, notice);
         }
         if (action === 'join' || action === 'chooseJoin') {
             const gameId = action === 'chooseJoin' ? input.value : id;
@@ -151,12 +136,7 @@ function discord(ctx, { check, active, profiles, act, ban, remove, feedback, spo
         };
         switch (op) {
             case 'start':
-                return preview(userId, {
-                    ...validate(game, check),
-                    start: o.start,
-                    invite: o.squad,
-                    timezone: input.timezone
-                });
+                return draft.open(userId, { ...validate(game, check), invite: o.squad === true }, o.start, input.timezone);
             case 'repeat':
                 return play('repeat', { duration: o.laufzeit });
             case 'extend':
@@ -171,15 +151,13 @@ function discord(ctx, { check, active, profiles, act, ban, remove, feedback, spo
                 const target = o.user || userId;
                 const { stats, tags, score } = await profiles.visible(target, target === userId);
                 return {
-                    text: [
-                        'Profil von <@' + target + '> · Ruf ' + score,
-                        stats && stats.hosted + ' Suchen · ' + stats.joined + ' Teilnahmen',
-                        stats?.last && 'Letzte Aktivität: <t:' + Math.floor(Date.parse(stats.last) / 1000) + ':R>',
-                        stats?.favorites?.map((f) => f.game + ' (' + f.count + ')').join(', '),
-                        tags
-                    ]
-                        .filter(Boolean)
-                        .join('\n'),
+                    ...card('Spielprofil', [
+                        '<@' + target + '> · Ruf ' + score,
+                        stats && '**' + stats.hosted + '** Suchen · **' + stats.joined + '** Teilnahmen',
+                        stats?.last && 'Zuletzt aktiv ' + stamp(stats.last, 'R'),
+                        stats?.favorites?.length && '**Lieblingsspiele** ' + stats.favorites.map((f) => f.game + ' (' + f.count + ')').join(', '),
+                        tags && '**Gamertags** ' + tags
+                    ]),
                     buttons:
                         target === userId
                             ? [
@@ -190,11 +168,10 @@ function discord(ctx, { check, active, profiles, act, ban, remove, feedback, spo
                 };
             }
             case 'ranking': {
-                const index = ['suchen', 'teilnahmen', 'ruf'].indexOf(o.typ || 'suchen');
-                return (
-                    (await rankings(db))[index].map((r, i) => i + 1 + '. ' + r.name + ' · ' + r.value).join('\n') ||
-                    'Noch keine Einträge.'
-                );
+                const kinds = ['suchen', 'teilnahmen', 'ruf'];
+                const index = Math.max(0, kinds.indexOf(o.typ || 'suchen'));
+                const title = 'Rangliste · ' + ['Suchen', 'Teilnahmen', 'Ruf'][index];
+                return card(title, (await rankings(db))[index].map((r, i) => i + 1 + '. ' + r.name + ' · ' + r.value), 'Noch keine Einträge.');
             }
             case 'list': {
                 const matches = games.filter((g) =>
@@ -205,6 +182,7 @@ function discord(ctx, { check, active, profiles, act, ban, remove, feedback, spo
                 const page = o.seite || 1;
                 const current = matches.slice((page - 1) * 100, page * 100);
                 return {
+                    title: 'Offene Runden',
                     text: current.length
                         ? 'Wähle eine Runde zum Beitreten. Seite ' + page + ' von ' + Math.ceil(matches.length / 100)
                         : 'Keine passenden Runden.',
@@ -223,10 +201,7 @@ function discord(ctx, { check, active, profiles, act, ban, remove, feedback, spo
             }
             case 'template':
                 if (o.sub === 'liste')
-                    return (
-                        (await profiles.templates(userId)).map((t) => t.title + ' · ' + t.game).join('\n') ||
-                        'Keine Vorlagen.'
-                    );
+                    return card('Deine Vorlagen', bullets((await profiles.templates(userId)).map((t) => '**' + t.title + '** · ' + t.game)), 'Keine Vorlagen.');
                 return play({ speichern: 'save', starten: 'launch', löschen: 'forget' }[o.sub], {
                     ...game,
                     title: o.name
@@ -238,27 +213,22 @@ function discord(ctx, { check, active, profiles, act, ban, remove, feedback, spo
                     ? (await db.get('squads', userId))?.ids || []
                     : ((await db.get('watch', userId))?.game || '').split(',').map(clean).filter(Boolean);
                 if (o.sub === 'liste')
-                    return items.map((v) => (squad ? '<@' + v + '>' : v)).join(', ') || 'Liste leer.';
+                    return card(squad ? 'Deine Stammgruppe' : 'Dein Spielalarm', bullets(items.map((v) => (squad ? '<@' + v + '>' : v))), 'Liste leer.');
                 const value = squad ? o.user : clean(o.spiel);
                 const next = items.filter((v) => v.toLowerCase() !== value.toLowerCase());
                 if (o.sub === 'hinzufügen') next.push(value);
                 return play(squad ? 'squad' : 'watch', { game: next.join(',') });
             }
             case 'ai':
-                return (
-                    'Fun-KI: ' +
-                    (settings.funAi ? 'aktiviert' : 'aus') +
-                    ' · Globale Discord-KI muss eingerichtet sein.'
-                );
+                return card('Fun-KI', [
+                    (settings.funAi ? 'Aktiviert' : 'Ist aus') + ' · Die globale Discord-KI muss eingerichtet sein.'
+                ]);
             case 'ban':
             case 'unban':
             case 'banlist':
                 check(mod, 'Keine Moderationsrechte.', 403);
                 if (op === 'banlist')
-                    return (
-                        (await db.list('bans')).map((b) => b.userId + ' · ' + (b.reason || '')).join('\n') ||
-                        'Keine Sperren.'
-                    );
+                    return card('Sperrliste', bullets((await db.list('bans')).map((b) => '<@' + b.userId + '>' + (b.reason ? ' · ' + b.reason : ''))), 'Keine Sperren.');
                 return ban({ target: o.user, reason: o.grund, remove: op === 'unban' }, input);
             case 'reset':
                 check(o.bestätigung === 'SPIELERSUCHE', 'Bitte zur Bestätigung SPIELERSUCHE eingeben.', 403);
@@ -268,9 +238,7 @@ function discord(ctx, { check, active, profiles, act, ban, remove, feedback, spo
             case 'restart':
                 return { refresh: true, text: 'Interface wird aktualisiert.' };
             default:
-                if (action === 'extend10') return play('extend', { id, duration: '10m' });
-                if (action === 'extend30') return play('extend', { id, duration: '30m' });
-                return play(action, { id, target: input.target || input.value, duration: input.duration });
+                return play(action, { id, target: input.value || input.target, duration: input.duration });
         }
     }
     return { handle, commands };
