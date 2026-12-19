@@ -202,6 +202,8 @@ The Spielersuche board groups rounds by start time, with active rounds first and
 
 In Spielersuche → Verwaltung → Vorlagen verwalten, admins search shared presets by game or platform, add games, edit or rename a preset in place, and delete it after confirmation. The editor (`assets/catalog.js`) can also copy a round draft. It keeps its own inputs across board refreshes and leaves the round draft and personal templates untouched. A preset includes the game, platform, seats, duration, note, shop link, voice preference and up to three selection fields with up to 25 choices each.
 
+The shop link is optional. The admin board supplies `shopHosts` from the server validator. The preset editor flags invalid links before submission and keeps the draft intact. The server independently checks HTTPS, credentials and allowed hosts.
+
 The web quick start and Discord interface share `catalog/games` (20 bundled games by default, up to 50). The admin-only `presetSave` and `presetDelete` actions on `/play` check permissions and audit changes in `profile.js`. The editor sends the original preset for updates and deletions so the server can reject stale edits. Creation sends `original: null` and names must be unique regardless of case. Existing rounds are unaffected.
 
 Discord messages use Components V2 like the event announcements. Public posts show join or preregister, leave or cancel, „Verwalten“ and report; the provider post carries the shared wording (`subtitle`, `facts`, `comment`, `vacancy` from `plugins/spielesuche/labels.js`), `count` and `hostAvatar`, and the web board gets the same labels plus `players[].avatar`. Joins receive a private link when a room is available.

@@ -172,7 +172,10 @@ export function layout({ button, input, check, option, admin }) {
             ${input('edit-size', 'Plätze', 'type="number" min="2" max="50" required')}
             <label>Laufzeit<select id="sg-edit-duration" class="form-select">${DURATIONS.map(([v, l]) => option(v, l)).join('')}</select></label>
             ${input('edit-note', 'Hinweise', 'maxlength="200"')}
-            ${input('edit-shop', 'Shoplink', 'type="url" maxlength="400" placeholder="https://"')}
+            <div>
+                <label>Shoplink (optional)<input class="form-control" id="sg-edit-shop" type="url" maxlength="400" placeholder="https://store.steampowered.com/…" aria-describedby="sg-shop-error" data-input="p:spielesuche:checkShop"></label>
+                <div id="sg-shop-error" role="alert" hidden></div>
+            </div>
         </div>
         ${check('edit-voice', 'Sprachraum vorauswählen, wenn verfügbar')}
         <fieldset class="sg-stack sg-footer">

@@ -289,3 +289,39 @@ test('admins manage shared game presets independently of their round draft', asy
     await expect(list).toBeVisible();
     await expect(list).not.toContainText(name + ' II');
 });
+
+test('the preset editor catches unsupported shop links before posting and keeps the draft', async ({ page }, info) => {
+    await loginAs(page, 'admin');
+    await page.goto('/#p/spielesuche');
+    await page.locator('#sg-nav [data-view=admin]').click();
+    await page.getByRole('button', { name: 'Vorlagen verwalten' }).click();
+    await page.getByRole('button', { name: 'Neue Vorlage' }).click();
+    const editor = page.locator('#sg-editor');
+    const shop = editor.getByLabel(/Shoplink/);
+    const save = editor.getByRole('button', { name: 'Vorlage speichern' });
+    const name = 'EoD ' + info.project.name;
+    await editor.getByLabel('Spiel', { exact: true }).fill(name);
+    await editor.getByLabel('Plattform').fill('PC');
+    await editor.getByRole('button', { name: 'Auswahlfeld hinzufügen' }).click();
+    await editor.getByLabel('Feldname').fill('Test');
+    await editor.getByLabel('Werte').fill('1, 2, 3');
+    const posts = [];
+    page.on('request', req => {
+        if (req.url().endsWith('/api/plugins/spielesuche/play')) posts.push(req.method());
+    });
+    for (const link of ['http://localhost:3000/#p/spielesuche', 'https://store.steampowered.com.fake.test']) {
+        await shop.fill(link);
+        await save.click();
+        await expect(shop).toBeFocused();
+        await expect(editor.getByRole('alert')).toContainText('leer');
+        await expect(editor.getByLabel('Werte')).toHaveValue('1, 2, 3');
+        expect(posts).toEqual([]);
+    }
+    const valid = info.project.name === 'desktop' ? '' : 'https://store.steampowered.com/app/620/';
+    await shop.fill(valid);
+    await expect(editor.getByRole('alert')).toBeHidden();
+    await save.click();
+    await page.getByRole('button', { name: name + ' bearbeiten' }).click();
+    await expect(shop).toHaveValue(valid);
+    expect(posts).toEqual(['POST']);
+});

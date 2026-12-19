@@ -48,6 +48,24 @@ export function catalogControls(ui, field, view, current) {
         if (!option) name.focus();
     }
 
+    function checkShop() {
+        const input = edit('shop');
+        const link = input.value.trim();
+        const hosts = current()?.shopHosts;
+        const url = URL.canParse(link) ? new URL(link) : null;
+        let message = '';
+        if (link && (url?.protocol !== 'https:' || url.username || url.password)) {
+            message = 'Gib einen HTTPS-Link zu einem Spieleshop ein oder lass das Feld leer.';
+        } else if (link && hosts && !hosts.some(host => url.hostname === host || url.hostname.endsWith('.' + host))) {
+            message = 'Dieser Shop wird nicht unterstützt. Nutze zum Beispiel Steam, GOG oder Epic Games oder lass das Feld leer.';
+        }
+        input.classList.toggle('is-invalid', !!message);
+        input.setAttribute('aria-invalid', String(!!message));
+        field('shop-error').textContent = message;
+        field('shop-error').hidden = !message;
+        return !message;
+    }
+
     function open(preset, draft) {
         original = preset || null;
         fromDraft = !!draft;
@@ -55,6 +73,7 @@ export function catalogControls(ui, field, view, current) {
         field('editor-heading').textContent = original ? 'Spielvorlage bearbeiten' : 'Neue Spielvorlage';
         field('delete-preset').hidden = !original;
         for (const key of ['game', 'platform', 'size', 'duration', 'shop', 'note']) edit(key).value = values[key] ?? '';
+        checkShop();
         edit('voice').checked = values.voice !== false;
         edit('options').replaceChildren();
         field('add-option').hidden = false;
@@ -88,6 +107,7 @@ export function catalogControls(ui, field, view, current) {
             if (!original || !(await showConfirmDialog(`Spielvorlage „${original.game}“ für alle Mitglieder löschen?`, 'Löschen', { danger: true }))) return;
             body.game = original.game;
         } else {
+            if (!checkShop()) return edit('shop').focus();
             for (const input of field('editor').querySelectorAll('input')) if (!input.reportValidity()) return;
             for (const key of ['game', 'platform', 'duration', 'shop', 'note']) body[key] = edit(key).value;
             body.size = Number(edit('size').value);
@@ -111,5 +131,5 @@ export function catalogControls(ui, field, view, current) {
             saved?.focus();
         }
     }
-    return { list, local, save };
+    return { list, local, save, checkShop };
 }

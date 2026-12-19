@@ -515,3 +515,16 @@ test('catalog rejects name collisions, stale edits and invalid option fields wit
     await assert.rejects(admin({ action: 'presetDelete', original, game: original.game }), /geändert/);
     assert.equal((await board()).presets[0].size, 9);
 });
+
+test('the admin board advertises accepted shop hosts and the server still rejects unrelated links', async () => {
+    const { board, routes } = fixture();
+    const user = { id: 'admin', isAdmin: true };
+    const { shopHosts } = await board(user.id, true);
+    assert.ok(shopHosts.includes('store.steampowered.com'));
+    assert.ok(shopHosts.includes('www.minecraft.net'));
+    const save = shop => routes['/play']({ user, body: { action: 'presetSave', game: 'EoD', original: null, shop } });
+    await assert.rejects(save('http://localhost:3000/#p/spielesuche'), /HTTPS/);
+    await assert.rejects(save('https://store.steampowered.com.fake.test'), /Spieleshop/);
+    await save('');
+    assert.equal((await board()).presets.at(-1).shop, '');
+});

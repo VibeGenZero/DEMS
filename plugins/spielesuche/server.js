@@ -1,7 +1,7 @@
 const { rate, count, rankings } = require('./community');
 const { randomUUID } = require('node:crypto');
 
-const { hour, iso, clean, durations, startTime, validate, post } = require('./game');
+const { hour, iso, clean, durations, startTime, validate, post, shopHosts } = require('./game');
 const { describe, vacancy, TAG_PLATFORMS } = require('./labels');
 const { colors } = require('./commands');
 
@@ -455,6 +455,7 @@ exports.register = function register(ctx) {
                 template: await db.get('templates', user.id),
                 templates: await profiles.templates(user.id),
                 presets: await profiles.presets(),
+                shopHosts: user.isAdmin ? shopHosts : undefined,
                 profile: await profiles.preferences(user.id),
                 summary: await profiles.visible(user.id, true),
                 history,

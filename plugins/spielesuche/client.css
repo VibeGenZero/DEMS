@@ -449,3 +449,8 @@
     .sg-preset-info .sg-person-name { flex-basis: 100%; }
     #sg-page .sg-preset-info .sg-muted { font-size: var(--font-size-xs); }
 }
+#sg-shop-error {
+    color: var(--danger);
+    font-size: var(--font-size-sm);
+    margin-top: var(--space-4);
+}
