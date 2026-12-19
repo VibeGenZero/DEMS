@@ -469,3 +469,49 @@ test('the admin board names reporters and banned members with avatars', async ()
     assert.deepEqual([data.bans[0].name, data.bans[0].avatar, data.bans[0].reason], ['123456789012345678', avatar, 'Spam']);
     assert.deepEqual((await board('bob')).bans, []);
 });
+
+test('only admins can add, rename and delete shared presets without changing personal templates', async () => {
+    const { board, routes, play, snapshot, provider } = fixture({ panel: 'channel' });
+    const admin = body => routes['/play']({ user: { id: 'admin', isAdmin: true }, body });
+    const options = [{ name: 'Modus', choices: ['Solo', 'Koop'] }];
+    const game = { game: 'Portal', size: 2, platform: 'PC', duration: '30m', voice: false, options };
+    await play('save', { ...game, title: 'Privat' });
+    const before = await board();
+    await assert.rejects(play('presetSave', { ...game, admin: true }), /Administratoren/);
+    await assert.rejects(play('presetDelete', { game: 'Minecraft', admin: true }), /Administratoren/);
+    await admin({ action: 'presetSave', ...game, original: null });
+    const added = (await board()).presets;
+    assert.equal(added.length, before.presets.length + 1);
+    assert.deepEqual(added.at(-1), { ...game, shop: '', note: '' });
+    const original = added[0];
+    await admin({ action: 'presetSave', original, ...original, game: 'Minecraft Classic' });
+    const edited = (await board()).presets;
+    assert.equal(edited[0].game, 'Minecraft Classic');
+    assert.deepEqual(edited[0].options, original.options);
+    assert.deepEqual(edited.slice(1), added.slice(1));
+    assert.deepEqual((await snapshot())[0].panel, edited.map(p => p.game));
+    const preview = await provider({ userId: 'player', action: 'preset', value: String(edited.length - 1) });
+    assert.deepEqual(preview.options, [{ ...options[0], value: undefined }]);
+    await admin({ action: 'presetDelete', game: game.game, original: edited.at(-1) });
+    const after = await board();
+    assert.deepEqual(after.presets, edited.slice(0, -1));
+    assert.deepEqual(after.templates, before.templates);
+    assert.equal(after.template, before.template);
+});
+
+test('catalog rejects name collisions, stale edits and invalid option fields without losing data', async () => {
+    const { board, routes } = fixture();
+    const admin = body => routes['/play']({ user: { id: 'admin', isAdmin: true }, body: { action: 'presetSave', ...body } });
+    const { presets } = await board();
+    const original = presets[0];
+    await assert.rejects(admin({ game: '  MINECRAFT ', original: null }), /bereits/);
+    await assert.rejects(admin({ game: 'fortnite', original }), /bereits/);
+    for (const options of [[{ name: 'Modus', choices: [] }], [null], Array(4).fill(original.options[0])]) {
+        await assert.rejects(admin({ game: 'Portal', options }), /Auswahl/);
+    }
+    assert.deepEqual((await board()).presets, presets);
+    await admin({ ...original, original, size: 9 });
+    await assert.rejects(admin({ ...original, original, size: 8 }), /geändert/);
+    await assert.rejects(admin({ action: 'presetDelete', original, game: original.game }), /geändert/);
+    assert.equal((await board()).presets[0].size, 9);
+});

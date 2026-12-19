@@ -419,3 +419,33 @@
     #sg-page .sg-game :is(.sg-muted,.sg-meta) { font-size: var(--font-size-xs); }
     #sg-page .sg-bottom .btn { padding-inline: var(--space-8); }
 }
+
+#sg-catalog-list .sg-person {
+    gap: var(--space-12);
+    padding-block: var(--space-12);
+}
+#sg-catalog-list .sg-person + .sg-person {
+    border-top: 1px solid var(--border-subtle);
+}
+.sg-preset-info {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr));
+    align-items: center;
+    flex: 1;
+    min-width: 0;
+    gap: var(--space-12);
+}
+.sg-option {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
+    align-items: end;
+    gap: var(--space-12);
+}
+@media (max-width: 767px) {
+    .sg-option { grid-template-columns: minmax(0, 1fr) auto; }
+    .sg-option label:last-of-type { grid-column: 1 / -1; grid-row: 2; }
+    #sg-catalog-list .sg-mark { display: none; }
+    .sg-preset-info { display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-8); }
+    .sg-preset-info .sg-person-name { flex-basis: 100%; }
+    #sg-page .sg-preset-info .sg-muted { font-size: var(--font-size-xs); }
+}

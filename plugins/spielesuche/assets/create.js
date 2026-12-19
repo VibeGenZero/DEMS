@@ -49,20 +49,32 @@ export function createControls(ui, field, page, current) {
         field('start').value = '';
         field('choices').innerHTML = (t.options || []).map((o) => `<label>${esc(o.name)}<select class="form-select"><option value="">Offen</option>
             ${o.choices.map((c) => option(o.name + ': ' + c, c)).join('')}</select></label>`).join('');
-        if (ui.user.isAdmin) field('catalog').value = (t.options || []).map((o) => o.name + ': ' + o.choices.join(', ')).join('; ');
         field('title').value = t.title || '';
     }
-    function round() {
-        const choices = [...field('choices').querySelectorAll('select')].map((e) => e.value).filter(Boolean);
+    function gameFields() {
         return {
             game: value('game'),
             size: Number(value('size')),
             platform: value('platform'),
             duration: value('duration'),
             shop: value('shop'),
-            note: [value('note'), ...choices].filter(Boolean).join(' · '),
+            note: value('note'),
+            voice: field('voice').checked
+        };
+    }
+    function draftPreset() {
+        const preset = current().presets[value('preset')];
+        const fields = gameFields();
+        if (field('voice').disabled) fields.voice = preset?.voice !== false;
+        return { ...fields, options: preset?.options || [] };
+    }
+    function round() {
+        const choices = [...field('choices').querySelectorAll('select')].map((e) => e.value).filter(Boolean);
+        const fields = gameFields();
+        return {
+            ...fields,
+            note: [fields.note, ...choices].filter(Boolean).join(' · '),
             invite: field('invite').checked,
-            voice: field('voice').checked,
             title: value('title'),
             start: field('plan').checked && value('start') ? new Date(value('start')).toISOString() : ''
         };
@@ -82,15 +94,10 @@ export function createControls(ui, field, page, current) {
         field('no-templates').hidden = data.templates.length > 0;
         field('templates').innerHTML = data.templates.map((t) => `<div class="sg-stack"><strong>${esc(t.title)} · ${esc(t.game)}</strong>
             <div class="sg-actions">${button('load', 'Übernehmen', t.title)}${button('launch', 'Starten', t.title)}${button('forget', 'Löschen', t.title, 'ghost')}</div></div>`).join('');
-        if (ui.user.isAdmin) {
-            const chosen = value('catalog-game');
-            field('catalog-game').innerHTML = option('', 'Neues Spiel') + data.presets.map((g) => option(g.game, g.game)).join('');
-            field('catalog-game').value = chosen;
-        }
     }
     function reset() {
         load({ size: 4, duration: '3h' });
         field('invite').checked = false;
     }
-    return { plan, quick, toggleMore, load, round, refresh, reset, start: () => { expanded = false; } };
+    return { plan, quick, toggleMore, load, round, draftPreset, refresh, reset, start: () => { expanded = false; } };
 }

@@ -7,8 +7,8 @@ const { loadFrontendApp, loadFrontendModules, REPO_ROOT } = require('./helpers')
 
 const DIR = path.join(REPO_ROOT, 'plugins', 'spielesuche', 'assets');
 const ENTRY = {
-    id: 'spielesuche', name: 'Spielersuche', version: '1.5.0', official: true, permissions: [],
-    client: '/plugins/spielesuche/client.js?v=1.5.0', css: '/plugins/spielesuche/client.css?v=1.5.0'
+    id: 'spielesuche', name: 'Spielersuche', version: '1.6.0', official: true, permissions: [],
+    client: '/plugins/spielesuche/client.js?v=1.6.0', css: '/plugins/spielesuche/client.css?v=1.6.0'
 };
 const NOW = Date.parse('2026-12-18T19:00:00Z');
 

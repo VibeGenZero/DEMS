@@ -1,3 +1,4 @@
+const { isDeepStrictEqual } = require('node:util');
 const { clean, validate, defaults } = require('./game');
 
 function profiles(ctx, check) {
@@ -26,6 +27,57 @@ function profiles(ctx, check) {
         };
     }
 
+    function selectionFields(options = []) {
+        // The 1.5 client sends a single string for all fields.
+        if (typeof options === 'string') {
+            options = options.split(';').filter(clean).map(row => {
+                const [name, values] = row.split(':');
+                return { name, choices: values?.split(',') };
+            });
+        }
+        check(Array.isArray(options) && options.length <= 3, 'Höchstens drei Auswahlfelder.');
+        const names = new Set();
+        return options.map(field => {
+            const name = clean(field?.name);
+            const choices = Array.isArray(field?.choices) ? field.choices.map(clean) : [];
+            check(name && name.length <= 40 && !names.has(name.toLowerCase()),
+                'Jedes Auswahlfeld braucht einen eigenen Namen mit bis zu 40 Zeichen.');
+            names.add(name.toLowerCase());
+            check(choices.length && choices.length <= 25 && new Set(choices).size === choices.length &&
+                choices.every(v => v && v.length <= 50 && !v.includes(',')),
+                'Pro Auswahlfeld sind 1 bis 25 unterschiedliche Werte mit je bis zu 50 Zeichen erlaubt.');
+            return { name, choices };
+        });
+    }
+
+    async function updateCatalog(input) {
+        const { original, action, userId } = input;
+        const items = [...await presets()];
+        const removing = action === 'presetDelete';
+        const label = clean(input.game);
+        const match = items.findIndex(p => p.game.toLowerCase() === label.toLowerCase());
+        // Compare only the edited entry so other admins can work on different games.
+        let index = -1;
+        if (original != null) {
+            index = items.findIndex(p => isDeepStrictEqual(p, original));
+            check(index >= 0, 'Diese Vorlage wurde inzwischen geändert oder gelöscht. Bitte öffne sie erneut.', 409);
+        } else if (original === undefined && (removing || typeof input.options === 'string')) {
+            index = match; // Legacy clients identify an existing preset by name.
+        }
+        if (removing) {
+            check(index >= 0 && index === match, 'Vorlage nicht gefunden.', 404);
+            items.splice(index, 1);
+        } else {
+            const game = validate(input, check);
+            check(match < 0 || match === index, 'Für dieses Spiel gibt es bereits eine Vorlage.', 409);
+            check(index >= 0 || items.length < 50, 'Der Katalog enthält bereits 50 Spielvorlagen.');
+            items[index < 0 ? items.length : index] = { ...game, options: selectionFields(input.options) };
+        }
+        await db.set('catalog', 'games', { items });
+        await ctx.audit('group.presets', userId, removing ? 'Spielvorlage gelöscht' : 'Spielvorlage gespeichert', label);
+        return removing ? 'Spielvorlage gelöscht.' : 'Spielvorlage gespeichert.';
+    }
+
     async function personal(input, admin) {
         const { action, userId, title, showStats, showTags } = input;
         if (action === 'color' || action === 'profile') {
@@ -42,41 +94,19 @@ function profiles(ctx, check) {
             await db.set('profiles', userId, { ...profile, userId });
             return 'Profil gespeichert.';
         }
-        if (['save', 'forget', 'presetSave', 'presetDelete'].includes(action)) {
-            const shared = action.startsWith('preset');
-            check(!shared || admin, 'Nur für Administratoren.', 403);
-            const label = clean(shared ? input.game : title);
-            check(label && label.length <= (shared ? 60 : 32), 'Bitte einen gültigen Namen eingeben.');
-            const all = shared ? await presets() : await templates(userId);
-            const items = all.filter((t) => (shared ? t.game : t.title).toLowerCase() !== label.toLowerCase());
-            if (action === 'save' || action === 'presetSave') {
-                check(items.length < (shared ? 50 : 3), 'Kein Platz für weitere Vorlagen.');
-                const game = validate(input, check);
-                if (shared) {
-                    const options = clean(input.options)
-                        .split(';')
-                        .filter(Boolean)
-                        .map((row) => {
-                            const [name, values] = row.split(':');
-                            const choices = values?.split(',').map(clean).filter(Boolean);
-                            check(
-                                clean(name) &&
-                                    name.length <= 40 &&
-                                    choices?.length &&
-                                    choices.length <= 25 &&
-                                    choices.every((v) => v.length <= 50),
-                                'Optionen bitte als Modus: A, B; Karte: C, D angeben.'
-                            );
-                            return { name: clean(name), choices };
-                        });
-                    check(options.length <= 3, 'Höchstens drei Auswahlfelder.');
-                    items.push({ ...game, options });
-                } else items.push({ ...game, title: label });
+        if (action === 'presetSave' || action === 'presetDelete') {
+            check(admin, 'Nur für Administratoren.', 403);
+            return updateCatalog(input);
+        }
+        if (action === 'save' || action === 'forget') {
+            const label = clean(title);
+            check(label && label.length <= 32, 'Bitte einen gültigen Namen eingeben.');
+            const items = (await templates(userId)).filter(t => t.title.toLowerCase() !== label.toLowerCase());
+            if (action === 'save') {
+                check(items.length < 3, 'Kein Platz für weitere Vorlagen.');
+                items.push({ ...validate(input, check), title: label });
             }
-            if (shared) {
-                await db.set('catalog', 'games', { items });
-                await ctx.audit('group.presets', userId, 'Spielekatalog geändert', label);
-            } else await db.set('library', userId, { userId, items });
+            await db.set('library', userId, { userId, items });
             return 'Vorlagen aktualisiert.';
         }
         return null;
