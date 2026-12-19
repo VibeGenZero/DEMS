@@ -1,10 +1,12 @@
 // The shared catalog has its own draft. Board polling only updates the list.
 import { DURATIONS, icon, kit, presetInput } from './views.js';
 import { mark } from './board.js';
+import { appearanceControls } from './appearance.js';
 
 export function catalogControls(ui, field, view, current) {
     const { escapeHtml: esc, showConfirmDialog, showToast } = ui.helpers;
     const { button } = kit(esc);
+    const appearance = appearanceControls(ui, field, current);
     const durations = new Map(DURATIONS);
     const edit = key => field('edit-' + key);
     let original = null;
@@ -20,19 +22,20 @@ export function catalogControls(ui, field, view, current) {
         const matches = presets.filter(p => [p.game, p.platform].join(' ').toLowerCase().includes(term));
         field('catalog-count').textContent = term ? matches.length + ' von ' + presets.length : presets.length + ' / 50';
         const rows = matches.map(p => `<div class="sg-person">
-            ${mark(p.game)}
+            ${mark(p.game, p)}
             <div class="sg-preset-info">
                 <span class="sg-person-name"><strong>${esc(p.game)}</strong><small>${esc(p.platform)}</small></span>
                 <span class="sg-muted">${icon('people')} ${esc(String(p.size))} Plätze</span>
                 <span class="sg-muted">${icon('clock')} ${durations.get(p.duration)}</span>
             </div>
-            ${button('editPreset', icon('pencil') + ' Bearbeiten', p.game, 'secondary', ` aria-label="${esc(p.game)} bearbeiten"`)}
+            ${button('editPreset', icon('pencil') + ' <span>Bearbeiten</span>', p.game, 'secondary', ` aria-label="${esc(p.game)} bearbeiten"`)}
         </div>`).join('');
         const html = rows || (presets.length ? '<p>Keine passenden Spielvorlagen.</p>' : '<p>Noch keine Spielvorlagen. Lege die erste Vorlage an.</p>');
         const container = field('catalog-list');
         if (container.previousHtml !== html) {
             container.innerHTML = html;
             container.previousHtml = html;
+            ui.helpers.applyStyleData(container);
         }
     }
 
@@ -87,6 +90,7 @@ export function catalogControls(ui, field, view, current) {
             error.hidden = !message;
         }
         const game = clean(edit('game').value);
+        appearance.preview(game);
         const duplicate = current().presets.some(p => p.game !== original?.game && p.game.toLowerCase() === game.toLowerCase());
         report(edit('game'), !submitted ? '' : !game ? 'Gib einen Spielnamen ein.' :
             duplicate ? 'Für dieses Spiel gibt es bereits eine Vorlage. Wähle einen anderen Namen oder bearbeite die vorhandene Vorlage.' : '');
@@ -121,6 +125,7 @@ export function catalogControls(ui, field, view, current) {
         field('delete-preset').hidden = !original;
         for (const key of ['game', 'platform', 'size', 'duration', 'shop', 'note']) edit(key).value = values[key] ?? '';
         submitted = false;
+        appearance.open(values);
         requestError();
         checkPreset();
         edit('voice').checked = values.voice !== false;
@@ -161,6 +166,7 @@ export function catalogControls(ui, field, view, current) {
             const invalid = checkPreset();
             if (invalid) return invalid.focus();
             for (const key of ['game', 'platform', 'duration', 'shop', 'note']) body[key] = edit(key).value;
+            Object.assign(body, appearance.collect());
             body.size = Number(edit('size').value);
             body.voice = edit('voice').checked;
             body.options = [...edit('options').children].map(row => {
@@ -193,5 +199,5 @@ export function catalogControls(ui, field, view, current) {
             saved?.focus();
         }
     }
-    return { list, local, save, checkPreset };
+    return { list, local, save, checkPreset, appearance };
 }

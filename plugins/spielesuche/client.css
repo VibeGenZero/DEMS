@@ -445,7 +445,8 @@
 @media (max-width: 767px) {
     .sg-option { grid-template-columns: minmax(0, 1fr) auto; }
     .sg-option .sg-preset-field:last-of-type { grid-column: 1 / -1; grid-row: 2; }
-    #sg-catalog-list .sg-mark { display: none; }
+    #sg-catalog-list .btn span { display: none; }
+    #sg-icon-colors { display: grid; grid-template-columns: repeat(5, var(--space-32)); }
     .sg-preset-info { display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-8); }
     .sg-preset-info .sg-person-name { flex-basis: 100%; }
     #sg-page .sg-preset-info .sg-muted { font-size: var(--font-size-xs); }
@@ -456,4 +457,27 @@
     color: var(--danger);
     font-size: var(--font-size-sm);
     margin-top: var(--space-4);
+}
+
+#sg-icon-preview .sg-mark {
+    width: var(--space-48);
+    font-size: var(--font-size-2xl);
+}
+#sg-icon-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(var(--space-48), 1fr));
+    gap: var(--space-4);
+    max-height: calc(5 * var(--space-64));
+    overflow-y: auto;
+    padding: var(--space-4);
+}
+#sg-icon-grid .btn {
+    min-height: var(--space-48);
+    padding: var(--space-4);
+    font-size: var(--font-size-xl);
+}
+#sg-icon-grid [aria-pressed="true"] {
+    background: var(--accent-tint-2);
+    border-color: var(--accent);
+    color: var(--accent-text);
 }

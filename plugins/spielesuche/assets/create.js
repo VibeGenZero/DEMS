@@ -20,9 +20,14 @@ export function createControls(ui, field, page, current) {
         const matches = data.presets.filter((g) => g.game.toLowerCase().includes(term));
         const games = matches.slice(0, expanded || term ? undefined : 5);
         const html = games.map((g) => `<button type="button" data-click="p:spielesuche:quick" data-index="${data.presets.indexOf(g)}">
-            ${mark(g.game)}<span>${esc(g.game)}<small>${g.size} Plätze</small></span>${icon('chevron-right')}</button>`).join('') ||
+            ${mark(g.game, g)}<span>${esc(g.game)}<small>${g.size} Plätze</small></span>${icon('chevron-right')}</button>`).join('') ||
             '<p>Kein Treffer. Du kannst dein Spiel selbst eintragen.</p>';
-        if (field('quick').innerHTML !== html) field('quick').innerHTML = html;
+        const shortcuts = field('quick');
+        if (shortcuts.previousHtml !== html) {
+            shortcuts.innerHTML = html;
+            shortcuts.previousHtml = html;
+            ui.helpers.applyStyleData(shortcuts);
+        }
         const more = page().querySelector('[data-action=more]');
         more.hidden = !!term || data.presets.length <= 5;
         more.setAttribute('aria-expanded', String(expanded));
@@ -66,7 +71,7 @@ export function createControls(ui, field, page, current) {
         const preset = current().presets[value('preset')];
         const fields = gameFields();
         if (field('voice').disabled) fields.voice = preset?.voice !== false;
-        return { ...fields, options: preset?.options || [] };
+        return { ...fields, options: preset?.options || [], icon: preset?.icon, iconColor: preset?.iconColor };
     }
     function round() {
         const choices = [...field('choices').querySelectorAll('select')].map((e) => e.value).filter(Boolean);

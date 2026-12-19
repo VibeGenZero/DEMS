@@ -183,6 +183,40 @@ export function layout({ button, input, check, option, admin }) {
         </div>
         ${check('edit-voice', 'Sprachraum vorauswählen, wenn verfügbar')}
         <fieldset class="sg-stack sg-footer">
+            <legend>Darstellung</legend>
+            <div class="sg-pair">
+                <div class="sg-stack">
+                    <div class="sg-person">
+                        <span id="sg-icon-preview"></span>
+                        <span class="sg-person-name"><strong id="sg-icon-game"></strong><small id="sg-icon-name"></small></span>
+                    </div>
+                    <div><button type="button" class="btn btn-sm btn-secondary" id="sg-icon-toggle" aria-expanded="false"
+                        aria-controls="sg-icon-picker" data-click="p:spielesuche:toggleIcons">${icon('grid-3x3-gap')} Symbol auswählen</button></div>
+                </div>
+                <div class="sg-stack">
+                    <div class="sg-swatches" id="sg-icon-colors" role="group" aria-label="Symbolfarbe wählen"></div>
+                    <div class="sg-line">
+                        <label class="sg-custom-color">Eigene Symbolfarbe <input type="color" id="sg-icon-color" data-input="p:spielesuche:iconColor"></label>
+                        <button type="button" class="btn btn-sm btn-ghost" data-click="p:spielesuche:resetAppearance">Darstellung zurücksetzen</button>
+                    </div>
+                </div>
+            </div>
+            <div id="sg-icon-picker" class="sg-stack" hidden>
+                <input type="search" class="form-control" id="sg-icon-search" aria-label="Symbole durchsuchen"
+                    placeholder="Z. B. Rakete, Würfel oder bi-controller" data-input="p:spielesuche:searchIcons">
+                <div class="sg-heading">
+                    <span id="sg-icon-count" class="sg-muted" aria-live="polite"></span>
+                    <div class="sg-line">
+                        <button type="button" class="btn btn-sm btn-secondary" id="sg-icon-prev" aria-label="Vorherige Seite"
+                            data-click="p:spielesuche:iconPage" data-step="-1">${icon('chevron-left')}</button>
+                        <button type="button" class="btn btn-sm btn-secondary" id="sg-icon-next" aria-label="Nächste Seite"
+                            data-click="p:spielesuche:iconPage" data-step="1">${icon('chevron-right')}</button>
+                    </div>
+                </div>
+                <div id="sg-icon-grid" role="group" aria-label="Bootstrap Icons"></div>
+            </div>
+        </fieldset>
+        <fieldset class="sg-stack sg-footer">
             <legend>Auswahlfelder</legend>
             <p>Bis zu drei Felder mit jeweils bis zu 25 Werten. Trenne die Werte mit Kommas.</p>
             <div id="sg-edit-options" class="sg-stack"></div>

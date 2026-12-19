@@ -419,6 +419,7 @@ exports.register = function register(ctx) {
             }),
         discord.commands
     );
+    ctx.routes.get('/icons', { access: 'admin' }, () => require('./icons.json'));
     ctx.routes.get('/members', { access: 'member' }, async ({ query, user }) => {
         const matches = await ctx.members.search(clean(query.q));
         return matches.filter(member => member.id !== user.id);

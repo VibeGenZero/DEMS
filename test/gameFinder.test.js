@@ -528,3 +528,31 @@ test('the admin board advertises accepted shop hosts and the server still reject
     await save('');
     assert.equal((await board()).presets.at(-1).shop, '');
 });
+
+test('admins can pick every installed Bootstrap icon and save only known icons and hex colours', async () => {
+    const { readFileSync } = require('node:fs');
+    const { join } = require('node:path');
+    const { routes, board, play } = fixture();
+    const css = readFileSync(join(__dirname, '../public/vendor/bootstrap-icons/bootstrap-icons.css'), 'utf8');
+    const installed = [...css.matchAll(/\.bi-([\w-]+)::before/g)].map(m => m[1]).sort();
+    const user = { id: 'admin', isAdmin: true };
+    const icons = await routes['/icons']({ user });
+    assert.ok(icons.length > 2000);
+    assert.deepEqual(icons, installed);
+    const save = body => routes['/play']({ user, body: { action: 'presetSave', game: 'EoD', original: null, ...body } });
+    for (const icon of ['unknown-dems-icon', 'rocket" onclick="x', 123]) await assert.rejects(save({ icon }), /Symbol/);
+    for (const iconColor of ['red', '#zzz', '#ffffff00', 42]) await assert.rejects(save({ iconColor }), /Farbe/);
+    await assert.rejects(play('presetSave', { game: 'EoD', icon: 'rocket' }), /Administratoren/);
+    await save({ icon: 'rocket', iconColor: '#13aBcD' });
+    const saved = (await board()).presets.at(-1);
+    assert.equal(saved.icon, 'rocket');
+    assert.equal(saved.iconColor, '#13ABCD');
+    await save({ original: saved, game: 'EoD II' });
+    const renamed = (await board()).presets.at(-1);
+    assert.equal(renamed.icon, 'rocket');
+    assert.equal(renamed.iconColor, '#13ABCD');
+    await save({ original: renamed, icon: '', iconColor: '' });
+    const reset = (await board()).presets.at(-1);
+    assert.equal(reset.icon, undefined);
+    assert.equal(reset.iconColor, undefined);
+});

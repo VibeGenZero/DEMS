@@ -188,7 +188,7 @@ Admin-side rules (reset password for secrets, audit actions, secrets only as `{ 
 
 `plugin-sdk/types/dems-plugin.d.ts` declares `ctx` (`DemsServerContext`) and `ui` (`DemsClientUi`) with German JSDoc and `@permission` tags for editor completion (plugin studio). `test/pluginTypes.test.js` fails when it drifts from the real objects (member paths two levels deep) or when a tag disagrees with the permission scanner; add a member to the SDK and to the `.d.ts` together.
 
-## SDK 1.3 and Spielersuche 1.6
+## SDK 1.3 and Spielersuche 1.7
 
 Spielersuche is the visible name of the official plugin `spielesuche`; the id stays in routes, data, settings and the folder.
 
@@ -203,6 +203,10 @@ The Spielersuche board groups rounds by start time, with active rounds first and
 In Spielersuche → Verwaltung → Vorlagen verwalten, admins search shared presets by game or platform, add games, edit or rename a preset in place, and delete it after confirmation. The editor (`assets/catalog.js`) can also copy a round draft. It keeps its own inputs across board refreshes and leaves the round draft and personal templates untouched. A preset includes the game, platform, seats, duration, note, shop link, voice preference and up to three selection fields with up to 25 choices each.
 
 On save, the editor marks invalid game names, seat counts and selection fields with inline messages, focuses the first error and rechecks on input. Failed save and delete requests keep the draft open and show a persistent alert next to the actions until the next attempt or reopening the editor.
+
+The preset editor’s „Darstellung“ section (`assets/appearance.js`) previews a Bootstrap icon and background colour. Admins browse 48 icons per page, search by Bootstrap name (with or without `bi-`) or common German keywords, choose a swatch or a custom colour and reset both values. The client fetches the icon list once on first use from the admin-only `GET /icons`. The plugin bundles the sorted icon names in `icons.json` so the server can validate them without accessing the host filesystem outside the plugin. When updating Bootstrap Icons, regenerate that array from the `.bi-<name>::before` selectors of the pinned stylesheet. `test/gameFinder.test.js` checks the list against the installed font CSS.
+
+Presets optionally store `icon` (name without prefix) and `iconColor` (six-digit hex with #). Empty strings clear the overrides. The catalog, web quick start and round cards use the current preset by case-insensitive game name. The icon foreground adapts to the background for contrast. Without overrides, existing game symbols and theme colours still apply. The Discord post colour remains a personal setting.
 
 The shop link is optional. The admin board supplies `shopHosts` from the server validator. The preset editor flags invalid links before submission and keeps the draft intact. The server independently checks HTTPS, credentials and allowed hosts.
 

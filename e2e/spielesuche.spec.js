@@ -388,3 +388,54 @@ test('server and connection errors stay visible in the preset editor until retry
     await page.getByRole('button', { name: 'Neue Vorlage' }).click();
     await expect(editor.getByRole('alert')).toHaveCount(0);
 });
+
+test('admins search Bootstrap icons, preview colours and reset the game appearance', async ({ page }, info) => {
+    await loginAs(page, 'admin');
+    await page.goto('/#p/spielesuche');
+    const manage = async () => {
+        await page.locator('#sg-nav [data-view=admin]').click();
+        await page.getByRole('button', { name: 'Vorlagen verwalten' }).click();
+    };
+    await manage();
+    const game = info.project.name === 'desktop' ? 'Minecraft' : 'Fortnite';
+    const edit = page.getByRole('button', { name: game + ' bearbeiten' });
+    await edit.click();
+    const editor = page.locator('#sg-editor');
+    await editor.getByRole('button', { name: 'Symbol auswählen' }).click();
+    const search = editor.getByRole('searchbox', { name: 'Symbole durchsuchen' });
+    await expect(editor.locator('#sg-icon-count')).toContainText('2.050');
+    await editor.getByRole('button', { name: 'Nächste Seite' }).click();
+    await search.fill('keintreffer1234');
+    await expect(editor.getByText('Keine passenden Symbole.')).toBeVisible();
+    await search.fill('bi-controller');
+    await expect(editor.getByRole('button', { name: 'controller', exact: true })).toBeVisible();
+    await search.fill('Rakete');
+    await editor.getByRole('button', { name: 'rocket-takeoff', exact: true }).click();
+    await editor.getByRole('button', { name: 'Gold', exact: true }).click();
+    const preview = editor.locator('#sg-icon-preview .sg-mark');
+    await expect(preview.locator('.bi-rocket-takeoff')).toHaveCount(1);
+    await expect(preview).toHaveCSS('background-color', 'rgb(241, 196, 15)');
+    await expect(preview).toHaveCSS('color', 'rgb(0, 0, 0)');
+    await editor.getByLabel('Eigene Symbolfarbe').fill('#133579');
+    await expect(preview).toHaveCSS('color', 'rgb(255, 255, 255)');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await expect(preview).toHaveCSS('background-color', 'rgb(19, 53, 121)');
+    await editor.getByRole('button', { name: 'Vorlage speichern' }).click();
+    await expect(page.locator('#sg-catalog-list .sg-person').filter({ hasText: game }).locator('.bi-rocket-takeoff')).toBeVisible();
+    await page.reload();
+    if (game === 'Minecraft') {
+        const card = page.locator('#sg-games article[data-game="dev-game-minecraft"]');
+        await expect(card.locator('.sg-mark .bi-rocket-takeoff')).toBeVisible();
+        await expect(card.locator('.sg-mark')).toHaveCSS('background-color', 'rgb(19, 53, 121)');
+    }
+    await page.locator('#sg-new').click();
+    const quick = page.locator('#sg-quick').getByRole('button', { name: new RegExp(game) });
+    await expect(quick.locator('.bi-rocket-takeoff')).toBeVisible();
+    await manage();
+    await edit.click();
+    await expect(preview.locator('.bi-rocket-takeoff')).toHaveCount(1);
+    await editor.getByRole('button', { name: 'Darstellung zurücksetzen' }).click();
+    await editor.getByRole('button', { name: 'Vorlage speichern' }).click();
+    await expect(edit).toBeVisible();
+    await expect(page.locator('#sg-catalog-list .sg-person').filter({ hasText: game }).locator('.bi-rocket-takeoff')).toHaveCount(0);
+});

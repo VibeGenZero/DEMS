@@ -21,6 +21,7 @@ export function register(ui) {
     const tools = kit(esc);
     let page, data, busy, timer;
     let request = 0;
+    let presetsByName = new Map();
     let scope = 'all';
     let managing = null;
     let confirming = false;
@@ -60,7 +61,7 @@ export function register(ui) {
         return `<section class="sg-stack sg-${key}" aria-labelledby="sg-${key}-title">
             <h4 id="sg-${key}-title" class="sg-section-title">${icon(planned ? 'calendar-event' : 'broadcast')}
                 ${planned ? 'Geplante Runden' : 'Aktive Runden'} <span>${games.length}</span></h4>
-            <div class="sg-grid">${games.map((g) => gameCard(g, { ...options, open: opened.has(g.id) })).join('')}</div>
+            <div class="sg-grid">${games.map((g) => gameCard(g, { ...options, preset: presetsByName.get(g.game.toLowerCase()), open: opened.has(g.id) })).join('')}</div>
         </section>`;
     }
     function filter() {
@@ -81,6 +82,7 @@ export function register(ui) {
         if (list.previousHtml !== html) {
             list.innerHTML = html;
             list.previousHtml = html;
+            ui.helpers.applyStyleData(list);
         }
         const open = data.history.filter((h) => h.players.some((p) => p.vote === null || p.vote === undefined));
         field('ratings').innerHTML = open.map((h) => ratingCard(h, { helpers: ui.helpers, now })).join('');
@@ -105,6 +107,7 @@ export function register(ui) {
         const result = await ui.api.get('/board');
         if (!page || current !== request) return;
         data = result;
+        presetsByName = new Map(data.presets.map(p => [p.game.toLowerCase(), p]));
         create.refresh(data, initial);
         profile.refresh(data, initial);
         if (ui.user.isAdmin) admin.refresh(data);
@@ -240,6 +243,12 @@ export function register(ui) {
         searchGames: create.quick,
         searchCatalog: () => catalog?.list(),
         checkPreset: () => catalog?.checkPreset(),
+        toggleIcons: () => catalog?.appearance.toggle(),
+        searchIcons: () => catalog?.appearance.search(),
+        iconPage: el => catalog?.appearance.move(Number(el.dataset.step)),
+        pickIcon: el => catalog?.appearance.choose(el.dataset.icon),
+        iconColor: el => catalog?.appearance.color(el.dataset.color || el.value),
+        resetAppearance: () => catalog?.appearance.reset(),
         filter,
         plan: create.plan,
         view: (el) => view(el.dataset.view),

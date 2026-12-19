@@ -1,7 +1,7 @@
 {
   "id": "spielesuche",
   "name": "Spielersuche",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "sdk": 1.3,
   "description": "Mitspieler finden, Runden planen und private Sprach- und Textkanäle in Discord nutzen. Für Räume braucht der Bot Kanäle verwalten und Rollen verwalten.",
   "author": "DEMS",

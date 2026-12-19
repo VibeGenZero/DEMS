@@ -1,6 +1,8 @@
 const { isDeepStrictEqual } = require('node:util');
 const { clean, validate, defaults } = require('./game');
 
+const icons = new Set(require('./icons.json'));
+
 function profiles(ctx, check) {
     const db = ctx.data;
     const preferences = async (id) => (await db.get('profiles', id)) || {};
@@ -71,6 +73,13 @@ function profiles(ctx, check) {
             const game = validate(input, check);
             check(match < 0 || match === index, 'Für dieses Spiel gibt es bereits eine Vorlage.', 409);
             check(index >= 0 || items.length < 50, 'Der Katalog enthält bereits 50 Spielvorlagen.');
+            // Keep appearance on updates from older clients. Empty strings restore the defaults.
+            const { icon = items[index]?.icon ?? '', iconColor = items[index]?.iconColor ?? '' } = input;
+            check(icon === '' || icons.has(icon), 'Wähle ein Symbol aus der Liste aus.');
+            check(iconColor === '' || (typeof iconColor === 'string' && /^#[0-9a-f]{6}$/i.test(iconColor)),
+                'Wähle eine gültige Farbe aus.');
+            if (icon) game.icon = icon;
+            if (iconColor) game.iconColor = iconColor.toUpperCase();
             items[index < 0 ? items.length : index] = { ...game, options: selectionFields(input.options) };
         }
         await db.set('catalog', 'games', { items });

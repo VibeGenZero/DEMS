@@ -14,9 +14,23 @@ const SYMBOLS = new Map([
     ['Among Us', ['rocket-takeoff', 'red']]
 ]);
 
-export function mark(name) {
+// Pick the more legible foreground based on the relative luminance of the background.
+function foreground(hex) {
+    const [r, g, b] = hex.slice(1).match(/../g).map(pair => {
+        const c = parseInt(pair, 16) / 255;
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? '#000000' : '#FFFFFF';
+}
+
+export function mark(name, preset) {
     const [symbol, tone] = SYMBOLS.get(name) || ['controller', ''];
-    return `<span class="sg-mark${tone ? ' sg-' + tone : ''}">${icon(symbol)}</span>`;
+    const glyph = icon(/^[a-z0-9-]+$/.test(preset?.icon || '') ? preset.icon : symbol);
+    const color = preset?.iconColor;
+    if (/^#[0-9a-f]{6}$/i.test(color)) {
+        return `<span class="sg-mark" data-style-background="${color}" data-style-color="${foreground(color)}">${glyph}</span>`;
+    }
+    return `<span class="sg-mark${tone ? ' sg-' + tone : ''}">${glyph}</span>`;
 }
 
 const clock = (iso) => new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
@@ -86,7 +100,7 @@ export function gameCard(g, o) {
             o.user.isAdmin && !host ? button('manage', icon('shield') + ' Moderieren', g.id, 'ghost') : ''}</div>`
     ].filter(Boolean).join('');
     return `<article class="card sg-box sg-game${g.spotlight ? ' sg-spotlight' : ''}" data-game="${esc(g.id)}">
-        <header class="sg-heading"><div class="sg-name">${mark(g.game)}<div><h5>${esc(g.game)}</h5>
+        <header class="sg-heading"><div class="sg-name">${mark(g.game, o.preset)}<div><h5>${esc(g.game)}</h5>
             <span class="sg-muted">${esc(g.subtitle || g.platform || 'Alle Plattformen')}</span></div></div>${badge}</header>
         <div class="sg-meta">${icon(planned ? 'calendar-event' : 'clock')} ${when} · ${esc(lead.name)}</div>
         <div class="sg-roster">${stack}${capacity}</div>
