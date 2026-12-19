@@ -176,7 +176,4 @@ export async function finishLoading() {
     handleRoute();
     window.addEventListener('hashchange', handleRoute);
 
-    gsap.from('#main-navbar', {
-        y: -60, opacity: 0, duration: 0.5, ease: 'power3.out'
-    });
 }

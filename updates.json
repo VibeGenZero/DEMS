@@ -1,6 +1,17 @@
 {
-    "version": "3.9.0",
+    "version": "3.9.1",
     "releases": [
+        {
+            "version": "3.9.1",
+            "date": "2026-12-19",
+            "news": [
+                {
+                    "title": "🛠️ Mobile Navigation bleibt sichtbar",
+                    "content": "Auf Smartphones bleibt die Navigation nach dem Schließen von „Neuigkeiten & Updates“ sichtbar. Das Menü lässt sich auch danach wieder öffnen.",
+                    "highlight": true
+                }
+            ]
+        },
         {
             "version": "3.9.0",
             "date": "2026-12-18",
