@@ -162,6 +162,7 @@ test('navigation keeps drafts intact and separates moderation from the board', a
     await page.goto('/#p/spielesuche');
     await expect(page.locator('#sg-new')).toBeVisible();
     await expect(page.locator('[data-view=admin]')).toHaveCount(admin ? 1 : 0);
+    await expect(page.locator('#sg-catalog, #sg-editor, [data-action=fromDraft]')).toHaveCount(admin ? 3 : 0);
     await page.locator('#sg-new').click();
     await page.locator('#sg-game').fill('Testentwurf');
     for (const key of ['profile', 'ranking', ...(admin ? ['admin'] : []), 'board']) {
@@ -234,4 +235,207 @@ test('profile picks games and members by name, and keeps selections on reload', 
     await expect(page.locator('#sg-squad-selected')).toContainText('Mori');
     await expect(page.locator('#sg-watch-selected')).toContainText('Stardew Valley');
     await expect(page.locator('#sg-squad-results')).toBeEmpty();
+});
+
+test('admins manage shared game presets independently of their round draft', async ({ page }, info) => {
+    await loginAs(page, 'admin');
+    await page.goto('/#p/spielesuche');
+    await page.locator('#sg-new').click();
+    await page.locator('#sg-game').fill('Mein Entwurf');
+    await page.locator('#sg-nav [data-view=admin]').click();
+    await page.getByRole('button', { name: 'Vorlagen verwalten' }).click();
+    const list = page.locator('#sg-catalog-list');
+    const search = page.getByRole('searchbox', { name: 'Spielvorlagen durchsuchen' });
+    const editor = page.locator('#sg-editor');
+    const name = 'Portal ' + info.project.name;
+    await search.fill('mine');
+    await list.getByRole('button', { name: 'Minecraft bearbeiten' }).click();
+    await expect(editor.getByLabel('Spiel', { exact: true })).toHaveValue('Minecraft');
+    await expect(editor.getByLabel('Werte')).toHaveValue(/Survival, Creative/);
+    await editor.getByRole('button', { name: 'Abbrechen' }).click();
+    await page.getByRole('button', { name: 'Neue Vorlage' }).click();
+    await editor.getByLabel('Spiel', { exact: true }).fill(name);
+    await editor.getByLabel('Plattform').fill('PC');
+    await editor.getByLabel('Plätze').fill('2');
+    await editor.getByRole('button', { name: 'Auswahlfeld hinzufügen' }).click();
+    await editor.getByLabel('Feldname').fill('Modus');
+    await editor.getByLabel('Werte').fill('Solo, Koop');
+    await editor.getByRole('button', { name: 'Vorlage speichern' }).click();
+    await search.fill(name);
+    await list.getByRole('button', { name: name + ' bearbeiten' }).click();
+    await expect(editor.getByLabel('Plätze')).toHaveValue('2');
+    await expect(editor.getByLabel('Werte')).toHaveValue('Solo, Koop');
+    await editor.getByLabel('Spiel', { exact: true }).fill(name + ' II');
+    await editor.getByRole('button', { name: 'Vorlage speichern' }).click();
+    await expect(list.getByRole('button', { name: name + ' II bearbeiten' })).toBeVisible();
+    await search.fill(name);
+    await expect(list.getByRole('button')).toHaveCount(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.locator('#sg-new').click();
+    await expect(page.locator('#sg-game')).toHaveValue('Mein Entwurf');
+    await page.locator('#sg-preset').selectOption({ label: name + ' II' });
+    await expect(page.locator('#sg-size')).toHaveValue('2');
+    await expect(page.locator('#sg-choices')).toContainText('Koop');
+    await page.locator('[data-action=fromDraft]').click();
+    await expect(editor.getByLabel('Werte')).toHaveValue('Solo, Koop');
+    await editor.getByRole('button', { name: 'Abbrechen' }).click();
+    await expect(page.locator('#sg-game')).toHaveValue(name + ' II');
+    await page.locator('#sg-nav [data-view=admin]').click();
+    await page.getByRole('button', { name: 'Vorlagen verwalten' }).click();
+    await list.getByRole('button', { name: name + ' II bearbeiten' }).click();
+    await editor.getByRole('button', { name: 'Vorlage löschen' }).click();
+    await expect(page.locator('#confirm-modal-text')).toContainText(name + ' II');
+    await page.locator('#confirm-modal-ok').click();
+    await expect(list).toBeVisible();
+    await expect(list).not.toContainText(name + ' II');
+});
+
+test('the preset editor catches unsupported shop links before posting and keeps the draft', async ({ page }, info) => {
+    await loginAs(page, 'admin');
+    await page.goto('/#p/spielesuche');
+    await page.locator('#sg-nav [data-view=admin]').click();
+    await page.getByRole('button', { name: 'Vorlagen verwalten' }).click();
+    await page.getByRole('button', { name: 'Neue Vorlage' }).click();
+    const editor = page.locator('#sg-editor');
+    const shop = editor.getByLabel(/Shoplink/);
+    const save = editor.getByRole('button', { name: 'Vorlage speichern' });
+    const name = 'EoD ' + info.project.name;
+    await editor.getByLabel('Spiel', { exact: true }).fill(name);
+    await editor.getByLabel('Plattform').fill('PC');
+    await editor.getByRole('button', { name: 'Auswahlfeld hinzufügen' }).click();
+    await editor.getByLabel('Feldname').fill('Test');
+    await editor.getByLabel('Werte').fill('1, 2, 3');
+    const posts = [];
+    page.on('request', req => {
+        if (req.url().endsWith('/api/plugins/spielesuche/play')) posts.push(req.method());
+    });
+    for (const link of ['http://localhost:3000/#p/spielesuche', 'https://store.steampowered.com.fake.test']) {
+        await shop.fill(link);
+        await save.click();
+        await expect(shop).toBeFocused();
+        await expect(editor.getByRole('alert')).toContainText('leer');
+        await expect(editor.getByLabel('Werte')).toHaveValue('1, 2, 3');
+        expect(posts).toEqual([]);
+    }
+    const valid = info.project.name === 'desktop' ? '' : 'https://store.steampowered.com/app/620/';
+    await shop.fill(valid);
+    await expect(editor.getByRole('alert')).toBeHidden();
+    await save.click();
+    await page.getByRole('button', { name: name + ' bearbeiten' }).click();
+    await expect(shop).toHaveValue(valid);
+    expect(posts).toEqual(['POST']);
+});
+
+test('preset errors identify each invalid field and clear when corrected', async ({ page }) => {
+    await loginAs(page, 'admin');
+    await page.goto('/#p/spielesuche');
+    await page.locator('#sg-nav [data-view=admin]').click();
+    await page.getByRole('button', { name: 'Vorlagen verwalten' }).click();
+    await page.getByRole('button', { name: 'Neue Vorlage' }).click();
+    const editor = page.locator('#sg-editor');
+    const game = editor.getByLabel('Spiel', { exact: true });
+    const seats = editor.getByLabel('Plätze');
+    const add = editor.getByRole('button', { name: 'Auswahlfeld hinzufügen' });
+    await game.fill('  ');
+    await seats.fill('1');
+    await add.click();
+    await add.click();
+    const names = editor.getByLabel('Feldname');
+    const choices = editor.getByLabel('Werte');
+    await names.first().fill('Modus');
+    await names.last().fill('modus');
+    await choices.first().fill('Koop, Koop');
+    await choices.last().fill('A,,B');
+    await editor.getByRole('button', { name: 'Vorlage speichern' }).click();
+    await expect(game).toBeFocused();
+    await expect(game).toHaveAccessibleDescription(/Spielnamen/);
+    await expect(seats).toHaveAccessibleDescription(/2 bis 50/);
+    await expect(names.last()).toHaveAccessibleDescription(/bereits/);
+    await expect(choices.first()).toHaveAccessibleDescription(/mehrfach/);
+    await expect(choices.last()).toHaveAccessibleDescription(/leer/);
+    await game.fill('minecraft');
+    await expect(game).toHaveAccessibleDescription(/bereits/);
+    await game.fill('Eine neue Testvorlage');
+    await seats.fill('4');
+    await names.first().fill('Karte');
+    await choices.first().fill('');
+    await expect(choices.first()).toHaveAccessibleDescription(/mindestens einen Wert/);
+    await choices.first().fill('Wald, Stadt');
+    await choices.last().fill('A, B');
+    await expect(editor.getByRole('alert')).toHaveCount(0);
+    await expect(editor.locator('[aria-invalid=true]')).toHaveCount(0);
+});
+
+test('server and connection errors stay visible in the preset editor until retry', async ({ page }) => {
+    await loginAs(page, 'admin');
+    await page.goto('/#p/spielesuche');
+    await page.locator('#sg-nav [data-view=admin]').click();
+    await page.getByRole('button', { name: 'Vorlagen verwalten' }).click();
+    await page.getByRole('button', { name: 'Minecraft bearbeiten' }).click();
+    const editor = page.locator('#sg-editor');
+    const save = editor.getByRole('button', { name: 'Vorlage speichern' });
+    let count = 0;
+    await page.route('**/api/plugins/spielesuche/play', route => ++count === 1
+        ? route.abort()
+        : route.fulfill({ status: 409, json: { error: 'Diese Vorlage wurde inzwischen geändert. Bitte öffne sie erneut.' } }));
+    await editor.getByLabel('Plätze').fill('12');
+    await save.click();
+    await expect(editor.getByRole('alert')).toContainText('Verbindung');
+    await save.click();
+    await expect(editor.getByRole('alert')).toContainText('Bitte öffne sie erneut.');
+    await expect(editor.getByLabel('Plätze')).toHaveValue('12');
+    await editor.getByRole('button', { name: 'Abbrechen' }).click();
+    await page.getByRole('button', { name: 'Neue Vorlage' }).click();
+    await expect(editor.getByRole('alert')).toHaveCount(0);
+});
+
+test('admins search Bootstrap icons, preview colours and reset the game appearance', async ({ page }, info) => {
+    await loginAs(page, 'admin');
+    await page.goto('/#p/spielesuche');
+    const manage = async () => {
+        await page.locator('#sg-nav [data-view=admin]').click();
+        await page.getByRole('button', { name: 'Vorlagen verwalten' }).click();
+    };
+    await manage();
+    const game = info.project.name === 'desktop' ? 'Minecraft' : 'Fortnite';
+    const edit = page.getByRole('button', { name: game + ' bearbeiten' });
+    await edit.click();
+    const editor = page.locator('#sg-editor');
+    await editor.getByRole('button', { name: 'Symbol auswählen' }).click();
+    const search = editor.getByRole('searchbox', { name: 'Symbole durchsuchen' });
+    await expect(editor.locator('#sg-icon-count')).toContainText('2.050');
+    await editor.getByRole('button', { name: 'Nächste Seite' }).click();
+    await search.fill('keintreffer1234');
+    await expect(editor.getByText('Keine passenden Symbole.')).toBeVisible();
+    await search.fill('bi-controller');
+    await expect(editor.getByRole('button', { name: 'controller', exact: true })).toBeVisible();
+    await search.fill('Rakete');
+    await editor.getByRole('button', { name: 'rocket-takeoff', exact: true }).click();
+    await editor.getByRole('button', { name: 'Gold', exact: true }).click();
+    const preview = editor.locator('#sg-icon-preview .sg-mark');
+    await expect(preview.locator('.bi-rocket-takeoff')).toHaveCount(1);
+    await expect(preview).toHaveCSS('background-color', 'rgb(241, 196, 15)');
+    await expect(preview).toHaveCSS('color', 'rgb(0, 0, 0)');
+    await editor.getByLabel('Eigene Symbolfarbe').fill('#133579');
+    await expect(preview).toHaveCSS('color', 'rgb(255, 255, 255)');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await expect(preview).toHaveCSS('background-color', 'rgb(19, 53, 121)');
+    await editor.getByRole('button', { name: 'Vorlage speichern' }).click();
+    await expect(page.locator('#sg-catalog-list .sg-person').filter({ hasText: game }).locator('.bi-rocket-takeoff')).toBeVisible();
+    await page.reload();
+    if (game === 'Minecraft') {
+        const card = page.locator('#sg-games article[data-game="dev-game-minecraft"]');
+        await expect(card.locator('.sg-mark .bi-rocket-takeoff')).toBeVisible();
+        await expect(card.locator('.sg-mark')).toHaveCSS('background-color', 'rgb(19, 53, 121)');
+    }
+    await page.locator('#sg-new').click();
+    const quick = page.locator('#sg-quick').getByRole('button', { name: new RegExp(game) });
+    await expect(quick.locator('.bi-rocket-takeoff')).toBeVisible();
+    await manage();
+    await edit.click();
+    await expect(preview.locator('.bi-rocket-takeoff')).toHaveCount(1);
+    await editor.getByRole('button', { name: 'Darstellung zurücksetzen' }).click();
+    await editor.getByRole('button', { name: 'Vorlage speichern' }).click();
+    await expect(edit).toBeVisible();
+    await expect(page.locator('#sg-catalog-list .sg-person').filter({ hasText: game }).locator('.bi-rocket-takeoff')).toHaveCount(0);
 });

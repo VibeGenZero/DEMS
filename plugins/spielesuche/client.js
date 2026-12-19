@@ -2,6 +2,7 @@ import { layout, kit, icon } from './assets/views.js';
 import { gameCard, ratingCard, manageDialog } from './assets/board.js';
 import { createControls } from './assets/create.js';
 import { profileControls } from './assets/profile.js';
+import { catalogControls } from './assets/catalog.js';
 import { adminControls } from './assets/admin.js';
 
 const SCOPES = {
@@ -20,12 +21,14 @@ export function register(ui) {
     const tools = kit(esc);
     let page, data, busy, timer;
     let request = 0;
+    let presetsByName = new Map();
     let scope = 'all';
     let managing = null;
     let confirming = false;
     const opened = new Set();
     const profile = profileControls(ui, field);
     const admin = adminControls(ui, field);
+    const catalog = ui.user.isAdmin ? catalogControls(ui, field, view, () => data) : null;
     const create = createControls(ui, field, () => page, () => data);
     const value = (key) => field(key).value;
 
@@ -33,8 +36,9 @@ export function register(ui) {
         const panel = field(key);
         if (!panel?.classList.contains('sg-panel')) return;
         for (const section of page.querySelectorAll('.sg-panel')) section.hidden = section !== panel;
+        const tab = ['catalog', 'editor'].includes(key) ? 'admin' : key;
         for (const link of page.querySelectorAll('[data-view]')) {
-            const active = link.dataset.view === key;
+            const active = link.dataset.view === tab;
             link.classList.toggle('active', active);
             if (active) link.setAttribute('aria-current', 'page');
             else link.removeAttribute('aria-current');
@@ -57,7 +61,7 @@ export function register(ui) {
         return `<section class="sg-stack sg-${key}" aria-labelledby="sg-${key}-title">
             <h4 id="sg-${key}-title" class="sg-section-title">${icon(planned ? 'calendar-event' : 'broadcast')}
                 ${planned ? 'Geplante Runden' : 'Aktive Runden'} <span>${games.length}</span></h4>
-            <div class="sg-grid">${games.map((g) => gameCard(g, { ...options, open: opened.has(g.id) })).join('')}</div>
+            <div class="sg-grid">${games.map((g) => gameCard(g, { ...options, preset: presetsByName.get(g.game.toLowerCase()), open: opened.has(g.id) })).join('')}</div>
         </section>`;
     }
     function filter() {
@@ -78,6 +82,7 @@ export function register(ui) {
         if (list.previousHtml !== html) {
             list.innerHTML = html;
             list.previousHtml = html;
+            ui.helpers.applyStyleData(list);
         }
         const open = data.history.filter((h) => h.players.some((p) => p.vote === null || p.vote === undefined));
         field('ratings').innerHTML = open.map((h) => ratingCard(h, { helpers: ui.helpers, now })).join('');
@@ -102,9 +107,11 @@ export function register(ui) {
         const result = await ui.api.get('/board');
         if (!page || current !== request) return;
         data = result;
+        presetsByName = new Map(data.presets.map(p => [p.game.toLowerCase(), p]));
         create.refresh(data, initial);
         profile.refresh(data, initial);
         if (ui.user.isAdmin) admin.refresh(data);
+        catalog?.list();
         filter();
         renderDialog();
     }
@@ -131,13 +138,7 @@ export function register(ui) {
             renderDialog();
             return true;
         }
-        if (action === 'editCatalog') {
-            create.load(data.presets.find((g) => g.game === value('catalog-game')) || { size: 4, duration: '3h' });
-            view('create');
-            field('editor').open = true;
-            field('game').focus();
-            return true;
-        }
+        if (catalog?.local(action, id, el, create)) return true;
         if (action === 'clear') {
             field('filter').value = '';
             selectScope('all');
@@ -196,6 +197,7 @@ export function register(ui) {
         if (local(action, id, el)) return;
         busy = true;
         try {
+            if (action === 'presetSave' || action === 'presetDelete') return await catalog?.save(action, refresh);
             if (['statistics', 'export', 'erase', 'ban', 'unlock', 'manualBan'].includes(action)) return await moderate(action, id);
             if (action === 'create' && field('plan').checked && !value('start')) {
                 field('start').focus();
@@ -204,8 +206,7 @@ export function register(ui) {
             if (action === 'report' && !(await showConfirmDialog('Diese Runde der Moderation melden?', 'Melden', { danger: false }))) return;
             if (action !== 'refresh') {
                 let body = { action, id };
-                if (['create', 'save', 'presetSave', 'presetDelete'].includes(action)) Object.assign(body, create.round());
-                if (action === 'presetSave') body.options = value('catalog');
+                if (['create', 'save'].includes(action)) Object.assign(body, create.round());
                 if (action === 'launch' || action === 'forget') body.title = id;
                 if (action === 'saveProfile') body = profile.collect();
                 if (action === 'feedback') Object.assign(body, { kind: value('kind'), reason: value('feedback') });
@@ -240,6 +241,14 @@ export function register(ui) {
         findMember: admin.findMember,
         chooseMember: admin.chooseMember,
         searchGames: create.quick,
+        searchCatalog: () => catalog?.list(),
+        checkPreset: () => catalog?.checkPreset(),
+        toggleIcons: () => catalog?.appearance.toggle(),
+        searchIcons: () => catalog?.appearance.search(),
+        iconPage: el => catalog?.appearance.move(Number(el.dataset.step)),
+        pickIcon: el => catalog?.appearance.choose(el.dataset.icon),
+        iconColor: el => catalog?.appearance.color(el.dataset.color || el.value),
+        resetAppearance: () => catalog?.appearance.reset(),
         filter,
         plan: create.plan,
         view: (el) => view(el.dataset.view),

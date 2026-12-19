@@ -27,3 +27,10 @@ test('3.9.0 opens the Spielersuche and the changed System pages', async () => {
         assert.ok(html.includes(`data-click="devOpenHash" data-hash="${hash}"`), hash);
     }
 });
+
+test('3.10.0 links the preset and appearance news to Spielersuche', async () => {
+    const release = releases.find(entry => entry.version === '3.10.0');
+    assert.ok(release);
+    const html = await renderRelease(release);
+    assert.equal(html.match(/data-hash="#p\/spielesuche"/g)?.length, release.news.length);
+});

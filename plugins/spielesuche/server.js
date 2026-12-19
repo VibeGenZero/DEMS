@@ -1,7 +1,7 @@
 const { rate, count, rankings } = require('./community');
 const { randomUUID } = require('node:crypto');
 
-const { hour, iso, clean, durations, startTime, validate, post } = require('./game');
+const { hour, iso, clean, durations, startTime, validate, post, shopHosts } = require('./game');
 const { describe, vacancy, TAG_PLATFORMS } = require('./labels');
 const { colors } = require('./commands');
 
@@ -419,6 +419,7 @@ exports.register = function register(ctx) {
             }),
         discord.commands
     );
+    ctx.routes.get('/icons', { access: 'admin' }, () => require('./icons.json'));
     ctx.routes.get('/members', { access: 'member' }, async ({ query, user }) => {
         const matches = await ctx.members.search(clean(query.q));
         return matches.filter(member => member.id !== user.id);
@@ -455,6 +456,7 @@ exports.register = function register(ctx) {
                 template: await db.get('templates', user.id),
                 templates: await profiles.templates(user.id),
                 presets: await profiles.presets(),
+                shopHosts: user.isAdmin ? shopHosts : undefined,
                 profile: await profiles.preferences(user.id),
                 summary: await profiles.visible(user.id, true),
                 history,

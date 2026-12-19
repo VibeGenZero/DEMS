@@ -17,7 +17,14 @@ export function kit(esc) {
     return { button, input, check, option };
 }
 
-const DURATIONS = [['10m', '10 Minuten'], ['20m', '20 Minuten'], ['30m', '30 Minuten'], ['1h', '1 Stunde'], ['3h', '3 Stunden'], ['24h', '24 Stunden']];
+export function presetInput(key, label, attrs) {
+    return `<div class="sg-preset-field">
+        <label>${label}<input class="form-control" id="sg-edit-${key}" ${attrs} aria-describedby="sg-edit-${key}-error"></label>
+        <div id="sg-edit-${key}-error" class="sg-field-error" role="alert" hidden></div>
+    </div>`;
+}
+
+export const DURATIONS = [['10m', '10 Minuten'], ['20m', '20 Minuten'], ['30m', '30 Minuten'], ['1h', '1 Stunde'], ['3h', '3 Stunden'], ['24h', '24 Stunden']];
 
 export function layout({ button, input, check, option, admin }) {
     const nav = (key, label) => `<button type="button" class="btn btn-ghost" data-click="p:spielesuche:view"
@@ -82,11 +89,7 @@ export function layout({ button, input, check, option, admin }) {
                     ${input('title', 'Name deiner Vorlage', 'maxlength="32"')}<div>${button('save', 'Vorlage speichern')}</div>
                 </div></details>
             </div>
-            ${admin ? `<details class="card sg-box" id="sg-editor"><summary>Spielekatalog bearbeiten</summary><div class="sg-stack">
-                <p>Verwendet die Angaben der aktuellen Runde für alle Mitglieder.</p>
-                ${input('catalog', 'Optionen', 'placeholder="Modus: Solo, Duo"')}
-                <div class="sg-actions">${button('presetSave', 'Spiel speichern')}${button('presetDelete', 'Aus Katalog löschen', '', 'danger-soft')}</div>
-            </div></details>` : ''}
+            ${admin ? button('fromDraft', icon('collection') + ' Als Spielvorlage für alle übernehmen') : ''}
         </aside>
     </div>`;
 
@@ -123,7 +126,13 @@ export function layout({ button, input, check, option, admin }) {
         ${input('kind', 'Typ')}${input('feedback', 'Beschreibung', 'maxlength="1800"')}<div>${button('feedback', 'Absenden')}</div>
     </div></details>`;
 
-    const manage = admin ? `<div class="sg-pair">
+    const manage = admin ? `<div class="card sg-box">
+        <div class="sg-heading">
+            <div>${title('collection', 'Spielvorlagen')}<p>Gemeinsame Vorlagen für den Schnellstart auf der Website und in Discord.</p></div>
+            ${button('openCatalog', 'Vorlagen verwalten')}
+        </div>
+    </div>
+    <div class="sg-pair">
         <div class="sg-stack">
             <div class="card sg-box">${title('inbox', 'Meldungen')}<div id="sg-reports" class="sg-stack"></div></div>
             <div class="card sg-box">${title('bar-chart', 'Statistik')}
@@ -147,10 +156,76 @@ export function layout({ button, input, check, option, admin }) {
                 </div></details>
             </div>
             <div class="card sg-box">${title('slash-circle', 'Gesperrte Mitglieder')}<div id="sg-bans" class="sg-stack"></div></div>
-            <div class="card sg-box">${title('collection', 'Spielekatalog')}
-                <label>Spiel bearbeiten<select class="form-select" id="sg-catalog-game"></select></label>
-                <div>${button('editCatalog', 'Im Rundenformular bearbeiten')}</div>
+        </div>
+    </div>` : '';
+
+    const catalog = admin ? `<div class="card sg-box">
+        <div class="sg-heading">
+            <h3 class="sg-section-title">${icon('collection')} Spielvorlagen <span id="sg-catalog-count"></span></h3>
+            ${big('newPreset', icon('plus-lg') + ' Neue Vorlage', 'primary')}
+        </div>
+        <input type="search" class="form-control" id="sg-catalog-search" placeholder="Spiel oder Plattform suchen"
+            aria-label="Spielvorlagen durchsuchen" data-input="p:spielesuche:searchCatalog">
+        <div id="sg-catalog-list"></div>
+        <div>${button('backAdmin', icon('arrow-left') + ' Zurück zur Verwaltung', '', 'ghost')}</div>
+    </div>` : '';
+
+    const editor = admin ? `<div class="card sg-box" data-input="p:spielesuche:checkPreset">
+        <h3>${icon('collection')} <span id="sg-editor-heading"></span></h3>
+        <p>Die Angaben gelten für neue Runden aller Mitglieder auf der Website und in Discord.</p>
+        <div class="sg-pair">
+            ${presetInput('game', 'Spiel', 'maxlength="60" required')}
+            ${input('edit-platform', 'Plattform', 'maxlength="50" placeholder="z. B. PC"')}
+            ${presetInput('size', 'Plätze', 'type="number" min="2" max="50" required')}
+            <label>Laufzeit<select id="sg-edit-duration" class="form-select">${DURATIONS.map(([v, l]) => option(v, l)).join('')}</select></label>
+            ${input('edit-note', 'Hinweise', 'maxlength="200"')}
+            ${presetInput('shop', 'Shoplink (optional)', 'type="url" maxlength="400" placeholder="https://store.steampowered.com/…"')}
+        </div>
+        ${check('edit-voice', 'Sprachraum vorauswählen, wenn verfügbar')}
+        <fieldset class="sg-stack sg-footer">
+            <legend>Darstellung</legend>
+            <div class="sg-pair">
+                <div class="sg-stack">
+                    <div class="sg-person">
+                        <span id="sg-icon-preview"></span>
+                        <span class="sg-person-name"><strong id="sg-icon-game"></strong><small id="sg-icon-name"></small></span>
+                    </div>
+                    <div><button type="button" class="btn btn-sm btn-secondary" id="sg-icon-toggle" aria-expanded="false"
+                        aria-controls="sg-icon-picker" data-click="p:spielesuche:toggleIcons">${icon('grid-3x3-gap')} Symbol auswählen</button></div>
+                </div>
+                <div class="sg-stack">
+                    <div class="sg-swatches" id="sg-icon-colors" role="group" aria-label="Symbolfarbe wählen"></div>
+                    <div class="sg-line">
+                        <label class="sg-custom-color">Eigene Symbolfarbe <input type="color" id="sg-icon-color" data-input="p:spielesuche:iconColor"></label>
+                        <button type="button" class="btn btn-sm btn-ghost" data-click="p:spielesuche:resetAppearance">Darstellung zurücksetzen</button>
+                    </div>
+                </div>
             </div>
+            <div id="sg-icon-picker" class="sg-stack" hidden>
+                <input type="search" class="form-control" id="sg-icon-search" aria-label="Symbole durchsuchen"
+                    placeholder="Z. B. Rakete, Würfel oder bi-controller" data-input="p:spielesuche:searchIcons">
+                <div class="sg-heading">
+                    <span id="sg-icon-count" class="sg-muted" aria-live="polite"></span>
+                    <div class="sg-line">
+                        <button type="button" class="btn btn-sm btn-secondary" id="sg-icon-prev" aria-label="Vorherige Seite"
+                            data-click="p:spielesuche:iconPage" data-step="-1">${icon('chevron-left')}</button>
+                        <button type="button" class="btn btn-sm btn-secondary" id="sg-icon-next" aria-label="Nächste Seite"
+                            data-click="p:spielesuche:iconPage" data-step="1">${icon('chevron-right')}</button>
+                    </div>
+                </div>
+                <div id="sg-icon-grid" role="group" aria-label="Bootstrap Icons"></div>
+            </div>
+        </fieldset>
+        <fieldset class="sg-stack sg-footer">
+            <legend>Auswahlfelder</legend>
+            <p>Bis zu drei Felder mit jeweils bis zu 25 Werten. Trenne die Werte mit Kommas.</p>
+            <div id="sg-edit-options" class="sg-stack"></div>
+            <div>${button('addOption', icon('plus-lg') + ' Auswahlfeld hinzufügen', '', 'secondary', ' id="sg-add-option"')}</div>
+        </fieldset>
+        <div class="alert alert-danger" id="sg-editor-error" role="alert" tabindex="-1" hidden></div>
+        <div class="sg-heading sg-footer">
+            <div class="sg-actions">${big('presetSave', 'Vorlage speichern', 'primary')}${big('cancelPreset', 'Abbrechen', 'ghost')}</div>
+            ${button('presetDelete', 'Vorlage löschen', '', 'danger-soft', ' id="sg-delete-preset"')}
         </div>
     </div>` : '';
 
@@ -165,7 +240,7 @@ export function layout({ button, input, check, option, admin }) {
             </nav>
         </div>
         ${panel('board', board)}${panel('create', create)}${panel('profile', profile)}
-        ${panel('ranking', '<div class="sg-leaders" id="sg-leaders"></div>')}${admin ? panel('admin', manage) : ''}
+        ${panel('ranking', '<div class="sg-leaders" id="sg-leaders"></div>')}${admin ? panel('admin', manage) + panel('catalog', catalog) + panel('editor', editor) : ''}
         <dialog id="sg-manage" class="sg-dialog" aria-labelledby="sg-manage-title"><div id="sg-manage-body" class="sg-stack"></div></dialog>
     </section>`;
 }

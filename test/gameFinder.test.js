@@ -469,3 +469,90 @@ test('the admin board names reporters and banned members with avatars', async ()
     assert.deepEqual([data.bans[0].name, data.bans[0].avatar, data.bans[0].reason], ['123456789012345678', avatar, 'Spam']);
     assert.deepEqual((await board('bob')).bans, []);
 });
+
+test('only admins can add, rename and delete shared presets without changing personal templates', async () => {
+    const { board, routes, play, snapshot, provider } = fixture({ panel: 'channel' });
+    const admin = body => routes['/play']({ user: { id: 'admin', isAdmin: true }, body });
+    const options = [{ name: 'Modus', choices: ['Solo', 'Koop'] }];
+    const game = { game: 'Portal', size: 2, platform: 'PC', duration: '30m', voice: false, options };
+    await play('save', { ...game, title: 'Privat' });
+    const before = await board();
+    await assert.rejects(play('presetSave', { ...game, admin: true }), /Administratoren/);
+    await assert.rejects(play('presetDelete', { game: 'Minecraft', admin: true }), /Administratoren/);
+    await admin({ action: 'presetSave', ...game, original: null });
+    const added = (await board()).presets;
+    assert.equal(added.length, before.presets.length + 1);
+    assert.deepEqual(added.at(-1), { ...game, shop: '', note: '' });
+    const original = added[0];
+    await admin({ action: 'presetSave', original, ...original, game: 'Minecraft Classic' });
+    const edited = (await board()).presets;
+    assert.equal(edited[0].game, 'Minecraft Classic');
+    assert.deepEqual(edited[0].options, original.options);
+    assert.deepEqual(edited.slice(1), added.slice(1));
+    assert.deepEqual((await snapshot())[0].panel, edited.map(p => p.game));
+    const preview = await provider({ userId: 'player', action: 'preset', value: String(edited.length - 1) });
+    assert.deepEqual(preview.options, [{ ...options[0], value: undefined }]);
+    await admin({ action: 'presetDelete', game: game.game, original: edited.at(-1) });
+    const after = await board();
+    assert.deepEqual(after.presets, edited.slice(0, -1));
+    assert.deepEqual(after.templates, before.templates);
+    assert.equal(after.template, before.template);
+});
+
+test('catalog rejects name collisions, stale edits and invalid option fields without losing data', async () => {
+    const { board, routes } = fixture();
+    const admin = body => routes['/play']({ user: { id: 'admin', isAdmin: true }, body: { action: 'presetSave', ...body } });
+    const { presets } = await board();
+    const original = presets[0];
+    await assert.rejects(admin({ game: '  MINECRAFT ', original: null }), /bereits/);
+    await assert.rejects(admin({ game: 'fortnite', original }), /bereits/);
+    for (const options of [[{ name: 'Modus', choices: [] }], [null], Array(4).fill(original.options[0])]) {
+        await assert.rejects(admin({ game: 'Portal', options }), /Auswahl/);
+    }
+    assert.deepEqual((await board()).presets, presets);
+    await admin({ ...original, original, size: 9 });
+    await assert.rejects(admin({ ...original, original, size: 8 }), /geändert/);
+    await assert.rejects(admin({ action: 'presetDelete', original, game: original.game }), /geändert/);
+    assert.equal((await board()).presets[0].size, 9);
+});
+
+test('the admin board advertises accepted shop hosts and the server still rejects unrelated links', async () => {
+    const { board, routes } = fixture();
+    const user = { id: 'admin', isAdmin: true };
+    const { shopHosts } = await board(user.id, true);
+    assert.ok(shopHosts.includes('store.steampowered.com'));
+    assert.ok(shopHosts.includes('www.minecraft.net'));
+    const save = shop => routes['/play']({ user, body: { action: 'presetSave', game: 'EoD', original: null, shop } });
+    await assert.rejects(save('http://localhost:3000/#p/spielesuche'), /HTTPS/);
+    await assert.rejects(save('https://store.steampowered.com.fake.test'), /Spieleshop/);
+    await save('');
+    assert.equal((await board()).presets.at(-1).shop, '');
+});
+
+test('admins can pick every installed Bootstrap icon and save only known icons and hex colours', async () => {
+    const { readFileSync } = require('node:fs');
+    const { join } = require('node:path');
+    const { routes, board, play } = fixture();
+    const css = readFileSync(join(__dirname, '../public/vendor/bootstrap-icons/bootstrap-icons.css'), 'utf8');
+    const installed = [...css.matchAll(/\.bi-([\w-]+)::before/g)].map(m => m[1]).sort();
+    const user = { id: 'admin', isAdmin: true };
+    const icons = await routes['/icons']({ user });
+    assert.ok(icons.length > 2000);
+    assert.deepEqual(icons, installed);
+    const save = body => routes['/play']({ user, body: { action: 'presetSave', game: 'EoD', original: null, ...body } });
+    for (const icon of ['unknown-dems-icon', 'rocket" onclick="x', 123]) await assert.rejects(save({ icon }), /Symbol/);
+    for (const iconColor of ['red', '#zzz', '#ffffff00', 42]) await assert.rejects(save({ iconColor }), /Farbe/);
+    await assert.rejects(play('presetSave', { game: 'EoD', icon: 'rocket' }), /Administratoren/);
+    await save({ icon: 'rocket', iconColor: '#13aBcD' });
+    const saved = (await board()).presets.at(-1);
+    assert.equal(saved.icon, 'rocket');
+    assert.equal(saved.iconColor, '#13ABCD');
+    await save({ original: saved, game: 'EoD II' });
+    const renamed = (await board()).presets.at(-1);
+    assert.equal(renamed.icon, 'rocket');
+    assert.equal(renamed.iconColor, '#13ABCD');
+    await save({ original: renamed, icon: '', iconColor: '' });
+    const reset = (await board()).presets.at(-1);
+    assert.equal(reset.icon, undefined);
+    assert.equal(reset.iconColor, undefined);
+});
