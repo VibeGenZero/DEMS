@@ -1,5 +1,5 @@
 // The shared catalog has its own draft. Board polling only updates the list.
-import { DURATIONS, icon, kit } from './views.js';
+import { DURATIONS, icon, kit, presetInput } from './views.js';
 import { mark } from './board.js';
 
 export function catalogControls(ui, field, view, current) {
@@ -9,6 +9,9 @@ export function catalogControls(ui, field, view, current) {
     const edit = key => field('edit-' + key);
     let original = null;
     let fromDraft = false;
+    let submitted = false;
+    let optionId = 0;
+    const clean = value => value.trim().replace(/\s+/g, ' ');
 
     function list() {
         const presets = current()?.presets;
@@ -36,9 +39,10 @@ export function catalogControls(ui, field, view, current) {
     function addOption(option) {
         const fields = edit('options');
         if (fields.children.length >= 3) return;
+        const id = ++optionId;
         fields.insertAdjacentHTML('beforeend', `<div class="sg-option">
-            <label>Feldname<input class="form-control" maxlength="40" placeholder="Modus" required></label>
-            <label>Werte<input class="form-control" placeholder="Solo, Duo, Team" required></label>
+            ${presetInput('name-' + id, 'Feldname', 'maxlength="40" placeholder="Modus" required')}
+            ${presetInput('values-' + id, 'Werte', 'placeholder="Solo, Duo, Team" required')}
             ${button('removeOption', icon('trash'), '', 'ghost', ' aria-label="Auswahlfeld entfernen"')}
         </div>`);
         const [name, values] = fields.lastElementChild.querySelectorAll('input');
@@ -48,7 +52,7 @@ export function catalogControls(ui, field, view, current) {
         if (!option) name.focus();
     }
 
-    function checkShop() {
+    function shopError() {
         const input = edit('shop');
         const link = input.value.trim();
         const hosts = current()?.shopHosts;
@@ -59,11 +63,54 @@ export function catalogControls(ui, field, view, current) {
         } else if (link && hosts && !hosts.some(host => url.hostname === host || url.hostname.endsWith('.' + host))) {
             message = 'Dieser Shop wird nicht unterstützt. Nutze zum Beispiel Steam, GOG oder Epic Games oder lass das Feld leer.';
         }
-        input.classList.toggle('is-invalid', !!message);
-        input.setAttribute('aria-invalid', String(!!message));
-        field('shop-error').textContent = message;
-        field('shop-error').hidden = !message;
-        return !message;
+        return message;
+    }
+
+    function choicesError(values) {
+        if (values.length === 1 && !values[0]) return 'Gib mindestens einen Wert ein, zum Beispiel „Koop“.';
+        if (values.length > 25) return 'Trage höchstens 25 Werte ein.';
+        if (values.some(v => !v)) return 'Ein Wert ist leer. Trage einen Wert ein oder entferne das überzählige Komma.';
+        if (values.some(v => v.length > 50)) return 'Kürze jeden Wert auf höchstens 50 Zeichen.';
+        if (new Set(values).size !== values.length) return 'Ein Wert kommt mehrfach vor. Entferne die Wiederholung.';
+        return '';
+    }
+
+    function checkPreset() {
+        let first = null;
+        function report(input, message) {
+            const error = document.getElementById(input.id + '-error');
+            if (message) first ||= input;
+            if (error.textContent === message) return;
+            input.classList.toggle('is-invalid', !!message);
+            input.setAttribute('aria-invalid', String(!!message));
+            error.textContent = message;
+            error.hidden = !message;
+        }
+        const game = clean(edit('game').value);
+        const duplicate = current().presets.some(p => p.game !== original?.game && p.game.toLowerCase() === game.toLowerCase());
+        report(edit('game'), !submitted ? '' : !game ? 'Gib einen Spielnamen ein.' :
+            duplicate ? 'Für dieses Spiel gibt es bereits eine Vorlage. Wähle einen anderen Namen oder bearbeite die vorhandene Vorlage.' : '');
+        report(edit('size'), submitted && !edit('size').validity.valid ? 'Gib eine ganze Zahl von 2 bis 50 ein.' : '');
+        report(edit('shop'), shopError());
+        if (submitted) {
+            const names = new Set();
+            for (const row of edit('options').children) {
+                const [name, values] = row.querySelectorAll('input');
+                const key = clean(name.value).toLowerCase();
+                report(name, !key ? 'Benenne das Feld, zum Beispiel „Modus“, oder entferne es.' :
+                    names.has(key) ? 'Dieser Feldname ist bereits vergeben. Wähle einen anderen Namen.' : '');
+                names.add(key);
+                report(values, choicesError(values.value.split(',').map(clean)));
+            }
+        }
+        return first;
+    }
+
+    function requestError(message = '') {
+        const error = field('editor-error');
+        error.textContent = message;
+        error.hidden = !message;
+        if (message) error.focus();
     }
 
     function open(preset, draft) {
@@ -73,7 +120,9 @@ export function catalogControls(ui, field, view, current) {
         field('editor-heading').textContent = original ? 'Spielvorlage bearbeiten' : 'Neue Spielvorlage';
         field('delete-preset').hidden = !original;
         for (const key of ['game', 'platform', 'size', 'duration', 'shop', 'note']) edit(key).value = values[key] ?? '';
-        checkShop();
+        submitted = false;
+        requestError();
+        checkPreset();
         edit('voice').checked = values.voice !== false;
         edit('options').replaceChildren();
         field('add-option').hidden = false;
@@ -93,6 +142,7 @@ export function catalogControls(ui, field, view, current) {
             case 'addOption': addOption(); break;
             case 'removeOption':
                 el.closest('.sg-option').remove();
+                checkPreset();
                 field('add-option').hidden = false;
                 field('add-option').focus();
                 break;
@@ -107,8 +157,9 @@ export function catalogControls(ui, field, view, current) {
             if (!original || !(await showConfirmDialog(`Spielvorlage „${original.game}“ für alle Mitglieder löschen?`, 'Löschen', { danger: true }))) return;
             body.game = original.game;
         } else {
-            if (!checkShop()) return edit('shop').focus();
-            for (const input of field('editor').querySelectorAll('input')) if (!input.reportValidity()) return;
+            submitted = true;
+            const invalid = checkPreset();
+            if (invalid) return invalid.focus();
             for (const key of ['game', 'platform', 'duration', 'shop', 'note']) body[key] = edit(key).value;
             body.size = Number(edit('size').value);
             body.voice = edit('voice').checked;
@@ -117,7 +168,18 @@ export function catalogControls(ui, field, view, current) {
                 return { name: name.value, choices: values.value.split(',') };
             });
         }
-        showToast(await ui.api.post('/play', body), 'success');
+        requestError();
+        try {
+            showToast(await ui.api.post('/play', body), 'success');
+        } catch (error) {
+            if (!field('editor')) return;
+            const operation = action === 'presetDelete' ? 'Löschen' : 'Speichern';
+            const reason = error instanceof TypeError
+                ? 'Prüfe deine Verbindung und versuche es erneut.'
+                : error.message || 'Bitte versuche es erneut.';
+            requestError(`${operation} fehlgeschlagen. ${reason}`);
+            return;
+        }
         if (!field('editor')) return;
         const search = field('catalog-search');
         if (action === 'presetSave' && ![body.game, body.platform].join(' ').toLowerCase().includes(search.value.trim().toLowerCase())) {
@@ -126,10 +188,10 @@ export function catalogControls(ui, field, view, current) {
         view('catalog');
         await refresh();
         if (action === 'presetSave' && field('catalog') && !field('catalog').hidden) {
-            const name = body.game.trim().replace(/\s+/g, ' ');
+            const name = clean(body.game);
             const saved = [...field('catalog-list').querySelectorAll('button')].find(el => el.dataset.id === name);
             saved?.focus();
         }
     }
-    return { list, local, save, checkShop };
+    return { list, local, save, checkPreset };
 }

@@ -325,3 +325,66 @@ test('the preset editor catches unsupported shop links before posting and keeps 
     await expect(shop).toHaveValue(valid);
     expect(posts).toEqual(['POST']);
 });
+
+test('preset errors identify each invalid field and clear when corrected', async ({ page }) => {
+    await loginAs(page, 'admin');
+    await page.goto('/#p/spielesuche');
+    await page.locator('#sg-nav [data-view=admin]').click();
+    await page.getByRole('button', { name: 'Vorlagen verwalten' }).click();
+    await page.getByRole('button', { name: 'Neue Vorlage' }).click();
+    const editor = page.locator('#sg-editor');
+    const game = editor.getByLabel('Spiel', { exact: true });
+    const seats = editor.getByLabel('Plätze');
+    const add = editor.getByRole('button', { name: 'Auswahlfeld hinzufügen' });
+    await game.fill('  ');
+    await seats.fill('1');
+    await add.click();
+    await add.click();
+    const names = editor.getByLabel('Feldname');
+    const choices = editor.getByLabel('Werte');
+    await names.first().fill('Modus');
+    await names.last().fill('modus');
+    await choices.first().fill('Koop, Koop');
+    await choices.last().fill('A,,B');
+    await editor.getByRole('button', { name: 'Vorlage speichern' }).click();
+    await expect(game).toBeFocused();
+    await expect(game).toHaveAccessibleDescription(/Spielnamen/);
+    await expect(seats).toHaveAccessibleDescription(/2 bis 50/);
+    await expect(names.last()).toHaveAccessibleDescription(/bereits/);
+    await expect(choices.first()).toHaveAccessibleDescription(/mehrfach/);
+    await expect(choices.last()).toHaveAccessibleDescription(/leer/);
+    await game.fill('minecraft');
+    await expect(game).toHaveAccessibleDescription(/bereits/);
+    await game.fill('Eine neue Testvorlage');
+    await seats.fill('4');
+    await names.first().fill('Karte');
+    await choices.first().fill('');
+    await expect(choices.first()).toHaveAccessibleDescription(/mindestens einen Wert/);
+    await choices.first().fill('Wald, Stadt');
+    await choices.last().fill('A, B');
+    await expect(editor.getByRole('alert')).toHaveCount(0);
+    await expect(editor.locator('[aria-invalid=true]')).toHaveCount(0);
+});
+
+test('server and connection errors stay visible in the preset editor until retry', async ({ page }) => {
+    await loginAs(page, 'admin');
+    await page.goto('/#p/spielesuche');
+    await page.locator('#sg-nav [data-view=admin]').click();
+    await page.getByRole('button', { name: 'Vorlagen verwalten' }).click();
+    await page.getByRole('button', { name: 'Minecraft bearbeiten' }).click();
+    const editor = page.locator('#sg-editor');
+    const save = editor.getByRole('button', { name: 'Vorlage speichern' });
+    let count = 0;
+    await page.route('**/api/plugins/spielesuche/play', route => ++count === 1
+        ? route.abort()
+        : route.fulfill({ status: 409, json: { error: 'Diese Vorlage wurde inzwischen geändert. Bitte öffne sie erneut.' } }));
+    await editor.getByLabel('Plätze').fill('12');
+    await save.click();
+    await expect(editor.getByRole('alert')).toContainText('Verbindung');
+    await save.click();
+    await expect(editor.getByRole('alert')).toContainText('Bitte öffne sie erneut.');
+    await expect(editor.getByLabel('Plätze')).toHaveValue('12');
+    await editor.getByRole('button', { name: 'Abbrechen' }).click();
+    await page.getByRole('button', { name: 'Neue Vorlage' }).click();
+    await expect(editor.getByRole('alert')).toHaveCount(0);
+});

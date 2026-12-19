@@ -17,6 +17,13 @@ export function kit(esc) {
     return { button, input, check, option };
 }
 
+export function presetInput(key, label, attrs) {
+    return `<div class="sg-preset-field">
+        <label>${label}<input class="form-control" id="sg-edit-${key}" ${attrs} aria-describedby="sg-edit-${key}-error"></label>
+        <div id="sg-edit-${key}-error" class="sg-field-error" role="alert" hidden></div>
+    </div>`;
+}
+
 export const DURATIONS = [['10m', '10 Minuten'], ['20m', '20 Minuten'], ['30m', '30 Minuten'], ['1h', '1 Stunde'], ['3h', '3 Stunden'], ['24h', '24 Stunden']];
 
 export function layout({ button, input, check, option, admin }) {
@@ -163,19 +170,16 @@ export function layout({ button, input, check, option, admin }) {
         <div>${button('backAdmin', icon('arrow-left') + ' Zurück zur Verwaltung', '', 'ghost')}</div>
     </div>` : '';
 
-    const editor = admin ? `<div class="card sg-box">
+    const editor = admin ? `<div class="card sg-box" data-input="p:spielesuche:checkPreset">
         <h3>${icon('collection')} <span id="sg-editor-heading"></span></h3>
         <p>Die Angaben gelten für neue Runden aller Mitglieder auf der Website und in Discord.</p>
         <div class="sg-pair">
-            ${input('edit-game', 'Spiel', 'maxlength="60" required')}
+            ${presetInput('game', 'Spiel', 'maxlength="60" required')}
             ${input('edit-platform', 'Plattform', 'maxlength="50" placeholder="z. B. PC"')}
-            ${input('edit-size', 'Plätze', 'type="number" min="2" max="50" required')}
+            ${presetInput('size', 'Plätze', 'type="number" min="2" max="50" required')}
             <label>Laufzeit<select id="sg-edit-duration" class="form-select">${DURATIONS.map(([v, l]) => option(v, l)).join('')}</select></label>
             ${input('edit-note', 'Hinweise', 'maxlength="200"')}
-            <div>
-                <label>Shoplink (optional)<input class="form-control" id="sg-edit-shop" type="url" maxlength="400" placeholder="https://store.steampowered.com/…" aria-describedby="sg-shop-error" data-input="p:spielesuche:checkShop"></label>
-                <div id="sg-shop-error" role="alert" hidden></div>
-            </div>
+            ${presetInput('shop', 'Shoplink (optional)', 'type="url" maxlength="400" placeholder="https://store.steampowered.com/…"')}
         </div>
         ${check('edit-voice', 'Sprachraum vorauswählen, wenn verfügbar')}
         <fieldset class="sg-stack sg-footer">
@@ -184,6 +188,7 @@ export function layout({ button, input, check, option, admin }) {
             <div id="sg-edit-options" class="sg-stack"></div>
             <div>${button('addOption', icon('plus-lg') + ' Auswahlfeld hinzufügen', '', 'secondary', ' id="sg-add-option"')}</div>
         </fieldset>
+        <div class="alert alert-danger" id="sg-editor-error" role="alert" tabindex="-1" hidden></div>
         <div class="sg-heading sg-footer">
             <div class="sg-actions">${big('presetSave', 'Vorlage speichern', 'primary')}${big('cancelPreset', 'Abbrechen', 'ghost')}</div>
             ${button('presetDelete', 'Vorlage löschen', '', 'danger-soft', ' id="sg-delete-preset"')}

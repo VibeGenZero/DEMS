@@ -438,18 +438,21 @@
 .sg-option {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
-    align-items: end;
+    align-items: start;
     gap: var(--space-12);
 }
+.sg-option > button { margin-top: var(--space-32); }
 @media (max-width: 767px) {
     .sg-option { grid-template-columns: minmax(0, 1fr) auto; }
-    .sg-option label:last-of-type { grid-column: 1 / -1; grid-row: 2; }
+    .sg-option .sg-preset-field:last-of-type { grid-column: 1 / -1; grid-row: 2; }
     #sg-catalog-list .sg-mark { display: none; }
     .sg-preset-info { display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-8); }
     .sg-preset-info .sg-person-name { flex-basis: 100%; }
     #sg-page .sg-preset-info .sg-muted { font-size: var(--font-size-xs); }
 }
-#sg-shop-error {
+#sg-editor .sg-preset-field label { width: 100%; }
+#sg-editor :is(input, [role="alert"]) { scroll-margin-block: calc(var(--navbar-height) + var(--space-16)); }
+.sg-field-error {
     color: var(--danger);
     font-size: var(--font-size-sm);
     margin-top: var(--space-4);

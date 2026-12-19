@@ -239,7 +239,7 @@ export function register(ui) {
         chooseMember: admin.chooseMember,
         searchGames: create.quick,
         searchCatalog: () => catalog?.list(),
-        checkShop: () => catalog?.checkShop(),
+        checkPreset: () => catalog?.checkPreset(),
         filter,
         plan: create.plan,
         view: (el) => view(el.dataset.view),
