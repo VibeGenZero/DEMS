@@ -50,6 +50,9 @@ const RELEASE_ACTIONS = {
         1: openButton('#p/spielesuche', 'Spielersuche öffnen (Tab „Spielprofil“)'),
         2: openButton('#system/plugins', 'System › Plugins öffnen (Admin)'),
         3: openButton('#system/privacy', 'System › Datenschutz öffnen (Admin)')
+    },
+    '3.9.1': {
+        0: openButton('#news', 'Neuigkeiten öffnen')
     }
 };
 
