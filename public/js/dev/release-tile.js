@@ -53,6 +53,10 @@ const RELEASE_ACTIONS = {
     },
     '3.9.1': {
         0: openButton('#news', 'Neuigkeiten öffnen')
+    },
+    '3.10.0': {
+        0: openButton('#p/spielesuche', 'Spielersuche öffnen (Verwaltung für Admins)'),
+        1: openButton('#p/spielesuche', 'Spielersuche öffnen (Rundenkarten)')
     }
 };
 

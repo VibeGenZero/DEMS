@@ -1,6 +1,22 @@
 {
-    "version": "3.9.1",
+    "version": "3.10.0",
     "releases": [
+        {
+            "version": "3.10.0",
+            "date": "2026-12-19",
+            "news": [
+                {
+                    "title": "Gemeinsame Spielvorlagen verwalten",
+                    "content": "Unter Spielersuche › Verwaltung › Vorlagen verwalten können Admins Spiele nach Namen oder Plattform suchen, neue Vorlagen anlegen und bestehende bearbeiten. Die Vorlagen stehen auf der Website und in Discord bereit. Bei Eingabefehlern siehst du direkt am Feld, was du ändern musst. Dein Rundenentwurf und deine persönlichen Vorlagen bleiben erhalten.",
+                    "highlight": true
+                },
+                {
+                    "title": "Eigene Symbole und Farben für Spiele",
+                    "content": "Admins können für jedes Spiel aus 2.050 Bootstrap Icons wählen und eine eigene Farbe festlegen. Suche zum Beispiel nach „Rakete“ oder „Würfel“ und prüfe das Ergebnis in der Vorschau. Auf der Website erkennst du das Spiel am selben Symbol in der Vorlagenübersicht, im Schnellstart und auf den Rundenkarten.",
+                    "highlight": true
+                }
+            ]
+        },
         {
             "version": "3.9.1",
             "date": "2026-12-19",
