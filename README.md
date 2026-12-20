@@ -1,3 +1,5 @@
+![DEMS – Event-Management für Discord. Planen, anmelden und zusammen spielen.](docs/images/readme-banner.png)
+
 # DEMS – Dein Event-Management-System
 
 [![Docker Hub](https://img.shields.io/badge/Docker%20Hub-moritakahashi%2Fdems-2496ED?logo=docker&logoColor=white)](https://hub.docker.com/r/moritakahashi/dems)
