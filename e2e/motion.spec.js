@@ -81,6 +81,10 @@ for (const way of ['Esc', 'the back button', '"Zurück zur Übersicht"']) {
         await loginAs(page, 'member');
         await expect(overviewCard(page)).toBeVisible();
         await flyOpen(page);
+        // Simulate a delayed first paint: the overview can still be sliding when the card returns.
+        if (way === 'Esc') await page.locator('#events-section').evaluate(section => {
+            section.style.animationDuration = '1.2s';
+        });
         await watchLanding(page);
 
         if (way === 'Esc') await page.keyboard.press('Escape');

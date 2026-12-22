@@ -300,6 +300,12 @@ export async function landCardFlight(overviewShown) {
     if (!flight || phase !== 'closing') return;
     const { parts, eventId, size } = flight;
     const c = FLIGHT_CLOSE;
+    // The flight already covers the overview. Finish its slide before measuring
+    // the landing point, even when a busy browser starts the CSS animation late.
+    const overview = document.getElementById('events-section');
+    for (const animation of overview?.getAnimations?.() || []) {
+        if (animation.animationName === 'sectionFadeIn') animation.finish();
+    }
     // The cached cards are drawn already: back to where the overview was
     window.scrollTo(0, flight.scrollY);
     const viewport = viewportSize();
