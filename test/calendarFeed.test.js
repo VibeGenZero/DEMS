@@ -76,6 +76,7 @@ test('rejected places, deleted events, drafts, events without a start and old ev
     const events = {
         rejected: event(),
         draft: event({ status: 'draft' }),
+        privateImport: event({ visibility: 'private' }),
         undated: event({ startDate: '', endDate: '' }),
         broken: event({ startDate: 'kein Datum', endDate: '' }),
         old: event({ startDate: at(-40), endDate: at(-40, 21) }),
@@ -83,7 +84,7 @@ test('rejected places, deleted events, drafts, events without a start and old ev
         archived: event({ status: 'archived', startDate: at(-5), endDate: at(-5, 21) })
     };
     const participations = [
-        own('rejected', 'rejected'), own('deleted'), own('draft'), own('undated'), own('broken'), own('old'), own('recent'), own('archived')
+        own('rejected', 'rejected'), own('deleted'), own('draft'), own('privateImport'), own('undated'), own('broken'), own('old'), own('recent'), own('archived')
     ];
     const ids = entriesFor(participations, events).map(entry => entry.uid);
     assert.deepEqual(ids, ['recent@dems.example', 'archived@dems.example']);

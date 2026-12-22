@@ -27,12 +27,13 @@ async function openSystem(routes = {}) {
     return harness;
 }
 
-test('the admin toolbar links the System page, the router guards it', () => {
+test('the admin toolbar links the System page, the router guards it', async () => {
     assert.match(HTML, /<a class="btn btn-ghost btn-sm" href="#system">/);
     assert.match(HTML, /<section id="system-section" class="app-section is-hidden">/);
     const router = fs.readFileSync(path.join(REPO_ROOT, 'public', 'js', 'core', 'router.js'), 'utf8');
     assert.match(router, /case 'system':\s*\n\s*if \(state\.currentUser && state\.currentUser\.isAdmin\) \{\s*\n\s*return showSystemSection\(param\);/);
-    assert.match(router, /system: 'admin'/);
+    const { app } = await loadFrontendApp({});
+    assert.equal(app.navigationSection('system', 'plugins'), 'admin-section');
 });
 
 test('values are grouped, a value from .env is read-only with "aus .env"', async () => {

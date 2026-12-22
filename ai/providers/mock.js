@@ -16,10 +16,17 @@ function lastUserText(messages) {
 }
 
 function create() {
-    async function chat({ messages, onToken, json } = {}) {
+    async function chat({ messages, onToken, json, system } = {}) {
         const last = lastUserText(messages);
+        if (system?.includes('nur mit dem deutschen Textvorschlag')) {
+            return { text: 'Ein Vorschlag für die Community zum Prüfen und Bearbeiten.', usage: { ...USAGE } };
+        }
+        if (json && system?.includes('{"matches":')) {
+            const { sources } = JSON.parse(last);
+            return { text: JSON.stringify({ matches: sources.slice(0, 6).map(row => row.index) }), usage: { ...USAGE } };
+        }
         const text = json
-            ? JSON.stringify({ patch: { title: last.slice(0, 60) }, reply: 'Entwurf ist im Formular.', questions: [] })
+            ? JSON.stringify({ patch: { title: last.slice(0, 60) }, reply: 'Dein Vorschlag ist bereit.', questions: [] })
             : `Mock-Antwort: ${last}\nQuelle: Beschreibung`;
         if (typeof onToken === 'function') {
             // Word by word, spaces kept, so the pieces joined equal the text

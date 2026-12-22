@@ -83,9 +83,9 @@ test('no blackletter font is left', () => {
 });
 
 test('every badge icon exists in the Bootstrap Icons font', () => {
-    const route = fs.readFileSync(path.join(__dirname, '..', 'routes', 'user.js'), 'utf8');
+    const badgeDefinitions = fs.readFileSync(path.join(__dirname, '..', 'utils', 'profileSummary.js'), 'utf8');
     const css = fs.readFileSync(path.join(VENDOR_DIR, 'bootstrap-icons', 'bootstrap-icons.css'), 'utf8');
-    const icons = [...new Set([...route.matchAll(/icon: '(bi-[a-z0-9-]+)'/g)].map(match => match[1]))];
+    const icons = [...new Set([...badgeDefinitions.matchAll(/icon: '(bi-[a-z0-9-]+)'/g)].map(match => match[1]))];
     assert.ok(icons.length >= 8, `found only ${icons.join(', ')}`);
     assert.deepEqual(icons.filter(icon => !css.includes(`.${icon}::before`)), []);
 });

@@ -80,6 +80,21 @@ test('showPreview swaps the theme link, increments v on each call and shows the 
     assert.match(link.href, /^\/theme\.css\?v=\d+$/);
 });
 
+test('a saved draft refreshes only an active preview and never restarts one closed in the host bar', async () => {
+    const harness = await openApp();
+    const ui = mount(harness);
+    const link = harness.element('custom-theme');
+    ui.theme.showPreview();
+    ui.theme.showPreview({ refreshOnly: true });
+    assert.equal(link.href, '/theme-preview.css?v=2');
+    await harness.app.runAction('endDesignPreview', {});
+    ui.theme.showPreview({ refreshOnly: true });
+    assert.equal(link.href, '/theme.css');
+    assert.ok(isHidden(harness.element('design-preview-bar')));
+    ui.theme.showPreview();
+    assert.equal(link.href, '/theme-preview.css?v=3');
+});
+
 test('standard mode keeps theme.css unchanged and reports isStandardMode() === true', async () => {
     const harness = await openApp();
     const ui = mount(harness);

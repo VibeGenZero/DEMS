@@ -4,7 +4,7 @@
  * button, media gallery, separator, button rows of discord.js; B-05).
  * Pure: no DOM, no fetch. Styles: block "DISCORD PREVIEW" in style.css.
  */
-import { escapeHtml, renderMarkdownSafe } from '../core/ui.js';
+import { bannerSource, escapeHtml, renderMarkdownSafe } from '../core/ui.js';
 import { avatar } from '../core/components.js';
 
 // discord.js ButtonStyle -> class; 5 is a link button
@@ -57,7 +57,7 @@ function renderText(component) {
 function renderGallery(component) {
     const images = listOf(component.items)
         .filter(item => item?.media?.url)
-        .map(item => `<img class="discord-gallery-image" src="${escapeHtml(String(item.media.url))}" alt="" data-fallback="hide">`)
+        .map(item => `<img class="discord-gallery-image" src="${escapeHtml(bannerSource(String(item.media.url)))}" alt="" data-fallback="hide">`)
         .join('');
     return `<div class="discord-gallery">${images}</div>`;
 }

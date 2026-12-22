@@ -70,3 +70,18 @@ test('a new event starts without banner, preview and remove button', async () =>
     assert.equal(isHidden(element('event-banner-clear')), true);
     assert.ok(element('event-banner-file'), 'hidden file input exists');
 });
+
+test('only mock asset paths become relative on a loopback viewer', async () => {
+    const { app, location } = await loadFrontendApp({});
+    const url = 'http://localhost:3000/dev-banners/spieleabend.svg';
+    for (const host of ['localhost', '127.0.0.1', '[::1]']) {
+        location.hostname = host;
+        assert.equal(app.bannerSource(url), '/dev-banners/spieleabend.svg');
+        for (const input of [UPLOADED, 'https://example.org/dev-banners/test.svg',
+            'http://localhost:3000/private.svg', url + '?foo=bar', url.replace('localhost', 'localhost.example.org')]) {
+            assert.equal(app.bannerSource(input), input);
+        }
+    }
+    location.hostname = 'dems.example.org';
+    assert.equal(app.bannerSource(url), url);
+});

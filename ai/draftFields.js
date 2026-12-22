@@ -49,6 +49,8 @@ const ERROR_FIELDS = Object.freeze([
     ['Genehmigungsmodus', ['approvalMode']],
     ['Ankündigungskanal', ['announceChannelId']],
     ['Die Zusatzinfos für den Event-Assistenten', ['aiNotes']],
+    ['Prüfe Titel und Zeiten im Ablaufplan.', ['program']],
+    ['Die MiniPage-Freigabe', ['sitePreview']],
     ['Status muss', ['status']],
     ['Aktive Events brauchen ein Startdatum.', ['startDate']],
     ['Das Ende liegt vor dem Start.', ['endDate', 'startDate']],

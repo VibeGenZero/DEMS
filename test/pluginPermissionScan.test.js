@@ -16,8 +16,11 @@ test('permission rules', () => {
   const rows = [
     ['ctx.events.get(1)', ['events:read']],
     ['ctx.events.list()', ['events:read']],
+    ['ctx.events.teams(user)', ['events:teams']],
     ["ctx.hooks.on('event.created', f)", ['events:read']],
     ["ctx.hooks.on('registration.checkedIn', f)", ['registrations:read']],
+    ["ctx.hooks.on('registration.corrected', f)", ['registrations:read']],
+    ["ctx.hooks.on('clock.tick', f)", ['clock:tick']],
     ["ctx.hooks.on('member.deleted', f)", []],
     ['ui.openEventEditor({})', ['events:draft']],
     ['ctx.members.get(1)', ['members:read']],
@@ -26,6 +29,11 @@ test('permission rules', () => {
     ['ctx.discord.sendDM(1, "x")', ['discord:dm']],
     ['ctx.discord.sendChannelMessage(1, "x")', ['discord:channel']],
     ['ctx.discord.listRoles()', ['discord:roles']],
+    ['ctx.discord.roleOptions()', ['roles:read']],
+    ['ctx.forms.validate([])', ['forms:validate']],
+    ['ctx.media.prepare(data)', ['media:upload']],
+    ['ui.api.upload(path, file, options)', ['media:upload']],
+    ['ui.api.imageUrl(path)', ['media:upload']],
     ['ctx.discord.addRole(1, 2)', ['discord:roles']],
     ['ctx.discord.removeRole(1, 2)', ['discord:roles']],
     ['ctx.theme.set({})', ['theme']],
@@ -129,7 +137,8 @@ test('hook list matches plugin-sdk/hooks', () => {
 
 test('guard: official plugins scan to their manifest', () => {
   const order = Object.keys(PERMISSIONS);
-  for (const name of ['badges', 'custom-design', 'event-feedback', 'event-submissions', 'spielesuche']) {
+  for (const name of ['badges', 'custom-design', 'event-feedback', 'event-submissions', 'spielesuche',
+      'tournaments', 'giveaways', 'birthdays', 'community-levels']) {
     const dir = path.join(__dirname, '..', 'plugins', name);
     const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'plugin.json'), 'utf8'));
     const { sources } = readPluginSourcesSync(dir);

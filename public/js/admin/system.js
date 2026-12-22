@@ -16,6 +16,7 @@ import { escapeHtml, renderMarkdownSafe, showConfirmDialog, showToast } from '..
 import { mountDiscordGuide, resetDiscordGuide } from '../pages/discord-guide.js';
 import { aiFieldChanged, baseUrlPlaceholder, loadAiPanel, providerOptions, resetAiBehaviour } from './system-ai.js';
 import { loadPluginsPanel } from './system-plugins.js';
+import { loadPermissionRoles, resetPermissionRoles } from './system-roles.js';
 import { loadServiceStatusCard } from './system-services.js';
 import { categoryOf, clearDirtyCategories, dirtyCategories, markCategoryDirty, showSystemCategory } from './system-nav.js';
 
@@ -136,11 +137,11 @@ export async function showSystemSection(param) {
     onRouteLeave(leftSystem);
     // The plugin list is loaded each time it is shown: a status can change at runtime (errors, message limit)
     if (category === 'plugins') await loadPluginsPanel();
+    if (category === 'roles') await loadPermissionRoles();
     if (category === 'overview' || category === 'discord') void checkPermissions(category);
-    // A category switch keeps the loaded values and whatever was typed
+    // Only leftSystem clears dirty marks. A settings retry can coexist with an edited role.
     if (page.open) return;
     page.open = true;
-    clearDirtyCategories();
     // The provider list comes first: the connection fields of the group "ai" need it
     await loadAiPanel();
     // A failed load is tried again with the next category
@@ -210,6 +211,7 @@ function leftSystem() {
     // Discarded input must not sit in the fields if the next load fails
     render();
     resetAiBehaviour();
+    resetPermissionRoles();
     document.getElementById('system-privacy-text').value = page.privacyText;
     clearDirtyCategories();
 }

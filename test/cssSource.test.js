@@ -40,3 +40,15 @@ test('scheme tokens overlay the light rule on the dark ones and skip other selec
     assert.deepEqual([...readSchemeTokens(css, 'light')], [['--size', '1rem'], ['--bg', '#fff'], ['--text', '#fff']]);
     assert.deepEqual([...readTokens(css)], [...readSchemeTokens(css, 'dark')]);
 });
+
+test('named and anonymous container queries keep selectors in their real contexts', () => {
+    const css = '.tile{} @container stats (max-width: 40rem) { .tile{} .tile{} } '
+        + '@media (min-width: 992px) { @container (max-width: 12rem) { .tile{} } } .tile{}';
+    assert.deepEqual(parseRules(css).map(rule => [rule.selector, rule.context]), [
+        ['.tile', ''],
+        ['.tile', '@container stats (max-width: 40rem)'],
+        ['.tile', '@container stats (max-width: 40rem)'],
+        ['.tile', '@media (min-width: 992px) @container (max-width: 12rem)'],
+        ['.tile', '']
+    ]);
+});

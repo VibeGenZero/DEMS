@@ -6,6 +6,7 @@
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, escapeMarkdown } = require('discord.js');
 const { db, doc, getDoc } = require('../firebaseAdmin');
 const { buildEventUrl } = require('../utils/eventUrl');
+const { loadMemberEvent } = require('./memberEvents');
 const { debugLog } = require('../utils/debugLog');
 const { state } = require('./client');
 const { sendDM } = require('./messages');
@@ -53,11 +54,11 @@ async function sendWaitlistOffer(registrationId) {
         if (!regSnap.exists()) return false;
         const registration = regSnap.data();
         if (registration.status !== 'offered' || !registration.offer) return false;
-        const eventSnap = await getDoc(doc(db, 'events', registration.eventId));
-        if (!eventSnap.exists()) return false;
+        const event = await loadMemberEvent(registration.eventId);
+        if (!event) return false;
         debugLog('bot.sendWaitlistOffer', { registrationId, userId: registration.userId });
         return await sendDM(registration.userId,
-            buildOfferMessage(eventSnap.data(), registration.eventId, registrationId, registration.offer.expiresAt));
+            buildOfferMessage(event, registration.eventId, registrationId, registration.offer.expiresAt));
     } catch (err) {
         console.error('Failed to send the waitlist offer:', err.message);
         return false;
@@ -99,12 +100,16 @@ function closedOffer(interaction, eventId, line) {
 async function handleOfferButton(interaction, confirm, registrationId) {
     const snap = await getDoc(doc(db, 'registrations', registrationId));
     const registration = snap.exists() ? snap.data() : null;
-    if (!registration || registration.status !== 'offered') {
-        await interaction.update(closedOffer(interaction, registration?.eventId || null, NOT_VALID));
+    if (registration && registration.userId !== interaction.user.id) {
+        await interaction.reply({ content: '❌ Dieses Angebot gilt nicht für dich.', flags: MessageFlags.Ephemeral });
         return;
     }
-    if (registration.userId !== interaction.user.id) {
-        await interaction.reply({ content: '❌ Dieses Angebot gilt nicht für dich.', flags: MessageFlags.Ephemeral });
+    if (!registration?.eventId || !await loadMemberEvent(registration.eventId)) {
+        await interaction.update({ content: NOT_VALID, components: [] });
+        return;
+    }
+    if (registration.status !== 'offered') {
+        await interaction.update(closedOffer(interaction, registration.eventId, NOT_VALID));
         return;
     }
     // Moving up sends DMs, gives roles and channel access -> can take longer than 3 seconds
@@ -113,7 +118,7 @@ async function handleOfferButton(interaction, confirm, registrationId) {
     const result = confirm
         ? await confirmOffer({ registrationId, userId: interaction.user.id })
         : await declineOffer({ registrationId, userId: interaction.user.id });
-    let line = NOT_VALID;
+    let line = result.code === 'ineligible' ? result.error : NOT_VALID;
     if (result.ok) line = confirm ? CONFIRMED[result.status] : '👋 Alles klar, dein Platz geht an den Nächsten.';
     await interaction.editReply(closedOffer(interaction, registration.eventId, line));
 }

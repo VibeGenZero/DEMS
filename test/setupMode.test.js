@@ -35,7 +35,7 @@ test('the API answers 503 in setup mode, health check and public endpoints stay 
     assert.equal((await client.request('/auth/me')).status, 503);
     assert.equal((await client.request('/auth/discord')).status, 503);
     // Another letter case reaches the same routers, so it meets the same gate
-    for (const pathname of ['/API/events', '/Api/user/settings', '/AUTH/me']) {
+    for (const pathname of ['/API/events', '/Api/user/settings', '/AUTH/me', '/api/site', '/api/site/member', '/api/site/editor/draft']) {
         assert.equal((await client.request(pathname)).status, 503, pathname);
     }
 

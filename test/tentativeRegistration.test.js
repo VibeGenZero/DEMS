@@ -138,6 +138,7 @@ test('confirming is refused after the end, after the deadline and on inactive ev
     const cases = [
         [{ startDate: at(-3 * 60 * MINUTE), endDate: at(-MINUTE) }, { ok: false, code: 'event_ended', httpStatus: 400, error: 'Das Event ist schon vorbei.' }],
         [{ registrationDeadline: at(-MINUTE) }, { ok: false, code: 'registration_closed', httpStatus: 400, error: 'Die Anmeldung für dieses Event ist geschlossen.' }],
+        [{ visibility: 'private' }, { ok: false, code: 'event_inactive', httpStatus: 400, error: 'Dieses Event akzeptiert keine Anmeldungen.' }],
         [{ status: 'cancelled' }, { ok: false, code: 'event_inactive', httpStatus: 400, error: 'Dieses Event akzeptiert keine Anmeldungen.' }]
     ];
     for (const [fields, expected] of cases) {

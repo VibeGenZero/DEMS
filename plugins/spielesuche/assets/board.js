@@ -2,6 +2,17 @@
 // Pure functions: data and ui.helpers in, HTML out.
 import { icon, kit } from './views.js';
 
+export function matchesRound(game, { term = '', platform = '', language = '', style }, now) {
+    const includes = (text, query) => String(text || '').toLowerCase().includes(query.trim().toLowerCase());
+    return Date.parse(game.end) > now && includes([game.game, game.platform, game.subtitle].join(' '), term) &&
+        includes(game.platform, platform) && includes(game.language, language) && (!style || game.style === style);
+}
+
+function artwork(image, role, esc) {
+    if (!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(image?.id)) return '';
+    return `<img class="sg-${role}" src="/api/site/media/${image.id}/preview" loading="lazy" alt="${esc(image.alt)}">`;
+}
+
 const SYMBOLS = new Map([
     ['Apex Legends', ['crosshair', 'gold']],
     ['Minecraft', ['box', 'green']],
@@ -47,6 +58,16 @@ export function moment(iso, now, helpers) {
 const person = (p, helpers, label, actions = '') =>
     `<li class="sg-person">${helpers.avatar({ name: p.name, url: p.avatar, size: 'sm' })}<span class="sg-person-name">${label}</span>${
         actions ? `<span class="sg-actions">${actions}</span>` : ''}</li>`;
+
+export function draftAction(id, { canCreateEvents, canSubmitEvents, user, helpers }) {
+    const esc = helpers.escapeHtml;
+    if (canCreateEvents && user.isAdmin) return kit(esc).button('draftEvent', 'Evententwurf öffnen', id);
+    if (canCreateEvents || canSubmitEvents) {
+        const path = canCreateEvents ? 'event-management/new' : 'p/event-submissions';
+        return `<a class="btn btn-sm btn-secondary" href="#${path}/spiel-${esc(encodeURIComponent(id))}">${canCreateEvents ? 'Evententwurf öffnen' : 'Event vorschlagen'}</a>`;
+    }
+    return '<p class="sg-muted">Für einen Eventvorschlag muss die Administration „Event einreichen“ aktivieren.</p>';
+}
 
 /**
  * One round on the board with a single main action for the viewer's role.
@@ -96,17 +117,19 @@ export function gameCard(g, o) {
         g.shop && `<a rel="noopener noreferrer" target="_blank" href="${esc(g.shop)}">Zum Spiel ${icon('box-arrow-up-right')}</a>`,
         `<ul class="sg-people">${people}</ul>`,
         lead.stats && `<p class="sg-muted">${esc(lead.name)} leitete ${lead.stats.hosted} Runden und war ${lead.stats.joined}-mal dabei.</p>`,
+        host && draftAction(g.id, o),
         `<div class="sg-actions">${host ? '' : button('report', icon('flag') + ' Melden', g.id, 'ghost')}${
-            o.user.isAdmin && !host ? button('manage', icon('shield') + ' Moderieren', g.id, 'ghost') : ''}</div>`
+            (o.user.isAdmin || o.canModerateGames) && !host ? button('manage', icon('shield') + ' Moderieren', g.id, 'ghost') : ''}</div>`
     ].filter(Boolean).join('');
-    return `<article class="card sg-box sg-game${g.spotlight ? ' sg-spotlight' : ''}" data-game="${esc(g.id)}">
-        <header class="sg-heading"><div class="sg-name">${mark(g.game, o.preset)}<div><h5>${esc(g.game)}</h5>
+    return `<article class="glass-card card-padded sg-box sg-game${g.spotlight ? ' sg-spotlight' : ''}" data-game="${esc(g.id)}">
+        ${artwork(g.banner, 'banner', esc)}
+        <header class="sg-heading"><div class="sg-name">${artwork(g.cover, 'cover', esc) || mark(g.game, o.preset)}<div><h5>${esc(g.game)}</h5>
             <span class="sg-muted">${esc(g.subtitle || g.platform || 'Alle Plattformen')}</span></div></div>${badge}</header>
         <div class="sg-meta">${icon(planned ? 'calendar-event' : 'clock')} ${when} · ${esc(lead.name)}</div>
         <div class="sg-roster">${stack}${capacity}</div>
         <div class="sg-heading sg-bottom"><div class="sg-actions">${main}</div>
-            ${button('details', 'Details ' + icon('chevron-down'), g.id, 'ghost', ` aria-expanded="${!!o.open}"`)}</div>
-        <div class="sg-tools"${o.open ? '' : ' hidden'}>${tools}</div>
+            ${button('details', 'Details', g.id, 'secondary', ` aria-expanded="${!!o.open}" aria-controls="sg-tools-${esc(g.id)}"`)}</div>
+        <div id="sg-tools-${esc(g.id)}" class="sg-tools"${o.open ? '' : ' hidden'}>${tools}</div>
     </article>`;
 }
 
@@ -128,7 +151,7 @@ export function ratingCard(h, o) {
               button('down', icon('hand-thumbs-down') + ' −1', h.gameId + ':' + p.userId, 'ghost', ` aria-label="${name} negativ bewerten"`);
         return person(p, o.helpers, `<strong>${name}</strong>`, state);
     }).join('');
-    return `<article class="card sg-box sg-rate" data-history="${esc(h.gameId)}">
+    return `<article class="glass-card card-padded sg-box sg-rate" data-history="${esc(h.gameId)}">
         <header class="sg-heading"><h4>${icon('star-half')} Runde bewerten · ${esc(h.game)}</h4>
             <span class="sg-muted">bis ${moment(h.until, o.now, o.helpers)}</span></header>
         <p>Wie war das Zusammenspiel? Jede Person kannst du einmal bewerten.</p>

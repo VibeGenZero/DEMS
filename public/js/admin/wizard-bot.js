@@ -34,7 +34,7 @@ export function applyChannelLock() {
  *
  * @returns {Promise<Object>} -> state.botSettings.
  */
-export async function loadWizardBotSettings() {
+export async function loadWizardBotSettings(isWanted = () => true) {
     let raw = null;
     try {
         const res = await fetch('/api/admin/bot/settings');
@@ -42,11 +42,12 @@ export async function loadWizardBotSettings() {
     } catch {
         raw = null;
     }
+    if (!isWanted()) return state.botSettings;
     state.botSettings = wizardSwitchesOf(raw);
     applyChannelLock();
     // The default option names the bot center channel (B-11); the selection stays
     const defaultChannel = raw?.defaultAnnounceChannel ?? raw?.announceChannel;
     state.announceDefaultChannel = typeof defaultChannel === 'string' ? defaultChannel : '';
-    await renderAnnounceChannelSelect(document.getElementById('event-announce-channel')?.value || '');
+    await renderAnnounceChannelSelect(document.getElementById('event-announce-channel')?.value || '', isWanted);
     return state.botSettings;
 }

@@ -10,6 +10,7 @@
  */
 const { emitHook, emitEventStatusChange, toPluginEvent } = require('./hooks');
 const { toPluginRegistration } = require('./registrations');
+const { changedEvent } = require('../utils/siteSignals');
 
 const ORIGIN_REF_MAX = 100;
 const DRAFT_PERMISSION = 'events:draft';
@@ -35,6 +36,7 @@ function safeEmit(name, payload) {
  */
 function safeStatusChange(change) {
     try {
+        changedEvent(change.before, change.after);
         emitEventStatusChange(change);
     } catch (err) {
         console.error('Plugin status hook could not be emitted:', err);
@@ -90,6 +92,7 @@ function emitEventSaved(eventId, oldEvent, updates) {
  * @param {object|null} stored -> The event read before the deletion.
  */
 function emitEventDeleted(eventId, stored) {
+    changedEvent(stored, null);
     safeEmit('event.deleted', () => ({ eventId, origin: (stored && stored.origin) || null }));
 }
 
@@ -103,6 +106,14 @@ function emitEventDeleted(eventId, stored) {
  */
 function emitRegistrationCheckedIn(registrationId, data) {
     safeEmit('registration.checkedIn', () => ({
+        registration: toPluginRegistration(registrationId, data),
+        eventId: data.eventId
+    }));
+}
+
+/** Reconcile attendance after an undo, a status change or removal. */
+function emitRegistrationCorrected(registrationId, data) {
+    safeEmit('registration.corrected', () => ({
         registration: toPluginRegistration(registrationId, data),
         eventId: data.eventId
     }));
@@ -145,6 +156,7 @@ module.exports = {
     emitEventSaved,
     emitEventDeleted,
     emitRegistrationCheckedIn,
+    emitRegistrationCorrected,
     changedFields,
     validatePluginOrigin
 };

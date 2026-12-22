@@ -15,6 +15,7 @@ const { loadAiSettings, saveAiSettings, isFeatureOn } = require('../ai/settings'
 const { refreshAskIfSwitched } = require('../utils/askRefresh');
 const { readUsage } = require('../ai/usage');
 const { draftEvent, rewriteText, AdminAiRefusal } = require('../ai/eventDraft');
+const { editorialDraft } = require('../ai/editorial');
 
 const router = express.Router();
 
@@ -92,6 +93,17 @@ router.post('/ai/text', async (req, res) => {
         res.json(await rewriteText({ kind, draft, adminId: req.session.user.id }));
     } catch (err) {
         answerAssistantError(res, err);
+    }
+});
+
+router.post('/ai/proposal', async (req, res) => {
+    const controller = new AbortController();
+    res.on('close', () => { if (!res.writableEnded) controller.abort(); });
+    try {
+        const proposal = await editorialDraft({ input: req.body, user: req.session.user, signal: controller.signal });
+        if (!controller.signal.aborted) res.set('Cache-Control', 'private, no-store').json(proposal);
+    } catch (error) {
+        if (!controller.signal.aborted) answerAssistantError(res, error);
     }
 });
 

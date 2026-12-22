@@ -20,6 +20,8 @@ test('the phone shows the facts before the description, in the first screen', as
     const errors = watchErrors(page);
     await openEvent(page, 'member', 'dev-event-open');
     await expect(page.locator('#sidebar-date-row')).toBeVisible();
+    await expect(page.locator('#detail-bookmark')).toBeVisible();
+    await expect(page.locator('#register-btn')).toBeVisible();
     const facts = await box(page, '#sidebar-capacity-panel');
     const date = await box(page, '#sidebar-date-row');
     const description = await box(page, '#detail-description');
@@ -36,7 +38,7 @@ test('the phone keeps the button at the bottom without covering the page end', a
     await openEvent(page, 'member', 'dev-event-open');
     const button = page.locator('#register-btn');
     await expect(button).toBeVisible();
-    const height = page.viewportSize().height;
+    const height = (await box(page, '#mobile-navigation')).y;
     const bar = await box(page, '#sidebar-action-area');
     expect(Math.abs(bar.y + bar.height - height)).toBeLessThanOrEqual(1);
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight / 2));
@@ -88,9 +90,9 @@ test('an empty required field stops the registration at that field', async ({ pa
     const field = page.locator('#form-field-0');
     await expect(field).toBeFocused();
     await expect(field).toBeInViewport();
-    const fieldBox = await field.boundingBox();
     const bar = await box(page, '#sidebar-action-area');
-    expect(fieldBox.y + fieldBox.height).toBeLessThanOrEqual(bar.y);
+    // The browser can report focus while the scroll to the field is still running.
+    await expect.poll(() => field.evaluate(node => node.getBoundingClientRect().bottom)).toBeLessThanOrEqual(bar.y);
     expect(registrations).toEqual([]);
 });
 
@@ -141,4 +143,39 @@ test('on a phone the open chat fills the screen and nothing scrolls sideways', a
     expect(panel.width).toBeGreaterThanOrEqual(viewport.width - 1);
     expect(panel.y + panel.height).toBeGreaterThanOrEqual(viewport.height - 1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
+});
+
+test('the desktop assistant and its hint leave registration free at every scroll position', async ({ page, isMobile }) => {
+    test.skip(isMobile, 'desktop sidebar');
+    const errors = watchErrors(page);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openEvent(page, 'member', 'dev-event-open');
+    const hint = page.locator('#assistant-teaser');
+    const toggle = page.locator('#assistant-toggle');
+    await expect(hint).toBeVisible({ timeout: TEASER_WAIT_MS });
+    for (const width of [1440, 992, 1200]) {
+        await page.setViewportSize({ width, height: 960 });
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.locator('#register-btn').scrollIntoViewIfNeeded();
+        const register = await box(page, '#register-btn');
+        for (const control of [toggle, hint]) {
+            const rect = await control.boundingBox();
+            const horizontal = Math.min(rect.x + rect.width, register.x + register.width) - Math.max(rect.x, register.x);
+            const vertical = Math.min(rect.y + rect.height, register.y + register.height) - Math.max(rect.y, register.y);
+            expect.soft(Math.min(horizontal, vertical), String(width)).toBeLessThanOrEqual(0);
+        }
+        await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+        const end = await box(page, '#register-btn');
+        expect.soft((await toggle.boundingBox()).y).toBeGreaterThanOrEqual(end.y + end.height);
+    }
+    await expect(toggle).toHaveText(/Event-Assistent/);
+    await toggle.focus();
+    await page.keyboard.press('Enter');
+    const panel = page.locator('#assistant-panel');
+    await expect(panel).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('#assistant-input')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+    await expect(toggle).toBeFocused();
+    expect(errors).toEqual([]);
 });

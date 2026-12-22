@@ -82,6 +82,96 @@ test('the member persona is refused by the admin area', async () => {
     assert.equal((await client.request('/api/admin/stats')).status, 403);
 });
 
+test('/auth/me exposes only the current member’s effective permissions and never promotes them', async () => {
+    const client = await loginAs('member');
+    assert.deepEqual((await currentUser(client)).permissions, []);
+
+    const { db, doc, setDoc, deleteDoc } = serverStore();
+    const config = doc(db, 'permissionRoles', 'config');
+    await setDoc(config, { roles: [
+        { name: 'Redaktion', discordRoleIds: [ROLE_ID.MEMBER], permissions: ['news.edit', 'unknown'] },
+        { name: 'Webteam', discordRoleIds: [ROLE_ID.RAID_TEAM], permissions: ['news.edit', 'site.edit'] }
+    ] });
+    try {
+        const me = await currentUser(client);
+        assert.deepEqual(me.permissions, ['news.edit']);
+        assert.equal(me.isAdmin, false);
+        assert.doesNotMatch(JSON.stringify(me), /Webteam|Redaktion|discordRoleIds/);
+        for (const path of ['/roles', '/system/settings', '/plugins']) {
+            assert.equal((await client.request('/api/admin' + path)).status, 403, path);
+        }
+        const raider = await currentUser(await loginAs('raider'));
+        assert.deepEqual(raider.permissions, ['news.edit', 'site.edit']);
+    } finally {
+        await deleteDoc(config);
+    }
+    assert.deepEqual((await currentUser(client)).permissions, []);
+});
+
+test('/auth/me keeps anonymous sessions empty and gives admins every supported permission without configuration', async () => {
+    const anonymous = createClient(server.baseUrl);
+    assert.equal(await currentUser(anonymous), null);
+    assert.equal((await anonymous.request('/api/admin/roles')).status, 401);
+    const admin = await currentUser(await loginAs('admin'));
+    assert.equal(admin.isAdmin, true);
+    assert.deepEqual(admin.permissions, [
+        'events.manage', 'registrations.manage', 'comments.moderate', 'news.edit',
+        'site.edit', 'site.design', 'games.manage', 'insights.read'
+    ]);
+});
+
+test('permission roles combine grants, protect the admin area and revoke only the removed contribution', async t => {
+    const url = '/api/admin/permission-roles';
+    const guest = createClient(server.baseUrl);
+    const member = await loginAs('member');
+    const raider = await loginAs('raider');
+    const admin = await loginAs('admin');
+    const { db, doc, deleteDoc, getDoc } = serverStore();
+    const ref = doc(db, 'permissionRoles', 'config');
+    t.after(() => deleteDoc(ref));
+    const roles = [
+        { name: 'Redaktion', discordRoleIds: [ROLE_ID.MEMBER], permissions: ['news.edit'] },
+        { name: 'Webteam', discordRoleIds: [ROLE_ID.RAID_TEAM], permissions: ['news.edit', 'site.edit'] }
+    ];
+    const save = (client, version, roles) => client.send('PUT', url, { version, roles });
+    const created = await save(admin, 0, roles);
+    assert.equal(created.status, 200);
+    const data = await created.json();
+    assert.equal(data.version, 1);
+    assert.equal(new Set(data.roles.map(role => role.id)).size, 2);
+    assert.equal(data.adminRoleId, ROLE_ID.ADMIN);
+    assert.ok(data.discordRoles.some(role => role.id === ROLE_ID.RAID_TEAM));
+    assert.deepEqual((await currentUser(raider)).permissions, ['news.edit', 'site.edit']);
+    assert.deepEqual((await currentUser(member)).permissions, ['news.edit']);
+
+    const stored = async () => (await getDoc(ref)).data();
+    const snapshot = await stored();
+    for (const [client, status] of [[guest, 401], [member, 403], [raider, 403]]) {
+        assert.equal((await client.request(url)).status, status);
+        assert.equal((await save(client, 1, [])).status, status);
+    }
+    assert.equal((await admin.request(url, { method: 'PUT' })).status, 403);
+    assert.equal((await save(admin, 0, [])).status, 409);
+    for (const invalid of [{ permissions: ['system.manage'] }, { discordRoleIds: [ROLE_ID.ADMIN] },
+        { discordRoleIds: ['999999999999999999'] }, { name: '  ' }]) {
+        assert.equal((await save(admin, 1, [{ ...roles[0], ...invalid }])).status, 400);
+    }
+    assert.deepEqual(await stored(), snapshot);
+    const keep = [data.roles[0]];
+    const concurrent = await Promise.all([save(admin, 1, keep), save(admin, 1, keep)]);
+    assert.deepEqual(concurrent.map(response => response.status).sort(), [200, 409]);
+    assert.deepEqual((await currentUser(raider)).permissions, ['news.edit']);
+    assert.equal((await currentUser(raider)).isAdmin, false);
+    const after = await (await admin.request(url)).json();
+    assert.equal(after.version, 2);
+    assert.deepEqual(after.roles, keep);
+    const logs = (await (await admin.request('/api/admin/audit-log?limit=100')).json()).data
+        .filter(row => row.action === 'UPDATE_PERMISSION_ROLES');
+    assert.equal(logs.length, 2);
+    assert.deepEqual(logs.find(row => row.details.version === 2).details.removed, [data.roles[1].id]);
+    assert.ok(logs.every(row => row.adminId === personaById('admin').userId));
+});
+
 test('the raider persona carries the Raid-Team role', async () => {
     const me = await currentUser(await loginAs('raider'));
     assert.ok(me.roles.includes(ROLE_ID.RAID_TEAM));
@@ -244,6 +334,382 @@ test('the routes read the mock Discord server', async () => {
     assert.ok(!options.channels.some(channel => channel.name === 'mod-intern'));
 });
 
+test('community posts require news.edit, isolate drafts, confirm by version and hide withdrawn interactions', async t => {
+    const base = '/api/community';
+    const editor = base + '/editor';
+    const guest = createClient(server.baseUrl);
+    const admin = await loginAs('admin');
+    const member = await loginAs('member');
+    const raider = await loginAs('raider');
+    const { db, doc, getDoc, getDocs, setDoc, deleteDoc, collection } = serverStore();
+    const permissions = doc(db, 'permissionRoles', 'config');
+    const grant = async keys => setDoc(permissions, { roles: [{ discordRoleIds: [ROLE_ID.RAID_TEAM], permissions: keys }] });
+    const newsBefore = await (await guest.request('/api/updates')).json();
+    const title = 'Spielabend in zwei Wochen';
+    const draft = { title, markdown: 'Intern', category: 'Spielabend', scope: 'roles', roleIds: [ROLE_ID.MEMBER],
+        status: 'draft', requiresConfirmation: true };
+    const all = async () => (await getDocs(collection(db, 'communityPosts'))).size;
+    const before = await all();
+    t.after(() => deleteDoc(permissions));
+    for (const [client, status] of [[guest, 401], [member, 403]]) {
+        assert.equal((await client.request(editor)).status, status);
+        assert.equal((await client.send('POST', editor, draft)).status, status);
+    }
+    assert.equal((await guest.request(base)).status, 401);
+    assert.equal((await admin.send('POST', editor, { ...draft, scope: 'unknown' })).status, 400);
+    assert.equal(await all(), before);
+    await grant(['news.edit']);
+    const created = await raider.send('POST', editor, draft);
+    assert.equal(created.status, 201);
+    const first = await created.json();
+    const { id } = first;
+    const uri = base + '/' + id;
+    const ref = doc(db, 'communityPosts', id);
+    t.after(async () => {
+        for (const name of ['communityReactions', 'communityConfirmations', 'communityComments']) {
+            for (const row of (await getDocs(collection(db, name))).docs) {
+                if (row.data().postId === id) await deleteDoc(row.ref);
+            }
+        }
+        await deleteDoc(ref);
+    });
+    const get = async (client, path) => (await client.request(path)).json();
+    assert.equal((await member.request(uri)).status, 404);
+    assert.equal((await guest.request(uri)).status, 401);
+    assert.equal((await get(member, base)).items.length, before);
+    assert.equal((await get(admin, editor)).posts.find(post => post.id === id).version, 1);
+    const change = (client, version, fields = {}) => client.send('PUT', editor + '/' + id, { ...draft, status: 'published', version, ...fields });
+    const concurrent = await Promise.all([change(admin, 1), change(raider, 1)]);
+    assert.deepEqual(concurrent.map(res => res.status).sort(), [200, 409]);
+    const snapshot = (await getDoc(ref)).data();
+    const visible = await get(member, uri);
+    assert.equal(visible.confirmed, false);
+    assert.equal(visible.version, 2);
+    assert.equal(visible.markdown, 'Intern');
+    assert.equal((await get(member, base + '?category=Anderes')).items.length, 0);
+    assert.doesNotMatch(JSON.stringify(visible), /createdBy|updatedBy|roleIds|confirmationCount/);
+    const confirm = () => member.send('POST', uri + '/confirm', { version: 2 });
+    assert.deepEqual((await Promise.all([confirm(), confirm()])).map(res => res.status), [200, 200]);
+    assert.equal((await get(member, uri)).confirmed, true);
+    assert.equal((await get(raider, editor)).posts.find(post => post.id === id).confirmationCount, 1);
+    const react = active => member.send('PUT', uri + '/reactions/like', { version: 2, active });
+    await react(true);
+    await react(true);
+    assert.equal((await get(raider, uri)).reactions.like.count, 1);
+    assert.equal((await get(member, uri)).reactions.like.mine, true);
+    await react(false);
+    assert.equal((await get(raider, uri)).reactions.like.count, 0);
+    assert.equal((await member.send('POST', uri + '/comments', { version: 2, text: 'Bin dabei!' })).status, 201);
+    const comments = (await get(raider, uri)).comments;
+    assert.equal(comments[0].text, 'Bin dabei!');
+    const comment = uri + '/comments/' + comments[0].id;
+    assert.equal((await raider.send('DELETE', comment, {})).status, 403);
+    assert.deepEqual((await get(raider, uri)).comments, comments);
+    await grant(['comments.moderate']);
+    assert.equal((await raider.send('DELETE', comment, {})).status, 200);
+    assert.deepEqual((await get(member, uri)).comments, []);
+    assert.equal((await change(raider, 2)).status, 403);
+    assert.equal((await change(admin, 1)).status, 409);
+    assert.deepEqual((await getDoc(ref)).data(), snapshot);
+    assert.equal((await change(admin, 2, { roleIds: [ROLE_ID.RAID_TEAM] })).status, 200);
+    assert.equal((await member.request(uri)).status, 404);
+    assert.ok(!(await get(member, base)).items.some(item => item.id === id));
+    assert.equal((await confirm()).status, 404);
+    assert.equal((await react(true)).status, 404);
+    assert.equal((await member.send('POST', uri + '/comments', { version: 3, text: 'Verboten' })).status, 404);
+    await change(admin, 3);
+    assert.equal((await get(member, uri)).confirmed, false);
+    assert.equal((await confirm()).status, 409);
+    assert.equal((await admin.send('POST', editor + '/' + id + '/withdraw', { version: 4 })).status, 200);
+    assert.equal((await member.request(uri)).status, 404);
+    assert.equal((await react(true)).status, 404);
+    assert.deepEqual(await get(guest, '/api/updates'), newsBefore);
+});
+
+async function connectionMembers(t) {
+    const { db, doc, setDoc, deleteDoc, collection, getDocs } = serverStore();
+    const settings = doc(db, 'directorySettings', 'config');
+    await setDoc(settings, { enabled: true });
+    t.after(() => deleteDoc(settings));
+    const persons = {};
+    for (const name of ['member', 'raider', 'admin']) {
+        const client = await loginAs(name);
+        const id = personaById(name).userId;
+        const body = { directory: true, acceptContacts: true, playTimes: 'Geheime Abendrunde', visibility: { playTimes: 'contacts' } };
+        const response = await client.send('PUT', '/api/user/profile', body);
+        assert.equal(response.status, 200);
+        const { publicId } = await response.json();
+        persons[name] = { client, id, publicId };
+        t.after(() => deleteDoc(doc(db, 'memberProfiles', id)));
+    }
+    t.after(async () => {
+        for (const name of ['communityContacts', 'communityGroups', 'communityGroupEvents', 'notifications']) {
+            const rows = await getDocs(collection(db, name));
+            for (const row of rows.docs) {
+                if (name !== 'notifications' || row.data().type === 'community') await deleteDoc(row.ref);
+            }
+        }
+    });
+    return persons;
+}
+
+test('private contacts require mutual consent, serialize concurrent requests and lose access on removal', async t => {
+    const { member, raider, admin } = await connectionMembers(t);
+    const guest = createClient(server.baseUrl);
+    const url = '/api/user/contacts';
+    const connect = (sender, target) => sender.client.send('POST', url, { publicId: target.publicId });
+    const details = async () => (await member.client.request('/api/user/directory/' + raider.publicId)).json();
+    const relationships = async person => (await person.client.request(url)).json();
+    assert.equal((await guest.request(url)).status, 401);
+    assert.equal((await guest.send('POST', url, { publicId: member.publicId })).status, 401);
+    assert.equal((await connect(member, member)).status, 400);
+    assert.equal((await details()).playTimes, undefined);
+    const both = await Promise.all([connect(member, raider), connect(member, raider)]);
+    assert.deepEqual(both.map(response => response.status).sort(), [201, 409]);
+    const links = await relationships(raider);
+    assert.equal(links.length, 1);
+    assert.equal(links[0].state, 'incoming');
+    const change = (person, action) => person.client.send('PUT', url + '/' + links[0].id, { action });
+    assert.equal((await change(admin, 'accept')).status, 404);
+    assert.equal((await change(member, 'accept')).status, 403);
+    assert.deepEqual(await relationships(raider), links);
+    assert.deepEqual(await relationships(admin), []);
+    assert.equal((await change(raider, 'accept')).status, 200);
+    assert.equal((await details()).playTimes, 'Geheime Abendrunde');
+    assert.equal((await relationships(member))[0].state, 'confirmed');
+    assert.equal((await change(member, 'remove')).status, 200);
+    assert.equal((await details()).playTimes, undefined);
+    assert.deepEqual(await relationships(raider), []);
+    assert.equal((await connect(member, raider)).status, 429);
+    const pending = await (await connect(member, admin)).json();
+    assert.equal((await admin.client.send('PUT', url + '/' + pending.id, { action: 'accept' })).status, 200);
+    assert.equal((await admin.client.send('PUT', '/api/user/profile', { acceptContacts: false })).status, 200);
+    assert.deepEqual(await relationships(member), []);
+    const adminView = await (await member.client.request('/api/user/directory/' + admin.publicId)).json();
+    assert.equal(adminView.playTimes, undefined);
+    assert.equal((await connect(member, admin)).status, 404);
+});
+
+test('groups serialize invitations and handover, preserve individual registration and never confer admin rights', async t => {
+    const { member, raider, admin } = await connectionMembers(t);
+    const guest = createClient(server.baseUrl);
+    const url = '/api/user/groups';
+    const group = { name: 'Rote Füchse', description: 'Interne Beschreibung', bannerId: '' };
+    const { db, doc, setDoc, getDocs, deleteDoc, collection } = serverStore();
+    const eventId = 'individual-invite';
+    const event = doc(db, 'events', eventId);
+    t.after(() => deleteDoc(event));
+    const registrations = async () => (await getDocs(collection(db, 'registrations'))).docs.filter(row => row.data().eventId === eventId);
+    assert.equal((await guest.request(url)).status, 401);
+    assert.equal((await guest.send('POST', url, group)).status, 401);
+    const create = await member.client.send('POST', url, group);
+    assert.equal(create.status, 201);
+    const { id } = await create.json();
+    const path = url + '/' + id;
+    const get = async person => (await person.client.request(path)).json();
+    const act = (person, action, input = {}) => person.client.send('POST', path + '/membership', { action, ...input });
+    const invite = () => act(member, 'invite', { publicId: raider.publicId });
+    assert.equal((await invite()).status, 403);
+    const request = await (await member.client.send('POST', '/api/user/contacts', { publicId: raider.publicId })).json();
+    assert.equal((await raider.client.send('PUT', '/api/user/contacts/' + request.id, { action: 'accept' })).status, 200);
+    assert.equal((await invite()).status, 200);
+    assert.equal((await invite()).status, 409);
+    assert.equal((await admin.client.request(path)).status, 404);
+    assert.equal((await act(admin, 'accept')).status, 404);
+    assert.equal((await raider.client.request(path)).status, 404);
+    const pending = await (await raider.client.request(url)).json();
+    assert.equal(pending.invites.length, 1);
+    assert.doesNotMatch(JSON.stringify(pending), /Interne Beschreibung|userId/);
+    const answers = await Promise.all([act(raider, 'accept'), act(raider, 'accept')]);
+    assert.deepEqual(answers.map(res => res.status).sort(), [200, 409]);
+    const saved = await get(member);
+    assert.equal(saved.members.length, 2);
+    assert.equal((await get(raider)).description, group.description);
+    assert.equal((await act(member, 'leave')).status, 409);
+    assert.equal((await raider.client.send('PUT', path, { ...group, name: 'Nein' })).status, 403);
+    assert.equal((await admin.client.send('PUT', path, group)).status, 404);
+    assert.deepEqual(await get(member), saved);
+    const info = { title: 'Rollenrunde', startDate: new Date(Date.now() + 86400000).toISOString(),
+        status: 'active', accessMode: 'role-required', requiredRoles: [ROLE_ID.ADMIN] };
+    const ask = () => member.client.send('POST', path + '/events', { eventId });
+    await setDoc(event, info);
+    assert.equal((await ask()).status, 400);
+    const allowed = { ...info, accessMode: 'open', requiredRoles: [] };
+    await setDoc(event, { ...allowed, registrationDeadline: new Date(0).toISOString() });
+    assert.equal((await ask()).status, 400);
+    await setDoc(event, { ...allowed, requirements: { allRoles: [ROLE_ID.ADMIN] } });
+    assert.ok(!(await get(member)).eventOptions.some(option => option.id === eventId));
+    assert.equal((await ask()).status, 400);
+    await setDoc(event, { ...allowed, requirements: { attended: ['missing-event'] } });
+    assert.equal((await ask()).status, 400);
+    await setDoc(event, allowed);
+    assert.equal((await ask()).status, 200);
+    assert.equal((await ask()).status, 409);
+    assert.deepEqual(await registrations(), []);
+    assert.deepEqual((await get(raider)).events.map(item => item.id), [eventId]);
+    await setDoc(event, { ...allowed, requirements: { anyRoles: [ROLE_ID.ADMIN] } });
+    assert.deepEqual((await get(raider)).events, []);
+    await setDoc(event, info);
+    assert.deepEqual((await get(raider)).events, []);
+    const leader = saved.members.find(item => !item.leader);
+    assert.equal((await act(member, 'transfer', { memberId: leader.id })).status, 200);
+    assert.equal((await act(member, 'leave')).status, 200);
+    assert.equal((await member.client.request(path)).status, 404);
+    assert.equal((await raider.client.request('/api/admin/stats')).status, 403);
+    assert.equal((await act(raider, 'dissolve')).status, 200);
+    assert.equal((await raider.client.request(path)).status, 404);
+});
+
+test('member directory requires consent and only matches visible interests and shared registrations', async t => {
+    const url = '/api/user/directory';
+    const switchUrl = '/api/admin/directory';
+    const admin = await loginAs('admin');
+    const raider = await loginAs('raider');
+    const member = await loginAs('member');
+    const guest = createClient(server.baseUrl);
+    const uid = personaById('member').userId;
+    const rid = personaById('raider').userId;
+    const { db, doc, setDoc, getDoc, deleteDoc } = serverStore();
+    const eventId = 'common-calendar';
+    const event = doc(db, 'events', eventId);
+    const settings = doc(db, 'directorySettings', 'config');
+    const a = doc(db, 'registrations', 'common-a');
+    const b = doc(db, 'registrations', 'common-b');
+    const me = doc(db, 'memberProfiles', uid);
+    const other = doc(db, 'memberProfiles', rid);
+    for (const ref of [event, settings, a, b, me, other]) t.after(() => deleteDoc(ref));
+    assert.equal((await guest.request(url)).status, 401);
+    for (const [client, status] of [[guest, 401], [member, 403]]) {
+        assert.equal((await client.send('PUT', switchUrl, { enabled: true })).status, status);
+    }
+    assert.equal((await admin.send('PUT', switchUrl, { enabled: 'yes' })).status, 400);
+    assert.equal((await getDoc(settings)).exists(), false);
+    const opt = (client, body) => client.send('PUT', '/api/user/profile', body);
+    assert.equal((await opt(member, { directory: true })).status, 403);
+    assert.equal((await getDoc(me)).exists(), false);
+    assert.equal((await admin.send('PUT', switchUrl, { enabled: true })).status, 200);
+    const list = async query => (await (await admin.request(url + query)).json()).members;
+    assert.deepEqual(await list(''), []);
+    assert.equal((await admin.request(url + '/' + uid)).status, 404);
+    const data = await (await opt(member, { directory: true, interests: ['Taktik'], games: ['Secret'],
+        platforms: ['PC'], visibility: { interests: 'members', platforms: 'members', commonEvents: 'members' } })).json();
+    assert.equal((await list('?q=secret')).length, 0);
+    assert.equal((await list('?interest=taktik&platform=xbox')).length, 0);
+    const result = await list('?interest=taktik&platform=pc');
+    assert.equal(result.length, 1);
+    assert.equal(result[0].publicId, data.publicId);
+    assert.doesNotMatch(JSON.stringify(result), /secret|noShows|username|userId|stats/i);
+    const direct = url + '/' + data.publicId;
+    const details = async () => (await raider.request(direct)).json();
+    const shared = async () => ((await details()).commonEvents || []).map(event => event.id);
+    await setDoc(event, { title: 'Gemeinsam', status: 'active', startDate: new Date().toISOString(), checkinCode: 'hidden' });
+    await setDoc(a, { eventId, userId: uid, status: 'accepted' });
+    await setDoc(b, { eventId, userId: rid, status: 'accepted' });
+    assert.deepEqual(await shared(), []);
+    assert.equal((await opt(raider, { directory: true, visibility: { commonEvents: 'members' } })).status, 200);
+    assert.ok((await shared()).includes(eventId));
+    assert.doesNotMatch(JSON.stringify(await details()), /checkinCode|noShows|private/i);
+    await setDoc(a, { eventId, userId: uid, status: 'accepted', visibility: 'private' });
+    assert.ok(!(await shared()).includes(eventId));
+    await setDoc(a, { eventId, userId: uid, status: 'accepted' });
+    const active = { title: 'Gemeinsam', status: 'active', startDate: new Date().toISOString() };
+    for (const restriction of [
+        { accessMode: 'role-required', requiredRoles: [ROLE_ID.RAID_TEAM] },
+        { requirements: { allRoles: [ROLE_ID.ADMIN] } },
+        { requirements: { attended: ['missing-event'] } },
+        { isPrivate: true }
+    ]) {
+        await setDoc(event, { ...active, ...restriction });
+        assert.ok(!(await shared()).includes(eventId));
+    }
+    await setDoc(event, { ...active, requirements: { anyRoles: [ROLE_ID.MEMBER] } });
+    assert.ok((await shared()).includes(eventId));
+    await setDoc(event, { title: 'Entwurf', status: 'draft' });
+    assert.ok(!(await shared()).includes(eventId));
+    await admin.send('PUT', switchUrl, { enabled: false });
+    assert.equal((await admin.request(direct)).status, 404);
+    assert.deepEqual(await list(''), []);
+    await opt(member, { directory: false });
+    await admin.send('PUT', switchUrl, { enabled: true });
+    assert.equal((await admin.request(direct)).status, 404);
+    assert.deepEqual(await list('?q=taktik'), []);
+    const fresh = await (await opt(member, { directory: true })).json();
+    assert.notEqual(fresh.publicId, data.publicId);
+});
+
+test('community profiles expose only consented fields and preserve independent account preferences', async t => {
+    const url = '/api/user/profile';
+    const member = await loginAs('member');
+    const admin = await loginAs('admin');
+    const guest = createClient(server.baseUrl);
+    const id = personaById('member').userId;
+    const { db, doc, setDoc, getDoc, deleteDoc } = serverStore();
+    const profile = doc(db, 'memberProfiles', id);
+    const settings = doc(db, 'directorySettings', 'config');
+    const feed = doc(db, 'calendarFeeds', id);
+    const tags = doc(db, 'plugin:spielesuche:profiles', id);
+    const bannerId = 'c0c4d6ce-f26b-48ca-9953-34891fef6748';
+    const banner = doc(db, 'siteMedia', bannerId);
+    const refs = [profile, settings, feed, tags, banner, doc(db, 'users', id)];
+    for (const ref of refs) {
+        const old = await getDoc(ref);
+        t.after(() => old.exists() ? setDoc(ref, old.data()) : deleteDoc(ref));
+    }
+    await setDoc(settings, { enabled: true });
+    await setDoc(feed, { userId: id, token: 'private-calendar', createdAt: new Date().toISOString() });
+    await member.send('PUT', '/api/user/settings', { notifications: { changes: false } });
+    await setDoc(tags, { userId: id, tags: 'private-game-id', showTags: false });
+    await setDoc(banner, { kind: 'banner', visibility: 'private', alt: 'Privat', ownerId: id });
+    const options = { description: 'Abends online', interests: ['Taktik', ' Taktik '], games: ['Geheim'],
+        playTimes: 'ab 20 Uhr', directory: true, badgeIds: ['newcomer'],
+        visibility: { description: 'members', interests: 'members', badges: 'members', gamertags: 'members' } };
+    const res = await member.send('PUT', url, options);
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.visibility.games, 'private');
+    assert.deepEqual(data.interests, ['Taktik']);
+    const direct = '/api/user/directory/' + data.publicId;
+    for (const path of [direct, url + '/banners']) assert.equal((await guest.request(path)).status, 401);
+    assert.equal((await guest.send('PUT', url, options)).status, 401);
+    assert.equal((await member.request(url, { method: 'PUT' })).status, 403);
+    assert.equal((await admin.send('PUT', url, { ...options, userId: id })).status, 400);
+    const locked = (await getDoc(profile)).data();
+    for (const invalid of [{ badgeIds: ['legend'] }, { bannerId }, { visibility: { games: 'public' } },
+        { games: [''] }, { description: 'x'.repeat(601) }, { gamertags: 'forged' }]) {
+        assert.equal((await member.send('PUT', url, invalid)).status, 400);
+    }
+    assert.deepEqual((await getDoc(profile)).data(), locked);
+    assert.ok(!(await (await member.request(url + '/banners')).json()).some(item => item.id === bannerId));
+    const read = async () => {
+        const response = await admin.request(direct);
+        assert.equal(response.status, 200);
+        assert.match(response.headers.get('cache-control'), /no-store/);
+        return response.json();
+    };
+    const shared = await read();
+    assert.equal(shared.description, options.description);
+    assert.deepEqual(shared.badges.map(badge => badge.name), ['Newcomer']);
+    assert.doesNotMatch(JSON.stringify(shared), /private-|Geheim|ab 20|stats|checkedIn|history|username|visibility|userId|progress|unlocked/);
+    await setDoc(tags, { userId: id, tags: 'shared-game-id', showTags: true });
+    assert.equal((await read()).gamertags, 'shared-game-id');
+    await setDoc(banner, { kind: 'banner', visibility: 'public', alt: 'Sterne', ownerId: id });
+    assert.ok((await (await member.request(url + '/banners')).json()).some(item => item.id === bannerId && !item.ownerId));
+    const changes = { bannerId, description: 'Auszeit', visibility: { description: 'private', banner: 'members', gamertags: 'private' } };
+    const preview = await (await member.send('POST', url + '/preview', changes)).json();
+    assert.deepEqual(preview.banner, { id: bannerId, alt: 'Sterne' });
+    assert.equal(preview.description, undefined);
+    assert.deepEqual((await getDoc(profile)).data(), locked);
+    assert.equal((await member.send('PUT', url, changes)).status, 200);
+    assert.deepEqual(await read(), preview);
+    assert.equal((await getDoc(feed)).data().token, 'private-calendar');
+    assert.equal((await (await member.request('/api/user/settings')).json()).notifications.changes, false);
+    const own = await (await member.request(url)).json();
+    assert.equal(own.community.description, 'Auszeit');
+    assert.equal(own.stats.total > 0, true);
+    assert.equal((await member.send('PUT', url, { directory: false })).status, 200);
+    assert.equal((await admin.request(direct)).status, 404);
+});
+
 // The profile tests read the seed as it is, so they run before the tests below register, check in and duplicate
 test('the profile lists upcoming events by start and the history newest first', async () => {
     await server.waitForOutput('Archived 1 ended event(s)');
@@ -295,6 +761,78 @@ test('the profile tells the slot of a registration, a new member sees only their
     // Neo has no registration of their own; the guest place on Chiara's request is listed, marked as guest (#110)
     assert.deepEqual([newbie.history, newbie.stats.total, newbie.stats.accepted], [[], 0, 0]);
     assert.deepEqual(newbie.upcoming.map(entry => [entry.event.id, entry.status, entry.asGuest]), [[EVENT_ID.BIG_FORM, 'pending', true]]);
+});
+
+test('dashboard settings follow a member across sessions and leave all other preferences alone', async () => {
+    const url = '/api/user/dashboard/settings';
+    const guest = createClient(server.baseUrl);
+    assert.equal((await guest.request(url)).status, 401);
+    assert.equal((await guest.send('PUT', url, { startPage: 'home' })).status, 401);
+    const member = await loginAs('member');
+    const admin = await loginAs('admin');
+    const initial = await (await member.request(url)).json();
+    assert.equal(initial.startPage, 'events');
+    assert.deepEqual(initial.widgetOrder.slice(0, 4), ['next', 'tasks', 'week', 'badges']);
+    assert.deepEqual(initial.hiddenWidgets, []);
+    const account = await (await member.request('/api/user/settings')).json();
+    const proposal = { startPage: 'home', widgetOrder: ['week', 'week', 'tasks'], hiddenWidgets: ['badges', 'badges'] };
+    const saved = await member.send('PUT', url, proposal);
+    assert.equal(saved.status, 200);
+    const settings = await saved.json();
+    assert.deepEqual(settings.widgetOrder, ['week', 'tasks', ...initial.widgetOrder.filter(id => id !== 'week' && id !== 'tasks')]);
+    assert.deepEqual(settings.hiddenWidgets, ['badges']);
+    const second = await loginAs('member');
+    assert.deepEqual(await (await second.request(url)).json(), settings);
+    const me = await currentUser(second);
+    assert.equal(me.startPage, 'home');
+    assert.deepEqual(me.widgetOrder, settings.widgetOrder);
+    assert.deepEqual(me.hiddenWidgets, settings.hiddenWidgets);
+    assert.deepEqual(await (await admin.request(url)).json(), initial);
+    assert.equal((await admin.send('PUT', url, { startPage: 'events' })).status, 200);
+    for (const body of [{ startPage: 'https://example.net' }, { widgetOrder: 'week' }, { hiddenWidgets: ['<html>'] },
+        { userId: personaById('admin').userId, startPage: 'events' }, { acceptInvitations: false }]) {
+        assert.equal((await member.send('PUT', url, body)).status, 400);
+        assert.deepEqual(await (await member.request(url)).json(), settings);
+    }
+    assert.deepEqual(await (await member.request('/api/user/settings')).json(), account);
+    assert.deepEqual(await (await member.send('PUT', url, { reset: true })).json(), initial);
+});
+
+test('the dashboard uses only the signed-in member’s places, even for admins, and cannot be changed', async () => {
+    const url = '/api/user/dashboard';
+    assert.equal((await createClient(server.baseUrl).request(url)).status, 401);
+    for (const [persona, eventId, other] of [
+        ['member', EVENT_ID.RUNNING, 'admin'],
+        ['admin', EVENT_ID.ROLE, 'member']
+    ]) {
+        const client = await loginAs(persona);
+        const res = await client.request(url + '?userId=' + personaById(other).userId);
+        assert.equal(res.status, 200);
+        assert.equal(res.headers.get('cache-control'), 'private, no-store');
+        const dashboard = await res.json();
+        assert.equal(dashboard.nextEvent.id, eventId);
+        assert.deepEqual(dashboard.week, [dashboard.nextEvent]);
+        assert.deepEqual(dashboard.tasks, []);
+        assert.deepEqual(Object.keys(dashboard.nextEvent).sort(), ['endDate', 'id', 'startDate', 'title', 'type']);
+
+        assert.equal((await client.send('PUT', url, { week: [] })).status, 404);
+        assert.deepEqual(await (await client.request(url)).json(), dashboard);
+    }
+});
+
+test('empty dashboard sections stay separate from the open games widget and restrict polls to eligible members', async () => {
+    const url = '/api/user/dashboard';
+    const empty = await (await loginAs('newbie')).request(url);
+    assert.equal(empty.status, 200);
+    const { extensions, ...core } = await empty.json();
+    assert.deepEqual(core, { nextEvent: null, week: [], tasks: [] });
+    const games = extensions.items.find(row => row.key === 'plugin:spielesuche:rounds');
+    assert.equal(games.page, 'open');
+    assert.ok(games.items.some(label => label.includes('Minecraft')));
+    assert.equal(extensions.items.some(row => row.key === 'plugin:spielesuche:squad'), false);
+    const raider = await loginAs('raider');
+    const { tasks } = await (await raider.request(url)).json();
+    assert.deepEqual(tasks.map(task => [task.id, task.type]), [[POLL_ID.OPEN, 'poll']]);
 });
 
 test('announcing an event is logged instead of sent to Discord', async () => {
@@ -1887,6 +2425,189 @@ test('a new location of the seeded open event reaches the accepted guest but not
     assert.equal((await restored.json()).notifiedCount, 0);
 });
 
+const inboxUrl = '/api/user/notifications';
+
+test('private legacy events stay out of member lists, links and session-specific refreshes', async () => {
+    const member = await loginAs('member');
+    const admin = await loginAs('admin');
+    const userId = personaById('member').userId;
+    const { db, doc, setDoc, deleteDoc } = serverStore();
+    const { storeNotification } = require('../utils/inbox');
+    const id = 'legacy-hidden-fixture';
+    const sibling = 'legacy-public-fixture';
+    const seriesId = 'privacy-series';
+    const row = { status: 'active', title: 'Nicht auflisten', seriesId,
+        startDate: new Date(Date.now() + 86400000).toISOString(), sitePreview: { enabled: true } };
+    const source = doc(db, 'events', id);
+    const visible = doc(db, 'events', sibling);
+    const signup = doc(db, 'registrations', id);
+    const notification = await storeNotification({ userId, type: 'change', sourceId: id,
+        message: 'Ein Termin wurde geändert.', eventKey: 'privacy', target: { type: 'event', id } });
+    try {
+        await setDoc(source, row);
+        await setDoc(visible, { ...row, title: 'Sichtbarer Termin' });
+        await setDoc(signup, { userId, eventId: id, status: 'accepted', createdAt: new Date().toISOString() });
+        const target = inboxUrl + '/' + notification + '/target';
+        assert.equal((await member.request(target)).status, 200);
+        const live = '/api/events/live?id=' + id;
+        const before = await member.request(live);
+        assert.equal(before.status, 200);
+        const etag = before.headers.get('etag');
+        assert.ok(etag);
+        for (const flag of [{ hidden: true }, { private: true }, { isPrivate: true }, { visibility: 'private' }]) {
+            await setDoc(source, { ...row, ...flag });
+            assert.equal((await member.request('/api/events/' + id)).status, 404, JSON.stringify(flag));
+        }
+        await setDoc(source, { ...row, status: 'draft' });
+        assert.doesNotMatch(await (await member.request('/api/user/profile')).text(), /legacy-hidden-fixture|Nicht auflisten/);
+        await setDoc(source, { ...row, visibility: 'private' });
+        assert.equal((await admin.request('/api/events/' + id)).status, 200);
+        assert.equal((await admin.send('POST', '/api/admin/events/' + id + '/sync-discord', {})).status, 409);
+        assert.equal((await admin.send('POST', '/api/admin/events/' + id + '/announce', {})).status, 409);
+        assert.equal((await member.request(target)).status, 404);
+        assert.equal((await member.request(live, { headers: { 'If-None-Match': etag } })).status, 404);
+        assert.equal((await member.send('POST', '/api/events/' + id + '/register', {})).status, 404);
+        for (const url of ['/api/events?status=active&limit=1000', '/api/events/series/' + seriesId,
+            '/api/events/live', '/api/events/live?id=' + sibling, '/api/events/' + sibling + '/conflicts',
+            '/api/user/profile', '/api/user/dashboard', '/api/user/event-library', '/api/user/offline-events']) {
+            const response = await member.request(url);
+            assert.equal(response.status, 200, url);
+            const body = await response.text();
+            assert.doesNotMatch(body, /legacy-hidden-fixture|Nicht auflisten/, url);
+            if (url.includes('series/') || url.includes('live')) assert.ok(body.includes(sibling), url);
+        }
+    } finally {
+        for (const ref of [doc(db, 'notifications', notification), signup, source, visible]) await deleteDoc(ref);
+    }
+});
+
+test('a notification target rechecks ownership, event visibility and the existence of a comment reply', async () => {
+    const member = await loginAs('member');
+    const admin = await loginAs('admin');
+    const guest = createClient(server.baseUrl);
+    serverStore();
+    const { storeNotification } = require('../utils/inbox');
+    // The start-event scenario publishes the seeded draft. Keep this notification independent.
+    const { id: draftId } = await (await admin.send('POST', '/api/admin/events', { title: 'Verborgener Hinweis', status: 'draft' })).json();
+    const hidden = await storeNotification({
+        userId: personaById('member').userId, type: 'change', sourceId: draftId, eventKey: 'draft',
+        message: 'Änderung', target: { type: 'event', id: draftId }
+    });
+    const url = id => inboxUrl + '/' + id + '/target';
+    assert.equal((await guest.request(url(hidden))).status, 401);
+    assert.equal((await admin.request(url(hidden))).status, 404);
+    assert.equal((await member.request(url(hidden))).status, 404);
+    const comments = '/api/events/' + EVENT_ID.OPEN + '/comments';
+    const question = await (await member.send('POST', comments, { text: 'Wann?' })).json();
+    const reply = await (await admin.send('POST', comments, { text: 'Heute.', replyTo: question.id })).json();
+    const read = async () => (await (await member.request(inboxUrl + '?category=comment')).json()).items;
+    const row = (await read()).find(item => item.target?.id === reply.id);
+    assert.ok(row);
+    assert.equal((await admin.request(url(row.id))).status, 404);
+    assert.deepEqual(await (await member.request(url(row.id))).json(), { type: 'event', id: EVENT_ID.OPEN });
+    assert.equal((await admin.send('DELETE', comments + '/' + reply.id)).status, 200);
+    assert.equal((await member.request(url(row.id))).status, 404);
+    assert.deepEqual((await read()).find(item => item.id === row.id), row);
+    await member.send('DELETE', comments + '/' + question.id);
+    await member.send('DELETE', inboxUrl, { ids: [hidden, row.id] });
+});
+
+test('notification delivery preferences are private, validated and compatible with existing DM switches', async () => {
+    const url = inboxUrl + '/settings';
+    const guest = createClient(server.baseUrl);
+    const member = await loginAs('member');
+    const admin = await loginAs('admin');
+    const body = { frequency: 'daily', quiet: { start: '22:00', end: '07:00' }, channels: { change: { web: true, discord: false } } };
+    assert.equal((await guest.request(url)).status, 401);
+    assert.equal((await guest.send('PUT', url, body)).status, 401);
+    const read = async client => (await client.request(url)).json();
+    const before = await read(member);
+    const other = await read(admin);
+    assert.equal((await member.request(url, { method: 'PUT', body: JSON.stringify(body) })).status, 403);
+    const saved = await member.send('PUT', url, body);
+    assert.equal(saved.status, 200);
+    const current = await saved.json();
+    assert.deepEqual(current.channels.change, body.channels.change);
+    assert.equal(current.frequency, 'daily');
+    assert.ok(Date.parse(current.nextDeliveryAt));
+    assert.equal((await (await member.request('/api/user/settings')).json()).notifications.changes, false);
+    for (const invalid of [{ frequency: 'never' }, { userId: 'foreign' }, { quiet: { start: '25:30', end: '06:00' } },
+        { channels: { unknown: { web: true } } }, { channels: { reminder: { discord: 'yes' } } }]) {
+        assert.equal((await member.send('PUT', url, invalid)).status, 400);
+        assert.deepEqual(await read(member), current);
+    }
+    assert.deepEqual(await read(admin), other);
+    assert.equal((await admin.send('PUT', url, { frequency: other.frequency })).status, 200);
+    await member.send('PUT', url, { channels: before.channels, quiet: before.quiet, frequency: before.frequency });
+});
+
+test('the inbox is scoped to the logged-in recipient, even for admins', async () => {
+    const guest = createClient(server.baseUrl);
+    assert.equal((await guest.request(inboxUrl)).status, 401);
+    assert.equal((await guest.send('DELETE', inboxUrl, { ids: ['x'] })).status, 401);
+    const admin = await loginAs('admin');
+    const member = await loginAs('member');
+    serverStore();
+    const { storeNotification, changeNotifications, listNotifications } = require('../utils/inbox');
+    // Earlier registration, reminder and event-change tests can now deliver real notices.
+    for (const persona of ['member', 'admin']) {
+        const id = personaById(persona).userId;
+        for (;;) {
+            const { items } = await listNotifications(id);
+            if (!items.length) break;
+            await changeNotifications(id, items.map(row => row.id), 'delete');
+        }
+    }
+    const deliver = (persona, eventKey) => storeNotification({
+        userId: personaById(persona).userId, type: 'reminder', sourceId: EVENT_ID.OPEN, eventKey,
+        message: 'Dein Event beginnt bald.', target: { type: 'event', id: EVENT_ID.OPEN }
+    });
+    const mine = await deliver('member', 'first');
+    const other = await deliver('admin', 'first');
+    const read = client => client.request(inboxUrl).then(res => res.json());
+    const shown = await read(member);
+    assert.deepEqual(shown.items.map(row => row.id), [mine]);
+    assert.equal(shown.unread, 1);
+    assert.equal((await member.request(inboxUrl + '?category=reminder&limit=1')).status, 200);
+    for (const query of ['category=invalid', 'limit=0', 'limit=2x', 'before=bad', 'before=2026-02-31T12:00:00.000Z.' + mine]) {
+        assert.equal((await member.request(inboxUrl + '?' + query)).status, 400, query);
+    }
+    assert.equal((await member.request(inboxUrl + '/' + mine, { method: 'DELETE' })).status, 403);
+    assert.equal((await member.send('DELETE', inboxUrl, {})).status, 400);
+    assert.equal((await member.send('PUT', inboxUrl + '/read', { ids: [mine, other] })).status, 404);
+    const foreign = await admin.send('DELETE', inboxUrl + '/' + mine);
+    const unknown = await admin.send('DELETE', inboxUrl + '/' + '0'.repeat(64));
+    assert.equal(foreign.status, 404);
+    assert.equal(unknown.status, foreign.status);
+    assert.deepEqual(await unknown.json(), await foreign.json());
+    assert.deepEqual(await read(member), shown);
+    assert.equal((await member.send('PUT', inboxUrl + '/' + mine + '/read')).status, 200);
+    assert.equal((await read(member)).unread, 0);
+    assert.equal((await read(admin)).unread, 1);
+    const late = await deliver('member', 'second');
+    assert.equal((await member.send('DELETE', inboxUrl, { ids: shown.items.map(row => row.id) })).status, 200);
+    assert.deepEqual((await read(member)).items.map(row => row.id), [late]);
+    assert.equal((await member.send('PUT', inboxUrl + '/read', { ids: [late] })).status, 200);
+    assert.equal((await read(member)).unread, 0);
+    assert.equal((await member.send('DELETE', inboxUrl + '/' + late)).status, 200);
+    assert.equal((await admin.send('DELETE', inboxUrl + '/' + other)).status, 200);
+});
+
+test('deleting an account removes inbox items and delivery markers', async () => {
+    const client = await loginAs('load-17');
+    const userId = (await currentUser(client)).id;
+    const { db, doc, getDoc } = serverStore();
+    const { storeNotification } = require('../utils/inbox');
+    const ids = await Promise.all(['a', 'b'].map(eventKey => storeNotification({
+        userId, type: 'badge', sourceId: 'streak', eventKey, message: 'Neue Auszeichnung'
+    })));
+    await serverStore().setDoc(doc(db, 'notificationOutbox', ids[0]), { userId, status: 'pending', message: 'Ausstehend' });
+    assert.equal((await client.send('DELETE', inboxUrl + '/' + ids[0])).status, 200);
+    assert.equal((await client.send('DELETE', '/api/user/account')).status, 200);
+    for (const id of ids) assert.equal((await getDoc(doc(db, 'notifications', id))).exists(), false);
+    assert.equal((await getDoc(doc(db, 'notificationOutbox', ids[0]))).exists(), false);
+});
+
 // ── DM choices (W-16) ───────────────────────────────────────────────────
 
 const ALL_DMS = { reminders: true, changes: true, waitlist: true };
@@ -2070,6 +2791,104 @@ test('an unknown member is answered with 404', async () => {
 });
 
 // ── Evaluations for admins (W-14) ─────────────────────────────
+
+test('automation rules stay admin only and simulation cannot send, write or enable a forbidden role', async t => {
+    const url = '/api/admin/rules';
+    const guest = createClient(server.baseUrl);
+    const [admin, member] = await Promise.all([loginAs('admin'), loginAs('member')]);
+    const { db, doc, collection, getDocs, getDoc, deleteDoc } = serverStore();
+    const counts = async () => Promise.all(['automationRules', 'automationRuns', 'auditLogs'].map(async name =>
+        (await getDocs(collection(db, name))).size));
+    assert.equal((await guest.request(url)).status, 401);
+    assert.equal((await member.request(url)).status, 403);
+    const data = await (await admin.request(url)).json();
+    assert.equal(data.templates.length, 3);
+    const before = await counts();
+    assert.equal((await member.send('POST', url, data.templates[0])).status, 403);
+    const output = server.output().length;
+    for (const template of data.templates) {
+        const result = await admin.send('POST', url + '/test', template);
+        assert.equal(result.status, 200, await result.clone().text());
+        assert.ok((await result.json()).steps.length);
+    }
+    const illegal = { ...data.templates[1].rule, actions: [{ kind: 'role', roleId: ROLE_ID.ADMIN }] };
+    assert.equal((await admin.send('POST', url, { rule: illegal })).status, 400);
+    assert.doesNotMatch(server.output().slice(output), /Plugin-Nachricht|Rolle .* vergeben/);
+    assert.deepEqual(await counts(), before);
+    const created = await admin.send('POST', url, { rule: { ...data.templates[0].rule, eventId: EVENT_ID.OPEN } });
+    assert.equal(created.status, 201);
+    const rule = await created.json();
+    const ref = doc(db, 'automationRules', rule.id);
+    t.after(() => deleteDoc(ref));
+    assert.equal(rule.active, false);
+    const change = (user, fields) => user.send('POST', url + '/' + rule.id + '/state', fields);
+    const body = { version: 1, active: true, confirmed: true };
+    assert.equal((await change(admin, { ...body, confirmed: false })).status, 400);
+    assert.equal((await change(member, body)).status, 403);
+    assert.equal((await getDoc(ref)).data().active, false);
+    assert.equal((await change(admin, body)).status, 200);
+    assert.equal((await change(admin, body)).status, 409);
+    assert.equal((await change(admin, { active: false, version: 2 })).status, 200);
+    assert.equal((await getDoc(ref)).data().active, false);
+});
+
+test('audit search, export and storage diagnostics require admin and never serialize secrets', async t => {
+    const guest = createClient(server.baseUrl);
+    const [admin, member] = await Promise.all([loginAs('admin'), loginAs('member')]);
+    const api = '/api/admin/audit-log';
+    const metrics = '/api/admin/system/diagnostics';
+    const { db, doc, setDoc, deleteDoc, getDoc } = serverStore();
+    const ref = doc(db, 'auditLogs', 'audit-filter-test');
+    const entry = { action: 'UPDATE_SYSTEM_SETTINGS', adminId: '4142', targetId: 'settings', timestamp: '2026-01-03T19:00:00Z',
+        details: { keys: ['SERVER_NAME'], config: { token: 'private-value' }, formAnswers: { Name: 'private-value' } } };
+    t.after(() => deleteDoc(ref));
+    await setDoc(ref, entry);
+    for (const path of [api, api + '/export', metrics]) {
+        assert.equal((await guest.request(path)).status, 401);
+        assert.equal((await member.request(path)).status, 403);
+    }
+    const query = '?actor=4142&from=2026-01-03&to=2026-01-03&action=UPDATE_SYSTEM_SETTINGS';
+    const found = await (await admin.request(api + query)).json();
+    assert.equal(found.data.length, 1);
+    assert.deepEqual(found.data[0].details, { keys: ['SERVER_NAME'] });
+    assert.equal((await (await admin.request(api + '?q=private-value')).json()).meta.total, 0);
+    const exportResponse = await admin.request(api + '/export' + query);
+    assert.match(exportResponse.headers.get('content-type'), /text\/csv/);
+    const csv = await exportResponse.text();
+    assert.doesNotMatch(csv, /private-value/);
+    assert.match(csv, /SERVER_NAME/);
+    const data = await (await admin.request(metrics)).json();
+    assert.ok(data.storage.updatedAt && data.storage.dataBytes > 0);
+    assert.ok(data.services.some(row => row.id === 'database' && row.lastSuccessAt));
+    assert.deepEqual((await getDoc(ref)).data(), entry);
+});
+
+test('delegated insights grant comparisons without member rankings or write access', async t => {
+    const guest = createClient(server.baseUrl);
+    const [admin, member] = await Promise.all([loginAs('admin'), loginAs('member')]);
+    const url = '/api/management/insights?range=90';
+    const { db, doc, setDoc, deleteDoc, getDoc } = serverStore();
+    const ref = doc(db, 'permissionRoles', 'config');
+    const before = (await getDoc(ref)).data();
+    t.after(() => before ? setDoc(ref, before) : deleteDoc(ref));
+    await setDoc(ref, { roles: [] });
+    assert.equal((await guest.request(url)).status, 401);
+    assert.equal((await member.request(url)).status, 403);
+    const full = await (await admin.request(url)).json();
+    assert.ok(full.comparison && full.series.length && full.members);
+    await setDoc(ref, { roles: [{ discordRoleIds: [ROLE_ID.MEMBER], permissions: ['insights.read'] }] });
+    const answer = await member.request(url);
+    assert.equal(answer.status, 200);
+    assert.match(answer.headers.get('cache-control'), /no-store/);
+    const data = await answer.json();
+    assert.equal(data.members, undefined);
+    assert.ok(data.period.from && data.comparison.from);
+    assert.equal((await member.request('/api/admin/insights')).status, 403);
+    const target = doc(db, 'events', EVENT_ID.OPEN);
+    const event = (await getDoc(target)).data();
+    assert.equal((await member.send('PUT', '/api/event-management/' + EVENT_ID.OPEN, { title: 'Auswertung' })).status, 403);
+    assert.deepEqual((await getDoc(target)).data(), event);
+});
 
 test('the evaluations are for admins only', async () => {
     assert.equal((await createClient(server.baseUrl).request('/api/admin/insights')).status, 401);
@@ -2380,6 +3199,9 @@ const { MEMBERS } = require('../dev/mockGuild');
 
 /** Firestore-style access to the database of the test server (SQLite, WAL). */
 function serverStore() {
+    // Match the test server's isolated environment even when the shell sets PostgreSQL.
+    delete process.env.DATABASE_URL;
+    delete process.env.PGHOST;
     process.env.SQLITE_PATH = devDbPath;
     return require('../firebaseAdmin');
 }
@@ -2418,6 +3240,44 @@ async function registrationOf(id) {
 
 const bulk = (client, eventId, body) => client.send('POST', `/api/admin/events/${eventId}/registrations/bulk`, body);
 const [KIRA, JONAS, AYLIN, BEN, CHIARA, DENNIS, ELIF, FELIX, GRETA] = MEMBERS;
+
+test('management tasks filter by event and reject stale single and bulk decisions', async t => {
+    const [guest, member, admin] = [createClient(server.baseUrl), await loginAs('member'), await loginAs('admin')];
+    const url = '/api/management/tasks';
+    assert.equal((await guest.request(url)).status, 401);
+    const { db, doc, updateDoc } = serverStore();
+    const { eventId, ids } = await eventWithRegistrations(admin, { title: 'Mein Termin' }, [
+        { key: 'a', member: KIRA, status: 'pending' }, { key: 'b', member: JONAS, status: 'pending' },
+        { key: 'c', member: AYLIN, status: 'pending' }
+    ]);
+    const other = await eventWithRegistrations(admin, { title: 'Fremder Termin' }, [{ key: 'f', member: DENNIS, status: 'pending' }]);
+    t.after(async () => {
+        for (const id of [eventId, other.eventId]) await admin.send('DELETE', '/api/admin/events/' + id);
+    });
+    const read = async c => (await c.request(url)).json();
+    const decide = (id, selected, action = 'accept') => member.send('POST', url + '/' + id, { action, ids: selected });
+    assert.equal((await member.request(url)).status, 403);
+    assert.equal((await decide(eventId, [ids.a])).status, 403);
+    assert.equal((await registrationOf(ids.a)).status, 'pending');
+    assert.ok((await read(admin)).counts.pending >= 4);
+    await updateDoc(doc(db, 'events', eventId), { coOrganizers: [{ userId: personaById('member').userId, registrations: true }] });
+    const pending = await read(member);
+    assert.equal(pending.counts.pending, 3);
+    assert.equal(pending.items.length, 1);
+    assert.doesNotMatch(JSON.stringify(pending), /Fremder Termin|formAnswers/);
+    assert.equal((await decide(other.eventId, [other.ids.f])).status, 403);
+    assert.equal((await decide(eventId, [ids.a, other.ids.f])).status, 409);
+    assert.equal((await registrationOf(other.ids.f)).status, 'pending');
+    await updateDoc(doc(db, 'registrations', ids.a), { status: 'accepted' });
+    assert.equal((await decide(eventId, [ids.a], 'reject')).status, 409);
+    assert.equal((await decide(eventId, [ids.a, ids.b], 'reject')).status, 409);
+    assert.equal((await registrationOf(ids.a)).status, 'accepted');
+    assert.equal((await registrationOf(ids.b)).status, 'pending');
+    assert.equal((await read(member)).counts.pending, 2);
+    assert.equal((await decide(eventId, [ids.b, ids.c])).status, 200);
+    assert.equal((await read(member)).counts.pending, 0);
+    assert.equal((await registrationOf(ids.b)).status, 'accepted');
+});
 
 test('an admin accepts three pending registrations in one request', async () => {
     const admin = await loginAs('admin');
@@ -2667,6 +3527,9 @@ test('a series date is saved alone without a scope or with "this"', async () => 
         const after = await seriesDatesOf(dates[0].seriesId);
         assert.deepEqual(after.map(event => event.description), ['Alt', `Nur hier ${applyTo}`, 'Alt', 'Alt']);
     }
+    const listing = await (await admin.request('/api/events?upcoming=1&search=Nur-ein-Termin')).json();
+    const series = listing.data.find(row => row.id === dates[0].id);
+    assert.equal(series.seriesDates[1].description, 'Nur hier irgendwas');
 });
 
 test('"this and all following dates" copies the settings and the start time, each date keeps its day', async () => {
@@ -4191,6 +5054,235 @@ test('aiNotes longer than 4000 characters are refused', async () => {
     assert.equal(ok.status, 200);
 });
 
+// ── MiniPage editor ─────────────────────────────────────────────────────
+
+const editorPath = '/api/site/editor';
+const siteDraft = (revision, text) => ({
+    revision, mode: 'public', theme: { scheme: 'light' },
+    blocks: [{ id: 'intro', type: 'title', settings: { text }, visibility: 'public', order: 0 }]
+});
+
+async function readSite(client, path) {
+    const response = await client.request(editorPath + path);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-type'), /application\/json/);
+    return response.json();
+}
+
+async function clearEditorPages() {
+    const { db, collection, getDocs, deleteDoc } = serverStore();
+    for (const name of ['sitePages', 'siteHistory']) {
+        for (const page of (await getDocs(collection(db, name))).docs) await deleteDoc(page.ref);
+    }
+}
+
+test('MiniPage saves drafts separately from live content and rejects a concurrent edit of the same revision', async t => {
+    t.after(clearEditorPages);
+    const admin = await loginAs('admin');
+    const classic = { revision: 0, mode: 'classic', blocks: [], theme: {} };
+    assert.deepEqual(await readSite(admin, '/draft'), classic);
+    assert.deepEqual(await readSite(admin, '/published'), classic);
+    const texts = ['Willkommen', 'Alternativer Entwurf'];
+    const attempts = await Promise.all(texts.map(text => admin.send('PUT', editorPath + '/draft', siteDraft(0, text))));
+    assert.deepEqual(attempts.map(res => res.status).sort(), [200, 409]);
+    const draft = await readSite(admin, '/draft');
+    assert.equal(draft.revision, 1);
+    assert.equal(draft.blocks[0].settings.text, texts[attempts.findIndex(res => res.ok)]);
+    assert.deepEqual(await readSite(admin, '/published'), classic);
+    assert.deepEqual(await readSite(admin, '/history'), []);
+});
+
+test('MiniPage protects every editor route, including published content, and logs delegated writes', async t => {
+    t.after(clearEditorPages);
+    const admin = await loginAs('admin');
+    const member = await loginAs('member');
+    const draft = await readSite(admin, '/draft');
+    const data = siteDraft(draft.revision, 'Nur für die Redaktion');
+    const { db, doc, setDoc, deleteDoc } = serverStore();
+    const config = doc(db, 'permissionRoles', 'config');
+    const grant = permission => setDoc(config, { roles: [{ discordRoleIds: [ROLE_ID.MEMBER], permissions: [permission] }] });
+    await grant('news.edit');
+    try {
+        for (const [client, status] of [[createClient(server.baseUrl), 401], [member, 403]]) {
+            for (const path of ['/draft', '/published', '/history', '/history/1']) {
+                assert.equal((await client.request(editorPath + path)).status, status, path);
+            }
+            for (const [method, path] of [['PUT', '/draft'], ['POST', '/published'], ['DELETE', '/published'], ['POST', '/history/1/restore']]) {
+                assert.equal((await client.send(method, editorPath + path, data)).status, status, method + path);
+            }
+        }
+        const noToken = await admin.request(editorPath + '/draft', {
+            method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data)
+        });
+        assert.equal(noToken.status, 403);
+        assert.deepEqual(await readSite(admin, '/draft'), draft);
+        assert.deepEqual(await readSite(admin, '/history'), []);
+        assert.equal((await readSite(admin, '/published')).mode, 'classic');
+
+        await grant('site.edit');
+        const save = await member.send('PUT', editorPath + '/draft', data);
+        assert.equal(save.status, 200);
+        const saved = await save.json();
+        assert.equal(saved.updatedBy, personaById('member').userId);
+        assert.ok(Date.parse(saved.updatedAt));
+        assert.deepEqual(await readSite(member, '/draft'), saved);
+        assert.equal((await member.request('/api/admin/system/settings')).status, 403);
+        const logs = await (await admin.request('/api/admin/audit-log?limit=100')).json();
+        const entry = logs.data.find(item => item.action === 'SAVE_SITE_DRAFT' && item.adminId === saved.updatedBy);
+        assert.deepEqual(entry.details, { revision: saved.revision });
+    } finally {
+        await deleteDoc(config);
+    }
+    assert.equal((await member.request(editorPath + '/draft')).status, 403);
+});
+
+test('MiniPage publishes immutable snapshots, restores into a new draft and withdraws to classic', async t => {
+    t.after(clearEditorPages);
+    const admin = await loginAs('admin');
+    let { revision } = await readSite(admin, '/draft');
+    const write = async (method, path, body = { revision }) => {
+        const res = await admin.send(method, editorPath + path, body);
+        assert.equal(res.status, 200, await res.clone().text());
+        const page = await res.json();
+        assert.equal(page.revision, ++revision);
+        return page;
+    };
+    await write('PUT', '/draft', siteDraft(revision, 'Erste Ausgabe'));
+    const first = await write('POST', '/published');
+    await write('PUT', '/draft', siteDraft(revision, 'Zweite Ausgabe'));
+    assert.deepEqual(await readSite(admin, '/published'), first);
+    const second = await write('POST', '/published');
+    const history = await readSite(admin, '/history');
+    assert.deepEqual(history.map(page => page.revision), [second.revision, first.revision]);
+    const historicalPath = '/history/' + first.revision;
+    assert.deepEqual(await readSite(admin, historicalPath), first);
+
+    for (const [method, path] of [['POST', '/published'], ['DELETE', '/published'], ['POST', historicalPath + '/restore']]) {
+        assert.equal((await admin.send(method, editorPath + path, { revision: first.revision })).status, 409);
+    }
+    assert.equal((await admin.send('POST', editorPath + '/history/999/restore', { revision })).status, 404);
+    assert.equal((await admin.request(editorPath + '/history/2e0')).status, 400);
+    assert.deepEqual(await readSite(admin, '/draft'), second);
+    const restored = await write('POST', historicalPath + '/restore');
+    assert.deepEqual(restored.blocks, first.blocks);
+    assert.deepEqual(await readSite(admin, '/draft'), restored);
+    assert.deepEqual(await readSite(admin, '/published'), second);
+    assert.deepEqual(await readSite(admin, '/history'), history);
+    await write('DELETE', '/published');
+    const withdrawn = await readSite(admin, '/published');
+    assert.equal(withdrawn.mode, 'classic');
+    assert.deepEqual(withdrawn.blocks, []);
+    assert.deepEqual((await readSite(admin, '/draft')).blocks, first.blocks);
+    assert.deepEqual(await readSite(admin, historicalPath), first);
+    assert.deepEqual(await readSite(admin, '/history'), history);
+    const logs = await (await admin.request('/api/admin/audit-log?limit=100')).json();
+    const restore = logs.data.find(item => item.action === 'RESTORE_SITE_DRAFT');
+    assert.deepEqual(restore.details, { revision: restored.revision, sourceRevision: first.revision });
+    assert.equal(restore.adminId, personaById('admin').userId);
+});
+
+test('only active plugin areas reach the authorized dashboard, profile, navigation and site editor', async t => {
+    const root = createTempDir('plugin-surfaces');
+    const pluginDir = path.join(root, 'plugins');
+    fs.cpSync(path.join(__dirname, '../examples/surface-demo'), path.join(pluginDir, 'surface-demo'), { recursive: true });
+    const own = await startServer('dev/start.js', { DEV_SQLITE_PATH: path.join(root, 'dev.sqlite'),
+        DEV_UPLOAD_DIR: path.join(root, 'uploads'), PLUGINS_DIR: pluginDir });
+    t.after(() => own.stop());
+    const login = async persona => {
+        const client = createClient(own.baseUrl);
+        await client.request('/auth/dev-login/' + persona);
+        return client;
+    };
+    const guest = createClient(own.baseUrl);
+    const admin = await login('admin');
+    const member = await login('member');
+    const toggle = enabled => admin.send('PUT', '/api/admin/plugins/surface-demo/enabled', { enabled, trust: true, password: 'dev' });
+    const dashboard = async () => (await member.request('/api/user/dashboard')).json();
+    const settings = '/api/user/dashboard/settings';
+    const key = 'plugin:surface-demo:welcome';
+    assert.equal((await guest.request('/api/plugins')).status, 401);
+    assert.equal((await guest.request('/api/user/dashboard')).status, 401);
+    const gamesEnabled = enabled => admin.send('PUT', '/api/admin/plugins/spielesuche/enabled', { enabled });
+    assert.ok((await dashboard()).extensions.items.some(row => row.key === 'plugin:spielesuche:rounds'));
+    assert.equal((await gamesEnabled(false)).status, 200);
+    assert.equal((await member.request('/api/plugins/spielesuche/board')).status, 404);
+    assert.equal((await dashboard()).extensions, undefined);
+    assert.equal((await toggle(true)).status, 200);
+    assert.equal((await dashboard()).extensions.items[0].key, key);
+    const profile = await (await member.request('/api/user/profile')).json();
+    assert.equal(profile.extensions.items[0].title, 'Spielertipp');
+    const client = (await (await member.request('/api/plugins')).json()).find(row => row.id === 'surface-demo');
+    assert.equal(client.navigation.title, 'Spielideen');
+    const actions = '/api/admin/plugins/actions';
+    const notify = '/api/plugins/surface-demo/notice';
+    assert.equal((await guest.request(actions)).status, 401);
+    assert.equal((await member.request(actions)).status, 403);
+    const declared = await (await admin.request(actions)).json();
+    assert.ok(declared.actions.some(row => row.key === 'plugin:surface-demo:suggest'));
+    assert.equal((await guest.send('POST', notify, {})).status, 401);
+    assert.equal((await member.request(notify, { method: 'POST', body: '{}' })).status, 403);
+    const inbox = async () => (await (await member.request('/api/user/notifications?category=plugin')).json()).items;
+    assert.equal((await member.send('POST', notify, { target: 'admin' })).status, 400);
+    assert.equal((await inbox()).length, 0);
+    for (let i = 0; i < 2; i++) assert.equal((await member.send('POST', notify, {})).status, 200);
+    const messages = await inbox();
+    assert.equal(messages.length, 1);
+    const open = '/api/user/notifications/' + messages[0].id + '/target';
+    assert.deepEqual(await (await member.request(open)).json(), { type: 'plugin', id: 'surface-demo' });
+    assert.equal((await member.request('/api/site/editor/live')).status, 403);
+    const live = await (await admin.request('/api/site/editor/live')).json();
+    assert.equal(live.blocks.find(row => row.type === 'plugin').settings.items[0].blockId, 'intro');
+    const page = { revision: 0, mode: 'public', blocks: [
+        { id: 'public-demo', type: 'plugin', visibility: 'public', settings: { pluginId: 'surface-demo', blockId: 'intro' } },
+        { id: 'open-games', type: 'games', visibility: 'members', settings: {} }
+    ] };
+    assert.equal((await admin.send('PUT', editorPath + '/draft', page)).status, 200);
+    assert.equal((await admin.send('POST', editorPath + '/published', { revision: 1 })).status, 200);
+    const watch = async (viewer, path, expected) => {
+        const response = await viewer.request(path);
+        const data = await response.json();
+        assert.deepEqual(data.blocks.map(block => block.type), expected);
+        assert.doesNotMatch(JSON.stringify(data), /surface-demo|blockId|pluginId|open-games/);
+        const version = response.headers.get('X-Site-Events');
+        assert.ok(version);
+        const stream = await viewer.request('/api/site/watch?v=' + encodeURIComponent(version), {
+            headers: { Accept: 'text/event-stream' }, signal: AbortSignal.timeout(10000)
+        });
+        assert.equal(stream.status, 200);
+        return stream;
+    };
+    const guestStream = await watch(guest, '/api/site', ['plugin']);
+    assert.equal((await member.send('PUT', settings, { widgetOrder: [key] })).status, 200);
+    assert.equal((await member.send('PUT', settings, { hiddenWidgets: [key] })).status, 200);
+    assert.equal((await dashboard()).extensions.items.length, 0);
+    assert.equal((await toggle(false)).status, 200);
+    assert.match(await guestStream.text(), /data: refresh/);
+    assert.deepEqual((await (await guest.request('/api/site')).json()).blocks, []);
+    const onlyGames = { ...page, revision: 2, blocks: [page.blocks[1]] };
+    assert.equal((await admin.send('PUT', editorPath + '/draft', onlyGames)).status, 200);
+    assert.equal((await admin.send('POST', editorPath + '/published', { revision: 3 })).status, 200);
+    assert.equal((await guest.request('/api/site')).headers.get('X-Site-Events'), null);
+    const memberStream = await watch(member, '/api/site/member', []);
+    assert.equal((await gamesEnabled(true)).status, 200);
+    assert.match(await memberStream.text(), /data: refresh/);
+    assert.deepEqual((await (await member.request('/api/site/member')).json()).blocks.map(row => row.type), ['games']);
+    assert.deepEqual((await (await guest.request('/api/site')).json()).blocks, []);
+    assert.equal((await gamesEnabled(false)).status, 200);
+    assert.equal((await member.request(open)).status, 404);
+    assert.equal((await member.send('POST', notify, {})).status, 404);
+    assert.ok(!(await (await admin.request(actions)).json()).actions.some(row => row.pluginId === 'surface-demo'));
+    assert.equal((await dashboard()).extensions, undefined);
+    assert.equal((await member.send('PUT', settings, { widgetOrder: [key] })).status, 400);
+    assert.equal((await member.send('PUT', settings, { widgetOrder: ['week'], hiddenWidgets: [] })).status, 200);
+    assert.equal((await toggle(true)).status, 200);
+    const stored = await (await member.request(settings)).json();
+    assert.equal(stored.widgetOrder[0], key);
+    assert.ok(stored.hiddenWidgets.includes(key));
+    assert.equal((await gamesEnabled(true)).status, 200);
+    assert.equal((await member.request('/api/plugins/spielesuche/board')).status, 200);
+    assert.deepEqual((await dashboard()).extensions.items.map(row => row.key), ['plugin:spielesuche:rounds']);
+});
+
 test('an admin uploads and installs a .dems package that then shows as custom and off', async () => {
     // Own server: PLUGINS_UPLOAD on and a temp PLUGINS_DIR
     const { packPlugin } = require('../plugin-sdk/package');
@@ -4234,5 +5326,1057 @@ test('an admin uploads and installs a .dems package that then shows as custom an
         assert.equal(listed.status, 'off');
     } finally {
         await own.stop();
+    }
+});
+
+test('MiniPage returns only published, audience-safe fields and keeps event data protected', async t => {
+    const guest = createClient(server.baseUrl);
+    const member = await loginAs('member');
+    const raider = await loginAs('raider');
+    const admin = await loginAs('admin');
+    const { db, doc, getDoc, setDoc, deleteDoc } = serverStore();
+    const ref = doc(db, 'sitePages', 'published');
+    const previous = await getDoc(ref);
+    t.after(() => previous.exists() ? setDoc(ref, previous.data()) : deleteDoc(ref));
+    const read = async (client, path = '/api/site/member') => {
+        const response = await client.request(path);
+        assert.equal(response.status, 200);
+        assert.match(response.headers.get('cache-control') || '', /private, no-store/);
+        return response.json();
+    };
+    const classic = { mode: 'classic', blocks: [] };
+    await deleteDoc(ref);
+    assert.deepEqual(await read(guest, '/api/site'), classic);
+    assert.equal((await guest.request('/api/site/member')).status, 401);
+    assert.equal((await guest.request('/api/events')).status, 401);
+    const blocks = ['public', 'members', 'roles', 'hidden', 'unknown'].map((visibility, order) => ({
+        id: 'private-id-' + order, order, type: 'text', visibility, roleIds: [ROLE_ID.RAID_TEAM],
+        settings: { text: 'Beitrag ' + order, source: 'internal' }
+    }));
+    const published = { mode: 'public', updatedBy: 'internal', revision: 3, blocks };
+    await setDoc(ref, published);
+    const expected = count => ({ mode: 'public', blocks: blocks.slice(0, count).map(block =>
+        ({ type: 'text', settings: { text: block.settings.text } })) });
+    assert.deepEqual(await read(guest, '/api/site'), expected(1));
+    assert.deepEqual(await read(raider, '/api/site'), expected(1));
+    assert.deepEqual(await read(member), expected(2));
+    assert.deepEqual(await read(admin), expected(2));
+    assert.deepEqual(await read(raider), expected(3));
+    try {
+        assert.equal((await admin.send('PUT', '/api/admin/maintenance', { loginDisabled: true })).status, 200);
+        assert.deepEqual(await read(guest, '/api/site'), classic);
+        assert.deepEqual(await read(member), classic);
+    } finally {
+        await admin.send('PUT', '/api/admin/maintenance', { loginDisabled: false });
+    }
+    await setDoc(ref, { ...published, mode: 'members' });
+    assert.deepEqual(await read(guest, '/api/site'), classic);
+    assert.deepEqual(await read(raider), { ...expected(3), mode: 'members' });
+    await setDoc(ref, { ...published, mode: 'classic' });
+    assert.deepEqual(await read(member), classic);
+});
+
+test('site media protects both sizes, rejects fake images and enforces editorial rights and CSRF', async () => {
+    const guest = createClient(server.baseUrl);
+    const member = await loginAs('member');
+    const admin = await loginAs('admin');
+    const root = '/api/site/media';
+    const png = await require('sharp')({ create: { width: 540, height: 60, channels: 3, background: '#126' } }).png().toBuffer();
+    const upload = async (client, body, alt = 'Stern über dem Lager', visibility = 'private') => {
+        const { token } = await (await client.request('/api/csrf-token')).json();
+        return client.request(root, { method: 'POST', body, headers: {
+            'Content-Type': 'image/png', 'X-CSRF-TOKEN': token, 'X-Media-Alt': encodeURIComponent(alt),
+            'X-Media-Kind': 'banner', 'X-Media-Visibility': visibility
+        } });
+    };
+    for (const [client, status] of [[guest, 401], [member, 403]]) {
+        assert.equal((await client.request(root)).status, status);
+        assert.equal((await upload(client, png)).status, status);
+    }
+    assert.equal((await admin.request(root, { method: 'POST', body: png })).status, 403);
+    assert.equal((await upload(admin, Buffer.from('fake.png'))).status, 400);
+    assert.equal((await upload(admin, png, '')).status, 400);
+    assert.equal((await upload(admin, Buffer.alloc(5242881))).status, 413);
+    const result = await upload(admin, png);
+    assert.equal(result.status, 201);
+    const item = await result.json();
+    assert.equal(item.alt, 'Stern über dem Lager');
+    const url = root + '/' + item.id;
+    assert.equal((await member.send('DELETE', url)).status, 403);
+    assert.equal((await member.send('PUT', url, { visibility: 'public' })).status, 403);
+    for (const suffix of ['', '/preview']) {
+        for (const viewer of [guest, member]) assert.equal((await viewer.request(url + suffix)).status, 404);
+        const file = await admin.request(url + suffix);
+        assert.equal(file.headers.get('content-type'), 'image/webp');
+        assert.match(file.headers.get('cache-control'), /no-store/);
+        assert.equal((await require('sharp')(Buffer.from(await file.arrayBuffer())).metadata()).width, suffix ? 360 : 540);
+    }
+    assert.equal((await admin.request(root + '/..%2Fconfig/preview')).status, 404);
+    assert.equal((await admin.send('PUT', url, { visibility: 'public' })).status, 200);
+    for (const suffix of ['', '/preview']) assert.equal((await guest.request(url + suffix)).status, 200);
+    assert.equal((await admin.send('DELETE', url)).status, 200);
+    assert.equal((await guest.request(url)).status, 404);
+    assert.deepEqual(await (await admin.request(root)).json(), []);
+});
+
+test('MiniPage content blocks keep privacy, reject unauthorized edits and validate all social links', async t => {
+    await clearEditorPages();
+    t.after(clearEditorPages);
+    const guest = createClient(server.baseUrl);
+    const member = await loginAs('member');
+    const admin = await loginAs('admin');
+    const row = { id: 'public-team', type: 'team', visibility: 'public',
+        settings: { items: [{ name: 'Alex', role: 'Community', profile: 'private' }] } };
+    const body = { revision: 0, mode: 'public', blocks: [row] };
+    for (const [client, status] of [[guest,401],[member,403]]) {
+        assert.equal((await client.send('PUT', editorPath + '/draft', body)).status, status);
+    }
+    const invalid = { ...row, type: 'partners', settings: { items: [{ label: 'X', url: 'javascript:alert(1)' }] } };
+    assert.equal((await admin.send('PUT', editorPath + '/draft', { ...body, blocks: [invalid] })).status, 400);
+    assert.equal((await readSite(admin, '/draft')).revision, 0);
+    assert.equal((await admin.send('PUT', editorPath + '/draft', body)).status, 200);
+    assert.equal((await admin.send('POST', editorPath + '/published', { revision: 1 })).status, 200);
+    const live = await (await guest.request('/api/site')).json();
+    assert.equal(live.blocks[0].settings.items[0].name, 'Alex');
+    assert.doesNotMatch(JSON.stringify(live), /private|profile|userId/);
+});
+
+test('MiniPage live cards require explicit public approval, admin writes and a fresh event state', async t => {
+    const guest = createClient(server.baseUrl);
+    const member = await loginAs('member');
+    const admin = await loginAs('admin');
+    await clearEditorPages();
+    t.after(clearEditorPages);
+    const cards = { mode: 'public', revision: 0, blocks:
+        ['events', 'countdown', 'polls', 'stats'].map(type => ({ id: type, type, settings: {}, visibility: 'public' })) };
+    assert.equal((await admin.send('PUT', editorPath + '/draft', cards)).status, 200);
+    assert.equal((await admin.send('POST', editorPath + '/published', { revision: 1 })).status, 200);
+    const view = async () => (await (await guest.request('/api/site')).json()).blocks;
+    const event = { title: 'Öffentliche Vorschau', description: 'intern', status: 'active', startDate: futureDate(28),
+        endDate: futureDate(28, 22), approvalMode: 'instant', maxParticipants: 5 };
+    const created = await createEventWith(admin, event);
+    const id = created.body.id;
+    t.after(() => admin.send('DELETE', '/api/admin/events/' + id));
+    assert.deepEqual(await view(), []);
+    const write = (viewer, sitePreview) => viewer.send('PUT', '/api/admin/events/' + id, { ...event, sitePreview });
+    const approved = { enabled: true, text: 'Komm vorbei!' };
+    assert.equal((await write(guest, approved)).status, 401);
+    assert.equal((await write(member, approved)).status, 403);
+    assert.equal((await write(admin, { enabled: 'true' })).status, 400);
+    assert.deepEqual(await view(), []);
+    assert.equal((await write(admin, approved)).status, 200);
+    const live = await view();
+    assert.deepEqual(live.map(row => row.type), ['events','countdown','stats']);
+    assert.equal(live[0].settings.items[0].title, event.title);
+    assert.doesNotMatch(JSON.stringify(live), /intern|role|guest|Channel|formFields|checkinCode|updatedBy/);
+    assert.equal((await guest.request('/api/events/' + id)).status, 401);
+    assert.equal((await write(admin, { enabled: false })).status, 200);
+    assert.deepEqual(await view(), []);
+    assert.equal((await write(admin, approved)).status, 200);
+    assert.equal((await admin.send('PUT', '/api/admin/events/' + id + '/cancel', {})).status, 200);
+    assert.deepEqual(await view(), []);
+});
+
+test('event co-organizers cannot delegate, edit another event or save after an admin revokes the grant', async () => {
+    const admin = await loginAs('admin');
+    const member = await loginAs('member');
+    const userId = personaById('member').userId;
+    const coOrganizers = [{ userId, edit: true, registrations: false }];
+    const fields = { title: 'Nur dieser Termin', status: 'active', startDate: new Date(Date.now() + 8640000000).toISOString() };
+    const { id } = await (await admin.send('POST', '/api/admin/events', { ...fields, coOrganizers })).json();
+    const url = '/api/event-management/' + id;
+    const grants = '/api/admin/events/' + id + '/organizers';
+    assert.equal((await createClient(server.baseUrl).request(url)).status, 401);
+    assert.equal((await member.request(url)).status, 200);
+    assert.equal((await member.request(url + '/registrations')).status, 403);
+    assert.equal((await member.send('PUT', grants, { coOrganizers: [] })).status, 403);
+    assert.equal((await member.send('PUT', '/api/event-management/' + SERIES_EVENT_IDS[0], { title: 'Fremd' })).status, 403);
+    for (const unsafe of [{ applyTo: 'following' }, { requiredRoles: [] }, { assignRoleId: '1' }, { coOrganizers }, { status: 'draft' }]) {
+        assert.equal((await member.send('PUT', url, { ...unsafe, title: 'Verboten' })).status, 403);
+    }
+    const read = async () => (await member.request('/api/events/' + id)).json();
+    assert.equal((await read()).title, fields.title);
+    assert.equal((await read()).coOrganizers, undefined);
+    assert.equal((await member.send('PUT', url, { title: 'Neuer Titel' })).status, 200);
+    assert.equal((await admin.send('PUT', grants, { coOrganizers: [] })).status, 200);
+    assert.equal((await member.send('PUT', url, { title: 'Alter Tab' })).status, 403);
+    assert.equal((await read()).title, 'Neuer Titel');
+    const { data } = await (await admin.request('/api/admin/audit-log?limit=100')).json();
+    assert.ok(data.some(entry => entry.adminId === userId && entry.targetId === id));
+});
+
+test('MiniPage designers receive only draft appearance and cannot overwrite its content', async t => {
+    await clearEditorPages();
+    const { db, doc, setDoc, deleteDoc } = serverStore();
+    const config = doc(db, 'permissionRoles', 'config');
+    t.after(async () => { await deleteDoc(config); await clearEditorPages(); });
+    const [admin, member] = await Promise.all([loginAs('admin'), loginAs('member')]);
+    const guest = createClient(server.baseUrl);
+    const url = '/api/site/design';
+    const theme = { font: 'display', radius: 'round', spacing: 'wide', colors: {
+        background: '#ffffff', foreground: '#111133', accent: '#321070'
+    } };
+    const input = { revision: 1, theme };
+    const before = siteDraft(0, 'Vertraulicher Text');
+    assert.equal((await admin.send('PUT', editorPath + '/draft', before)).status, 200);
+    for (const [viewer, status] of [[guest,401],[member,403]]) {
+        assert.equal((await viewer.request(url)).status, status);
+        assert.equal((await viewer.send('PUT', url, input)).status, status);
+    }
+    await setDoc(config, { roles: [{ discordRoleIds: [ROLE_ID.MEMBER], permissions: ['site.design'] }] });
+    const response = await (await member.request(url)).json();
+    assert.doesNotMatch(JSON.stringify(response), /Vertraulicher Text|updatedBy|private/);
+    assert.equal(response.revision, 1);
+    assert.equal((await member.request(editorPath + '/draft')).status, 403);
+    assert.equal((await member.send('PUT', editorPath + '/draft', before)).status, 403);
+    assert.equal((await member.send('PUT', url, { ...input, blocks: [] })).status, 400);
+    assert.equal((await member.send('PUT', url, input)).status, 200);
+    const saved = await readSite(admin, '/draft');
+    assert.deepEqual(saved.theme, theme);
+    assert.deepEqual(saved.blocks, before.blocks);
+    assert.equal((await member.send('POST', editorPath + '/published', { revision:2 })).status, 403);
+    assert.equal((await admin.send('PUT', url, input)).status, 409);
+    assert.equal((await admin.send('POST', editorPath + '/published', { revision:2 })).status, 200);
+    assert.deepEqual((await (await guest.request('/api/site')).json()).theme, theme);
+    await deleteDoc(config);
+    assert.equal((await member.request(url)).status, 403);
+});
+
+test('event library belongs only to its session and rechecks visibility even for saved events', async () => {
+    const base = '/api/user/event-library';
+    const admin = await loginAs('admin');
+    const member = await loginAs('member');
+    const guest = createClient(server.baseUrl);
+    const fields = { title: 'Privater Verlauf', status: 'active', startDate: new Date(Date.now() + 8640000000).toISOString() };
+    const { id } = await (await admin.send('POST', '/api/admin/events', fields)).json();
+    const favorites = base + '/favorites/' + id;
+    const history = base + '/recent/' + id;
+    const view = async client => (await client.request(base)).json();
+    const ids = (data, list) => data[list].map(row => row.id);
+    assert.equal((await guest.request(base)).status, 401);
+    assert.equal((await guest.send('PUT', favorites, {})).status, 401);
+    assert.equal((await member.send('PUT', favorites, { userId: personaById('admin').userId })).status, 400);
+    assert.equal(ids(await view(member), 'favorites').includes(id), false);
+    for (let i = 0; i < 2; i++) {
+        assert.equal((await member.send('PUT', favorites, {})).status, 200);
+        assert.equal((await member.send('PUT', history, {})).status, 200);
+    }
+    const mine = await view(member);
+    for (const list of ['favorites', 'recent']) {
+        assert.equal(ids(mine, list).filter(value => value === id).length, 1);
+        assert.equal(ids(await view(admin), list).includes(id), false);
+    }
+    const { db, doc, getDoc, setDoc } = serverStore();
+    const ref = doc(db, 'events', id);
+    const open = (await getDoc(ref)).data();
+    for (const change of [{ private: true }, { requirements: { allRoles: [ROLE_ID.ADMIN] } },
+        { requirements: { anyRoles: [ROLE_ID.ADMIN] } }, { requirements: { attended: ['missing-event'] } }]) {
+        await setDoc(ref, { ...open, ...change });
+        const restricted = await view(member);
+        for (const key of ['favorites', 'recent', 'recommendations']) assert.ok(!ids(restricted, key).includes(id));
+        assert.equal((await member.send('PUT', history, {})).status, 404);
+        assert.equal((await member.send('PUT', favorites, {})).status, 404);
+    }
+    await setDoc(ref, open);
+    assert.ok(ids(await view(member), 'favorites').includes(id));
+    assert.equal((await admin.send('PUT', '/api/admin/events/' + id + '/cancel', {})).status, 200);
+    assert.equal((await member.send('PUT', history, {})).status, 404);
+    for (const list of ['favorites', 'recent']) assert.equal(ids(await view(member), list).includes(id), false);
+    for (let i = 0; i < 2; i++) {
+        assert.equal((await member.send('DELETE', favorites, {})).status, 200);
+        assert.equal((await member.send('DELETE', base + '/recent', {})).status, 200);
+    }
+});
+
+test('management access is private, fresh and does not turn editorial tasks into admin rights', async t => {
+    const [guest, member, admin] = [createClient(server.baseUrl), await loginAs('member'), await loginAs('admin')];
+    const url = '/api/management/access';
+    const { db, doc, setDoc, deleteDoc, getDoc } = serverStore();
+    const ref = doc(db, 'permissionRoles', 'config');
+    const before = (await getDoc(ref)).data();
+    const assign = permissions => setDoc(ref, { roles: [{ discordRoleIds: [ROLE_ID.MEMBER], permissions }] });
+    t.after(() => before ? setDoc(ref, before) : deleteDoc(ref));
+    assert.equal((await guest.request(url)).status, 401);
+    await assign([]);
+    assert.equal((await member.request(url)).status, 403);
+    const all = await (await admin.request(url)).json();
+    assert.ok(all.isAdmin && all.areas.includes('system'));
+    await assign(['news.edit']);
+    const staff = await member.request(url);
+    assert.equal(staff.status, 200);
+    assert.match(staff.headers.get('cache-control'), /no-store/);
+    assert.deepEqual(await staff.json(), { permissions: ['news.edit'], isAdmin: false, areas: ['overview', 'community'], canOrganize: false });
+    assert.equal((await member.request('/api/community/editor')).status, 200);
+    for (const area of ['permission-roles', 'audit-log', 'insights', 'stats', 'system/service-status']) {
+        assert.equal((await member.request('/api/admin/' + area)).status, 403, area);
+    }
+    await assign(['insights.read']);
+    assert.equal((await member.request('/api/community/editor')).status, 403);
+    assert.deepEqual((await (await member.request(url)).json()).areas, ['overview', 'events']);
+    const comments = '/api/events/' + EVENT_ID.OPEN + '/comments';
+    const row = await (await admin.send('POST', comments, { text: 'Nur für die Moderation' })).json();
+    const remove = () => member.send('DELETE', comments + '/' + row.id);
+    assert.equal((await remove()).status, 403);
+    assert.ok((await (await member.request(comments)).json()).some(item => item.id === row.id));
+    await assign(['comments.moderate']);
+    assert.equal((await remove()).status, 200);
+    assert.ok((await (await admin.request('/api/admin/audit-log?limit=100')).json()).data.some(log =>
+        log.action === 'MODERATE_EVENT_COMMENT' && log.adminId === personaById('member').userId && log.targetId === row.id));
+    await assign([]);
+    assert.equal((await member.request(url)).status, 403);
+});
+
+test('relative event program validates before saving and remains scoped to the authorized date', async () => {
+    const admin = await loginAs('admin');
+    const member = await loginAs('member');
+    const guest = createClient(server.baseUrl);
+    const userId = personaById('member').userId;
+    const program = [{ id: 'alpha', title: 'Start', start: 0 }, { id: 'beta', title: 'Pause', start: 15 }];
+    const fields = { title: 'Zeitplan', status: 'active', startDate: '2098-01-01T10:00:00Z', program,
+        coOrganizers: [{ userId, edit: true, registrations: false }] };
+    const { id } = await (await admin.send('POST', '/api/admin/events', fields)).json();
+    const url = '/api/event-management/' + id;
+    const api = '/api/admin/events/' + id;
+    const load = async () => (await member.request('/api/events/' + id)).json();
+    assert.equal((await guest.send('PUT', url, { program })).status, 401);
+    assert.equal((await member.send('PUT', api, fields)).status, 403);
+    assert.deepEqual((await load()).program, program);
+    const invalid = program.toReversed();
+    assert.equal((await admin.send('PUT', api, { ...fields, program: invalid })).status, 400);
+    assert.equal((await member.send('PUT', url, { program: invalid })).status, 400);
+    assert.deepEqual((await load()).program, program);
+    assert.equal((await member.send('PUT', url, { program, startDate: '2098-01-01T11:00:00Z' })).status, 200);
+    assert.equal((await load()).timeline.items[1].startDate, '2098-01-01T11:15:00.000Z');
+    assert.equal((await admin.send('PUT', api, { ...fields, program: [] })).status, 200);
+    assert.deepEqual((await load()).program, []);
+});
+
+test('team confirmation is actor-specific, freezes the preview and rejects a withdrawn registration', async () => {
+    const admin = await loginAs('admin');
+    const member = await loginAs('member');
+    const guest = createClient(server.baseUrl);
+    const { eventId, ids } = await eventWithRegistrations(admin, {}, [
+        { key: 'first', status: 'accepted', member: personaById('member') },
+        { key: 'second', status: 'accepted', member: personaById('raider') }
+    ]);
+    const url = '/api/event-management/' + eventId + '/teams';
+    const input = { teams: [{ name: 'Nord', capacity: 0 }, { name: 'Süd', capacity: 0 }], mode: 'random' };
+    assert.equal((await guest.request(url)).status, 401);
+    assert.equal((await member.send('POST', url + '/preview', input)).status, 403);
+    const preview = async () => (await admin.send('POST', url + '/preview', input)).json();
+    const confirm = (client, token) => client.send('POST', url + '/confirm', { token });
+    const first = await preview();
+    assert.ok(first.token);
+    assert.equal((await confirm(member, first.token)).status, 403);
+    assert.equal((await confirm(admin, first.token)).status, 200);
+    assert.deepEqual((await (await admin.request(url)).json()).assignment.teams, first.teams);
+    assert.equal((await confirm(admin, first.token)).status, 409);
+    const next = await preview();
+    assert.equal((await member.send('DELETE', '/api/events/' + eventId + '/register', {})).status, 200);
+    assert.equal((await confirm(admin, next.token)).status, 409);
+    const actual = await (await admin.request(url)).json();
+    assert.equal(JSON.stringify(actual).includes(ids.first), false);
+    assert.match(JSON.stringify(actual), new RegExp(ids.second));
+});
+
+test('configuration transfer requires admin, CSRF, a fresh dry run and reset password, recording only key names', async t => {
+    const guest = createClient(server.baseUrl);
+    const member = await loginAs('member');
+    const admin = await loginAs('admin');
+    const url = '/api/admin/system/transfer';
+    const get = async () => (await admin.request(url)).json();
+    const before = await get();
+    const file = { ...before, values: { SERVER_NAME: 'Transfer 415' } };
+    const plan = data => admin.send('POST', url + '/preview', { file: data });
+    const apply = (ticket, password = 'dev') => admin.send('PUT', url, { ticket, password, file });
+    for (const [client, code] of [[guest, 401], [member, 403]]) {
+        assert.equal((await client.request(url)).status, code);
+        assert.equal((await client.send('POST', url + '/preview', { file })).status, code);
+        assert.equal((await client.send('PUT', url, { file, password: 'dev' })).status, code);
+    }
+    assert.equal((await admin.request(url, { method: 'PUT' })).status, 403);
+    assert.equal(before.format, 'dems.settings');
+    assert.doesNotMatch(JSON.stringify(before), /SECRET|TOKEN|PASSWORD|GUILD_ID|SESSION|AI_/);
+    assert.deepEqual((await (await plan(before)).json()).changes, []);
+    const bad = await (await plan({ ...file, values: { SERVER_NAME: 'Andere', AI_API_KEY: 'never' } })).json();
+    assert.ok(bad.errors.length && !bad.ticket);
+    const { ticket, changes } = await (await plan(file)).json();
+    assert.deepEqual(changes.map(item => item.key), ['SERVER_NAME']);
+    assert.equal((await apply(ticket, 'wrong')).status, 401);
+    assert.equal((await apply('expired')).status, 409);
+    assert.deepEqual(await get(), before);
+    t.after(() => admin.send('PUT', '/api/admin/system/settings', {
+        password: 'dev', values: { SERVER_NAME: before.values.SERVER_NAME }
+    }));
+    assert.equal((await apply(ticket)).status, 200);
+    assert.equal((await get()).values.SERVER_NAME, 'Transfer 415');
+    const logs = (await (await admin.request('/api/admin/audit-log?limit=100')).json()).data;
+    assert.deepEqual(logs.find(item => item.action === 'IMPORT_SETTINGS').details, { keys: ['SERVER_NAME'] });
+});
+
+test('combined registration requirements gate web, tentative confirmations and offers and hide internal references', async () => {
+    const admin = await loginAs('admin');
+    const member = await loginAs('member');
+    const guest = createClient(server.baseUrl);
+    const { db, doc, getDoc, setDoc } = serverStore();
+    const previous = await eventWithRegistrations(admin, { title: 'Geheimes Treffen', status: 'archived' }, [
+        { key: 'past', status: 'waitlisted', member: personaById('member') }
+    ]);
+    const requirements = { allRoles: [ROLE_ID.MEMBER], attended: [previous.eventId] };
+    const fields = { title: 'Neue Runde', status: 'active', startDate: '2098-01-01T10:00:00Z', requirements };
+    const target = await eventWithRegistrations(admin, fields, []);
+    const url = '/api/events/' + target.eventId;
+    const management = '/api/admin/events/' + target.eventId;
+    assert.equal((await guest.request(url)).status, 401);
+    assert.equal((await member.send('PUT', management, fields)).status, 403);
+    for (const invalid of [{ attended: [target.eventId] }, { attended: ['missing'] }, { anyRoles: ['999999999999999999'] }]) {
+        assert.equal((await admin.send('PUT', management, { ...fields, requirements: invalid })).status, 400);
+    }
+    const cycle = { ...fields, requirements: { attended: [target.eventId] } };
+    assert.equal((await admin.send('PUT', '/api/admin/events/' + previous.eventId, cycle)).status, 400);
+    const data = await (await member.request(url)).json();
+    assert.equal(JSON.stringify(data).includes(previous.eventId), false);
+    assert.doesNotMatch(JSON.stringify(data), /Geheimes Treffen/);
+    assert.equal((await member.send('POST', url + '/register', {})).status, 403);
+    const taskForTarget = async () => (await (await member.request('/api/user/dashboard')).json()).tasks.find(task => task.id === target.eventId);
+    const reg = doc(db, 'registrations', 'eligibility-' + target.eventId);
+    const record = { userId: personaById('member').userId, eventId: target.eventId, userName: 'Tom' };
+    for (const [status, suffix] of [['tentative', '/register/confirm'], ['offered', '/offer/confirm']]) {
+        await setDoc(reg, { ...record, status, offer: { expiresAt: '2098-01-01T09:00:00Z' } });
+        assert.equal(await taskForTarget(), undefined);
+        assert.equal((await member.send('POST', url + suffix, {})).status, 403);
+        assert.equal((await getDoc(reg)).data().status, status);
+    }
+    const ref = doc(db, 'registrations', previous.ids.past);
+    await setDoc(ref, { ...(await getDoc(ref)).data(), status: 'accepted', checkedIn: true });
+    assert.equal((await taskForTarget()).type, 'offer');
+    assert.equal((await member.send('POST', url + '/offer/confirm', {})).status, 200);
+});
+
+test('a guest missing a compound requirement cannot reserve a place through the eligible host', async () => {
+    const admin = await loginAs('admin');
+    const host = await loginAs('member');
+    await loginAs('raider');
+    const previous = await eventWithRegistrations(admin, { title: 'Private Einweisung', status: 'archived' }, [
+        { key: 'host', status: 'accepted', checkedIn: true, member: personaById('member') },
+        { key: 'guest', status: 'waitlisted', member: personaById('raider') }
+    ]);
+    const target = await eventWithRegistrations(admin, {
+        requirements: { attended: [previous.eventId] }, allowGuests: true, maxParticipants: 2, approvalMode: 'instant'
+    }, []);
+    const url = '/api/events/' + target.eventId;
+    const guests = [{ id: personaById('raider').userId }];
+    const answer = await host.send('POST', url + '/register', { guests });
+    assert.equal(answer.status, 403);
+    const error = (await answer.json()).error;
+    assert.match(error, /Gast/);
+    assert.doesNotMatch(error, /Einweisung|Check-in|Warteliste/);
+    assert.equal(error.includes(previous.eventId), false);
+    assert.equal((await (await host.request(url)).json()).places.taken, 0);
+    const { db, doc, getDoc, setDoc } = serverStore();
+    const ref = doc(db, 'registrations', previous.ids.guest);
+    await setDoc(ref, { ...(await getDoc(ref)).data(), status: 'accepted', checkedIn: true });
+    assert.equal((await host.send('POST', url + '/register', { guests })).status, 200);
+    assert.equal((await (await host.request(url)).json()).places.taken, 2);
+});
+
+test('a revocable QR requires a running event, a matching participant and confirmation; accepted guests count once', async () => {
+    const admin = await loginAs('admin');
+    const member = await loginAs('member');
+    // Raider exhausted the real shared check-in limiter in the wrong-code test.
+    const host = await loginAs('newbie');
+    const guest = createClient(server.baseUrl);
+    const { eventId, ids } = await eventWithRegistrations(admin, { startDate: new Date(Date.now() - 60000).toISOString() }, [
+        { key: 'host', member: personaById('newbie'), status: 'accepted', guests: [personaById('member').userId] }
+    ]);
+    const manage = '/api/event-management/' + eventId + '/attendance';
+    const base = '/api/events/' + eventId + '/checkin/qr';
+    const qr = manage + '/qr';
+    assert.equal((await guest.request(manage)).status, 401);
+    assert.equal((await member.request(manage)).status, 403);
+    assert.equal((await member.send('POST', qr, {})).status, 403);
+    assert.equal((await admin.send('POST', qr, {})).status, 409);
+    const code = (await (await admin.send('POST', '/api/admin/events/' + eventId + '/generate-checkin', {})).json()).code;
+    const scan = await (await admin.send('POST', qr, {})).json();
+    assert.match(scan.image, /^data:image\/png;base64,/);
+    assert.equal(scan.url.includes(code), false);
+    assert.equal(new URL(scan.url).hash, '#event/' + eventId + '/checkin/' + scan.token);
+    const input = { token: scan.token };
+    assert.equal((await guest.send('POST', base, input)).status, 401);
+    assert.equal((await member.request(base)).status, 405);
+    assert.equal((await admin.send('POST', base, input)).status, 403);
+    assert.equal((await member.send('POST', base, { ...input, userId: personaById('raider').userId })).status, 400);
+    assert.equal((await member.send('POST', '/api/events/' + EVENT_ID.RUNNING + '/checkin/qr', input)).status, 410);
+    const read = async () => (await (await admin.request(manage)).json());
+    assert.equal((await read()).present, 0);
+    const results = await Promise.all([member.send('POST', base, input), member.send('POST', base, input)]);
+    assert.ok(results.every(result => result.ok));
+    const attendance = await read();
+    assert.equal(attendance.present, 1);
+    assert.equal(attendance.total, 2);
+    assert.equal(attendance.people.find(row => row.guest).checkedIn, true);
+    assert.equal(JSON.stringify(attendance).includes('checkinCode'), false);
+    assert.equal((await admin.send('DELETE', qr, {})).status, 200);
+    assert.equal((await host.send('POST', base, input)).status, 410);
+    assert.notEqual((await registrationOf(ids.host)).checkedIn, true);
+});
+
+test('private backups disclose only status to administrators and require a checked maintenance window before recovery', async t => {
+    const guest = createClient(server.baseUrl);
+    const member = await loginAs('member');
+    const admin = await loginAs('admin');
+    const root = '/api/admin/system/backups';
+    const get = async () => (await admin.request(root)).json();
+    const settings = { enabled: false, at: '21:01', keep: 3 };
+    for (const [client, code] of [[guest, 401], [member, 403]]) {
+        assert.equal((await client.request(root)).status, code);
+        assert.equal((await client.send('POST', root, { password: 'dev' })).status, code);
+        assert.equal((await client.send('PUT', root, { password: 'dev', schedule: settings })).status, code);
+        assert.equal((await client.send('POST', root + '/verify', { id: 'x' })).status, code);
+        assert.equal((await client.send('POST', root + '/restore', { password: 'dev', id: 'x' })).status, code);
+    }
+    const before = await get();
+    const maintenance = '/api/admin/maintenance';
+    const previous = await (await admin.request(maintenance)).json();
+    t.after(async () => {
+        await admin.send('DELETE', root + '/restore', { password: 'dev' });
+        await admin.send('PUT', root, { password: 'dev', schedule: before.schedule });
+        await admin.send('PUT', maintenance, previous);
+    });
+    assert.equal((await admin.request(root, { method: 'POST' })).status, 403);
+    assert.equal((await admin.send('PUT', root, { password: 'dev', schedule: { ...settings, directory: '/tmp' } })).status, 400);
+    assert.deepEqual((await get()).schedule, before.schedule);
+    assert.equal((await admin.send('PUT', root, { password: 'dev', schedule: settings })).status, 200);
+    assert.equal((await admin.send('POST', root, { password: 'wrong' })).status, 401);
+    assert.equal((await admin.send('POST', root, { password: 'dev' })).status, 200);
+    const status = await get();
+    assert.deepEqual(status.schedule, settings);
+    const { id } = status.archives[0];
+    assert.doesNotMatch(JSON.stringify(status), /digest|password|token|documentData|\.sqlite|\/private|\.gz/i);
+    assert.equal((await admin.send('POST', root + '/verify', { id: '../bad' })).status, 400);
+    const prepare = () => admin.send('POST', root + '/restore', { password: 'dev', id });
+    assert.equal((await prepare()).status, 409);
+    assert.equal((await admin.send('POST', root + '/verify', { id })).status, 200);
+    assert.equal((await prepare()).status, 409);
+    assert.equal((await admin.send('PUT', maintenance, { loginDisabled: true, registrationDisabled: true })).status, 200);
+    assert.equal((await prepare()).status, 200);
+    assert.equal((await get()).pending, id);
+    assert.equal((await admin.send('DELETE', root + '/restore', { password: 'dev' })).status, 200);
+    assert.equal((await get()).pending, null);
+    assert.equal((await get()).lastCheck.ok, true);
+});
+
+test('only an editor can publish a finished event report, viewers see tied ranks and public images until withdrawal', async () => {
+    const admin = await loginAs('admin');
+    const member = await loginAs('member');
+    const guest = createClient(server.baseUrl);
+    const { db, doc, setDoc } = serverStore();
+    const imageId = require('node:crypto').randomUUID();
+    const imageRef = doc(db, 'siteMedia', imageId);
+    const { eventId } = await eventWithRegistrations(admin, { title: 'Auswertung', status: 'archived', startDate: '2021-01-03T11:00:00Z' }, []);
+    const write = '/api/event-management/' + eventId + '/report';
+    const read = '/api/event-reports/' + eventId;
+    const report = { summary: 'Abschluss', rows: [{ rank: 2, name: 'C' }, { rank: 1, name: 'A' }, { rank: 1, name: 'B' }],
+        gallery: [imageId], feedback: true };
+    const produce = () => admin.send('PUT', write, report);
+    assert.equal((await guest.request(read)).status, 401);
+    assert.equal((await member.send('PUT', write, report)).status, 403);
+    assert.equal((await admin.send('PUT', '/api/event-management/' + EVENT_ID.OPEN + '/report', report)).status, 409);
+    await setDoc(imageRef, { visibility: 'private', alt: 'Privat', kind: 'gallery' });
+    assert.equal((await produce()).status, 400);
+    await setDoc(imageRef, { visibility: 'public', alt: 'Siegerbild', kind: 'gallery', ownerId: 'private' });
+    assert.equal((await produce()).status, 200);
+    assert.equal((await member.request(read)).status, 404);
+    assert.equal((await member.send('POST', write + '/publish', {})).status, 403);
+    assert.equal((await admin.send('POST', write + '/publish', {})).status, 200);
+    assert.equal((await member.request('/api/events/' + eventId)).status, 404);
+    const view = await (await member.request(read)).json();
+    assert.deepEqual(view.rows.map(row => row.name), ['A', 'B', 'C']);
+    assert.deepEqual(view.gallery, [{ id: imageId, alt: 'Siegerbild' }]);
+    assert.doesNotMatch(JSON.stringify(view), /ownerId|answers|checkinCode/);
+    assert.equal((await admin.send('PUT', write, { summary: 'Noch geheim' })).status, 200);
+    assert.equal((await (await member.request(read)).json()).summary, 'Abschluss');
+    assert.equal((await admin.send('DELETE', write + '/publish', {})).status, 200);
+    assert.equal((await member.request(read)).status, 404);
+    assert.equal((await admin.send('POST', write + '/publish', {})).status, 200);
+    assert.equal((await (await member.request(read)).json()).summary, 'Noch geheim');
+    await serverStore().updateDoc(doc(db, 'events', eventId), { hidden: true });
+    assert.equal((await member.request(read)).status, 404);
+    assert.ok(!(await (await member.request('/api/event-reports')).json()).reports.some(event => event.id === eventId));
+    assert.equal((await admin.request(read)).status, 200);
+});
+
+test('only admins may schedule or withdraw announcements; hidden draft and release fields never leak', async () => {
+    const admin = await loginAs('admin');
+    const member = await loginAs('member');
+    const guest = createClient(server.baseUrl);
+    const publication = { at: '2098-01-01T11:00:00.000Z', timeZone: 'Europe/Berlin', announce: true, channelId: '120000000000000002' };
+    const fields = { title: 'Geplante Veröffentlichung', status: 'draft', publication, startDate: '2098-01-01T12:00:00.000Z' };
+    const created = await admin.send('POST', '/api/admin/events', fields);
+    assert.equal(created.status, 200);
+    const { id } = await created.json();
+    const url = '/api/admin/events/' + id;
+    const detail = '/api/events/' + id;
+    const plan = async () => (await (await admin.request(detail)).json()).publication;
+    assert.equal((await plan()).state, 'scheduled');
+    assert.equal((await member.request(detail)).status, 404);
+    assert.equal((await guest.send('PUT', url, fields)).status, 401);
+    assert.equal((await member.send('PUT', url, fields)).status, 403);
+    for (const patch of [{ at: fields.startDate }, { timeZone: 'Unknown/Unknown' }, { channelId: '129999999999999999' }]) {
+        assert.equal((await admin.send('PUT', url, { ...fields, publication: { ...publication, ...patch } })).status, 400);
+    }
+    assert.equal((await plan()).at, publication.at);
+    assert.equal((await admin.send('PUT', url, { ...fields, publication: null })).status, 200);
+    assert.equal((await plan()).state, 'cancelled');
+    await admin.send('PUT', url + '/status', { status: 'active' });
+    const visible = await (await member.request(detail)).json();
+    assert.equal(visible.publication, undefined);
+    assert.equal(visible.releaseDelivery, undefined);
+});
+
+test('session management is owner-only and revokes an individual browser or every other login', async () => {
+    const root = '/api/user/sessions';
+    const guest = createClient(server.baseUrl);
+    const current = await loginAs('member');
+    const second = await loginAs('member');
+    const admin = await loginAs('admin');
+    const list = async client => (await (await client.request(root)).json()).sessions;
+    assert.equal((await guest.request(root)).status, 401);
+    const rows = await list(current);
+    const target = (await list(second)).find(item => item.current).reference;
+    assert.ok(rows.some(row => row.reference === target && !row.current));
+    assert.equal(rows.filter(row => row.current).length, 1);
+    assert.ok(rows.every(row => ['phone', 'tablet', 'desktop', 'other'].includes(row.device) &&
+        Number.isFinite(Date.parse(row.activeAt)) && /^[a-f0-9]{32}$/.test(row.reference)));
+    assert.equal((await list(admin)).some(row => row.reference === target), false);
+    assert.doesNotMatch(JSON.stringify(rows), /cookie|secret|csrf|token|username|userAgent/i);
+    assert.equal((await current.request(root + '/' + target, { method: 'DELETE' })).status, 403);
+    assert.equal((await admin.send('DELETE', root + '/' + target)).status, 200);
+    assert.ok((await currentUser(second)).id);
+    assert.equal((await current.send('DELETE', root + '/' + target)).status, 200);
+    assert.equal((await current.send('DELETE', root + '/' + target)).status, 200);
+    assert.equal(await currentUser(second), null);
+    const third = await loginAs('member');
+    assert.equal((await current.send('DELETE', root + '/others')).status, 200);
+    assert.equal(await currentUser(third), null);
+    assert.equal((await list(current)).length, 1);
+    assert.ok((await currentUser(admin)).isAdmin);
+    assert.equal((await current.request('/auth/session')).headers.get('cache-control'), 'private, no-store');
+    assert.deepEqual(await (await second.request('/auth/session')).json(), { active: false });
+});
+
+test('community app manifest has a stable local identity, real PNG icons and no session', async () => {
+    const guest = createClient(server.baseUrl);
+    const response = await guest.request('/manifest.webmanifest');
+    assert.match(response.headers.get('content-type'), /application\/manifest\+json/);
+    const manifest = await response.json();
+    assert.equal(manifest.id, '/');
+    assert.equal(manifest.start_url, '/#home');
+    assert.equal(manifest.display, 'standalone');
+    assert.deepEqual(manifest.shortcuts.map(item => item.url).sort(), ['/#events', '/#home']);
+    for (const size of [192, 512]) {
+        const icon = manifest.icons.find(item => item.sizes === size + 'x' + size);
+        assert.match(icon.src, /^\/app-icons\/\d+\.png/);
+        const png = await guest.request(icon.src);
+        const data = await require('sharp')(Buffer.from(await png.arrayBuffer())).metadata();
+        assert.equal(data.format, 'png');
+        assert.equal(data.width, size);
+        assert.equal(data.height, size);
+    }
+    assert.equal(guest.cookie('connect.sid'), undefined);
+    assert.equal((await guest.request('/app-icons/15.png')).status, 404);
+});
+
+test('the offline projection is private, expires within six hours and contains only own event summaries', async () => {
+    const root = '/api/user/offline-events';
+    const guest = createClient(server.baseUrl);
+    assert.equal((await guest.request(root)).status, 401);
+    for (const name of ['member', 'admin']) {
+        const client = await loginAs(name);
+        const res = await client.request(root);
+        assert.equal(res.status, 200);
+        assert.match(res.headers.get('cache-control'), /no-store/);
+        const data = await res.json();
+        assert.deepEqual(Object.keys(data).sort(), ['asOf', 'events', 'expiresAt']);
+        assert.ok(Date.parse(data.expiresAt) <= Date.parse(data.asOf) + 6 * 3600000);
+        const profile = await (await client.request('/api/user/profile')).json();
+        assert.ok(name === 'admin' || data.events.length);
+        for (const row of data.events) {
+            assert.deepEqual(Object.keys(row).sort(), ['endDate', 'startDate', 'status', 'title']);
+            assert.ok(profile.upcoming.some(item => item.event?.title === row.title && item.status === row.status));
+        }
+        assert.equal(client.cookie('dems-browser'), (await currentUser(client)).sessionRef);
+    }
+});
+
+test('Discord publication validates placeholders and mirrors approved community excerpts into one message', async () => {
+    const admin = await loginAs('admin');
+    const member = await loginAs('member');
+    const preview = '/api/admin/bot-messages/preview';
+    const sample = { kind: 'community', template: 'Spiel · {post.summary}' };
+    assert.equal((await member.send('POST', preview, sample)).status, 403);
+    const response = await (await admin.send('POST', preview, sample)).json();
+    assert.match(response.content, /Spiel/);
+    const invalid = await admin.send('POST', preview, { ...sample, template: '{unknown.person}' });
+    assert.equal(invalid.status, 400);
+    assert.match((await invalid.json()).error, /unknown.person/);
+    assert.equal((await admin.send('PUT', '/api/admin/bot-messages', { change: '@everyone' })).status, 400);
+    const input = { title: 'Freitag', markdown: 'VERTRAULICH', summary: 'Spielbeginn', category: 'Spiel', scope: 'public',
+        status: 'published', discordApproved: true, discordChannelId: '120000000000000002' };
+    const path = '/api/community/editor';
+    assert.equal((await admin.send('POST', path, { ...input, scope: 'members' })).status, 400);
+    const checked = await (await admin.send('POST', path + '/discord-preview', input)).json();
+    assert.match(checked.content, /Spielbeginn/);
+    assert.doesNotMatch(checked.content, /VERTRAULICH/);
+    const created = await (await admin.send('POST', path, input)).json();
+    assert.equal(created.delivery?.state, 'sent');
+    let version = created.version;
+    for (const summary of ['Erste Korrektur', 'Zweite Korrektur']) {
+        const updated = await (await admin.send('PUT', path + '/' + created.id, { ...input, version, summary })).json();
+        assert.equal(updated.delivery.messageId, created.delivery.messageId);
+        version = updated.version;
+    }
+    const result = await (await admin.send('POST', path + '/' + created.id + '/withdraw', { version })).json();
+    assert.equal(result.delivery.state, 'withdrawn');
+    assert.equal(result.delivery.messageId, created.delivery.messageId);
+});
+
+test('community assistant is opt-in, read-only and restricted to sources visible to the authenticated member', async t => {
+    const endpoint = '/api/user/ask';
+    const settings = '/api/admin/ai/settings';
+    const admin = await loginAs('admin');
+    const member = await loginAs('member');
+    const loggedOut = createClient(server.baseUrl);
+    const question = { scope: 'rules', question: 'Welche Regeln gelten?' };
+    const { db, doc, setDoc, getDoc, deleteDoc } = serverStore();
+    const ref = doc(db, 'sitePages', 'published');
+    const before = (await getDoc(ref)).data();
+    const previous = (await (await admin.request(settings)).json()).settings.communityAssistant;
+    t.after(async () => {
+        await admin.send('PUT', settings, { communityAssistant: previous });
+        if (before) await setDoc(ref, before); else await deleteDoc(ref);
+    });
+    assert.equal((await loggedOut.send('POST', endpoint, question)).status, 401);
+    assert.equal((await member.send('PUT', settings, { communityAssistant: true })).status, 403);
+    assert.equal((await member.send('POST', endpoint, question)).status, 404);
+    assert.equal((await admin.send('PUT', settings, { communityAssistant: true })).status, 200);
+    const page = { mode: 'members', blocks: [
+        { type: 'rules', settings: { items: [{ text: 'Sprich freundlich.' }] }, visibility: 'members' },
+        { type: 'rules', settings: { items: [{ text: 'Adminregel' }] }, visibility: 'roles', roleIds: [ROLE_ID.ADMIN] }
+    ] };
+    await setDoc(ref, page);
+    const response = await member.send('POST', endpoint, question);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('Cache-Control'), /no-store/);
+    const result = await response.json();
+    assert.match(JSON.stringify(result), /freundlich/);
+    assert.doesNotMatch(JSON.stringify(result), /Adminregel/);
+    assert.match(await (await admin.send('POST', endpoint, question)).text(), /Adminregel/);
+    assert.equal((await member.send('POST', endpoint, { ...question, action: 'publish' })).status, 400);
+    assert.deepEqual((await getDoc(ref)).data(), page);
+    await deleteDoc(ref);
+    assert.deepEqual((await (await admin.send('POST', endpoint, question)).json()).sources, []);
+});
+
+test('browser push settings require an active session and explicit consent per device', async () => {
+    const url = '/api/user/push';
+    const guest = createClient(server.baseUrl);
+    const member = await loginAs('member');
+    const other = await loginAs('member');
+    const admin = await loginAs('admin');
+    const read = async client => (await client.request(url)).json();
+    const subscription = {
+        endpoint: 'https://fcm.googleapis.com/fcm/send/abcdefghijk123456789xyz',
+        expirationTime: null,
+        keys: { auth: Buffer.alloc(16, 5).toString('base64url'), p256dh: require('web-push').generateVAPIDKeys().publicKey }
+    };
+    assert.equal((await guest.request(url)).status, 401);
+    assert.equal((await guest.send('PUT', url, { subscription })).status, 401);
+    assert.equal((await guest.send('DELETE', url)).status, 401);
+    for (const client of [member, other, admin]) {
+        const response = await client.request(url);
+        assert.equal(response.headers.get('cache-control'), 'private, no-store');
+        const result = await response.json();
+        assert.deepEqual(Object.keys(result).sort(), ['active', 'enabled', 'publicKey']);
+        assert.equal(result.enabled, true);
+        assert.equal(result.active, false);
+        assert.equal(Buffer.from(result.publicKey, 'base64url').length, 65);
+    }
+    assert.equal((await member.request(url, { method: 'PUT' })).status, 403);
+    for (const body of [
+        { subscription, userId: 'other' },
+        { subscription: { ...subscription, endpoint: 'https://localhost/secret' } },
+        { subscription: { ...subscription, keys: { auth: 'notvalid' } } }
+    ]) assert.equal((await member.send('PUT', url, body)).status, 400);
+    assert.equal((await read(member)).active, false);
+    assert.equal((await member.send('PUT', url, { subscription })).status, 200);
+    assert.equal((await read(member)).active, true);
+    assert.equal((await read(other)).active, false);
+    assert.equal((await read(admin)).active, false);
+    subscription.endpoint += 'admin';
+    assert.equal((await admin.send('PUT', url, { subscription })).status, 200);
+    assert.equal((await read(admin)).active, true);
+    assert.equal((await admin.send('DELETE', url)).status, 200);
+    assert.equal((await read(admin)).active, false);
+    assert.equal((await read(member)).active, true);
+    assert.equal((await member.send('DELETE', url)).status, 200);
+    assert.equal((await read(member)).active, false);
+});
+
+test('editorial AI suggestions require full admin rights and CSRF, never change live data and respect the switch', async t => {
+    const url = '/api/admin/ai/proposal';
+    const settings = '/api/admin/ai/settings';
+    const admin = await loginAs('admin');
+    const member = await loginAs('member');
+    const input = { kind: 'website', blockType: 'text', text: 'Willkommen!' };
+    const { db, doc, getDoc, setDoc, deleteDoc } = serverStore();
+    const read = async () => Promise.all([['sitePages', 'published'], ['events', EVENT_ID.OPEN]].map(async ([name, id]) =>
+        (await getDoc(doc(db, name, id))).data()));
+    const before = await read();
+    assert.equal((await createClient(server.baseUrl).send('POST', url, input)).status, 401);
+    assert.equal((await member.send('POST', url, input)).status, 403);
+    assert.equal((await admin.request(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) })).status, 403);
+    for (const body of [input, { kind: 'announcement', eventId: EVENT_ID.OPEN }, { kind: 'news', text: 'Hallo' },
+        { kind: 'insights', range: '90' }]) {
+        const response = await admin.send('POST', url, body);
+        assert.equal(response.status, 200, await response.clone().text());
+        assert.deepEqual(Object.keys(await response.json()), ['text']);
+    }
+    const { eventId } = await eventWithRegistrations(admin, { title: 'Auswertung', status: 'archived', startDate: '2021-01-03T11:00:00Z' }, []);
+    const write = '/api/event-management/' + eventId + '/report';
+    const feedback = { kind: 'feedback', eventId };
+    const refs = [1, 2, 3].map(i => doc(db, 'plugin:event-feedback:answers', eventId + '_' + i));
+    t.after(async () => {
+        await Promise.all([...refs, doc(db, 'eventReports', eventId), doc(db, 'events', eventId)].map(ref => deleteDoc(ref)));
+    });
+    await Promise.all(refs.map((ref, i) => setDoc(ref, { eventId, rating: 3 + i, userId: 'private-' + i, comment: 'private' })));
+    assert.equal((await admin.send('POST', url, feedback)).status, 409);
+    assert.equal((await admin.send('PUT', write, { summary: 'Bisher', feedback: true })).status, 200);
+    const proposed = await admin.send('POST', url, feedback);
+    assert.equal(proposed.status, 200, await proposed.clone().text());
+    assert.doesNotMatch(await proposed.text(), /private/);
+    assert.equal((await (await admin.request(write)).json()).draft.summary, 'Bisher');
+    const previous = (await (await admin.request(settings)).json()).settings.adminAssistant;
+    t.after(() => admin.send('PUT', settings, { adminAssistant: previous }));
+    assert.equal((await admin.send('PUT', settings, { adminAssistant: false })).status, 200);
+    assert.equal((await admin.send('POST', url, input)).status, 404);
+    assert.deepEqual(await read(), before);
+});
+
+test('Discord digests require admin, active public channels and separate approval of the previewed report', async () => {
+    const path = '/api/admin/bot/digests';
+    const admin = await loginAs('admin');
+    const member = await loginAs('member');
+    const { CHANNEL_ID } = require('../dev/mockGuild');
+    assert.equal((await createClient(server.baseUrl).request(path)).status, 401);
+    assert.equal((await member.request(path)).status, 403);
+    const settings = { weekly: CHANNEL_ID.ANNOUNCEMENTS, overview: CHANNEL_ID.EVENTS };
+    assert.equal((await member.send('PUT', path, settings)).status, 403);
+    assert.equal((await admin.send('PUT', path, { ...settings, weekly: CHANNEL_ID.MOD_INTERNAL })).status, 400);
+    assert.equal((await admin.send('PUT', path, { ...settings, weekly: CHANNEL_ID.FORUM })).status, 400);
+    const saved = await (await admin.send('PUT', path, settings)).json();
+    assert.deepEqual(saved.results, { weekly: 'sent', overview: 'sent' });
+    const { eventId } = await eventWithRegistrations(admin, { title: 'Rückblick', status: 'archived', startDate: '2021-01-03T11:00:00Z' }, []);
+    const write = '/api/event-management/' + eventId + '/report';
+    await admin.send('PUT', write, { summary: 'Öffentliche Zusammenfassung' });
+    const report = path + '/report/' + eventId;
+    assert.equal((await admin.request(report)).status, 400);
+    await admin.send('POST', write + '/publish', {});
+    const { preview } = await (await admin.request(report)).json();
+    assert.match(preview, /Öffentliche Zusammenfassung/);
+    const submit = { preview, channelId: CHANNEL_ID.GENERAL, approved: true };
+    assert.equal((await admin.send('POST', report, { ...submit, approved: false })).status, 400);
+    assert.equal((await admin.send('POST', report, { ...submit, preview: 'Veraltet' })).status, 409);
+    const receipt = await (await admin.send('POST', report, submit)).json();
+    assert.equal(receipt.state, 'sent');
+    await admin.send('DELETE', write + '/publish', {});
+    const { db, doc, getDoc } = serverStore();
+    assert.equal((await getDoc(doc(db, 'discordDeliveries', 'report-' + eventId))).data().state, 'withdrawn');
+    assert.equal((await admin.send('PUT', path, { weekly: '', overview: '' })).status, 200);
+});
+
+test('published public branding replaces both community app icons without changing the app identity or shortcuts', async t => {
+    t.after(clearEditorPages);
+    const guest = createClient(server.baseUrl);
+    const admin = await loginAs('admin');
+    const manifest = async () => (await guest.request('/manifest.webmanifest')).json();
+    const before = await manifest();
+    const { token } = await (await admin.request('/api/csrf-token')).json();
+    const png = await require('sharp')({ create: { width: 256, height: 256, channels: 3, background: '#ad1166' } }).png().toBuffer();
+    const upload = await admin.request('/api/site/media', { method: 'POST', body: png, headers: {
+        'Content-Type': 'image/png', 'X-CSRF-TOKEN': token, 'X-Media-Alt': 'Community-Logo',
+        'X-Media-Kind': 'logo', 'X-Media-Visibility': 'public'
+    } });
+    assert.equal(upload.status, 201);
+    const { id } = await upload.json();
+    const draft = siteDraft(0, 'Willkommen');
+    draft.theme.logoId = id;
+    const save = await admin.send('PUT', editorPath + '/draft', draft);
+    assert.equal(save.status, 200, await save.text());
+    assert.deepEqual(await manifest(), before);
+    assert.equal((await admin.send('POST', editorPath + '/published', { revision: 1 })).status, 200);
+    const live = await manifest();
+    assert.equal(live.id, before.id);
+    assert.equal(live.start_url, before.start_url);
+    assert.deepEqual(live.shortcuts, before.shortcuts);
+    assert.notDeepEqual(live.icons, before.icons);
+    for (const icon of live.icons) {
+        const response = await guest.request(icon.src);
+        const image = require('sharp')(Buffer.from(await response.arrayBuffer()));
+        const pixel = await image.resize(1, 1).removeAlpha().raw().toBuffer();
+        assert.ok(pixel[0] > 160 && pixel[1] < 30 && pixel[2] > 90);
+    }
+    const published = await readSite(admin, '/published');
+    assert.equal((await admin.send('DELETE', editorPath + '/published', { revision: published.revision })).status, 200);
+    assert.deepEqual(await manifest(), before);
+    await clearEditorPages();
+    assert.ok((await admin.send('DELETE', '/api/site/media/' + id)).ok);
+});
+
+test('live event snapshots recheck visibility before the validator, follow series and preserve closed registrations', async () => {
+    const base = '/api/events/live';
+    assert.equal((await createClient(server.baseUrl).request(base)).status, 401);
+    const member = await loginAs('member');
+    const admin = await loginAs('admin');
+    const draft = await createEventAs(admin, { status: 'draft' });
+    const first = await createEventAs(admin, { maxParticipants: 2 });
+    const closed = await createEventAs(admin, { registrationDeadline: new Date(Date.now() - 60000).toISOString() });
+    const draftUrl = base + '?id=' + draft.id;
+    const draftResponse = await admin.request(draftUrl);
+    assert.equal(draftResponse.status, 200);
+    const headers = { 'If-None-Match': draftResponse.headers.get('etag') };
+    assert.equal((await member.request(draftUrl, { headers })).status, 404);
+    assert.equal((await member.request(base + '?id=one&id=two')).status, 400);
+    const list = await (await member.request(base)).json();
+    assert.ok(!list.events.some(row => row.id === draft.id));
+    assert.ok(SERIES_EVENT_IDS.some(id => list.events.some(row => row.id === id)));
+    assert.ok(list.events.find(row => row.id === closed.id).registrationClosed);
+    assert.doesNotMatch(JSON.stringify(list), /checkinCode|formAnswers|userId|userName/);
+    const path = base + '?id=' + first.id;
+    const before = await member.request(path);
+    assert.match(before.headers.get('cache-control'), /private/);
+    assert.equal((await before.json()).events[0].currentParticipants, 0);
+    headers['If-None-Match'] = before.headers.get('etag');
+    assert.equal((await member.request(path, { headers })).status, 304);
+    assert.equal((await member.send('POST', '/api/events/' + first.id + '/register', {})).status, 200);
+    const after = await member.request(path, { headers });
+    assert.equal(after.status, 200);
+    const row = (await after.json()).events[0];
+    assert.equal(row.currentParticipants, 1);
+    assert.equal(row.myStatus, 'accepted');
+    assert.equal(row.registration.status, 'accepted');
+    assert.equal((await (await admin.request(path)).json()).events[0].myStatus, null);
+});
+
+test('official game and streaming widgets are opt-in, limited to members and revocable in mock mode', async () => {
+    const member = await loginAs('member');
+    const admin = await loginAs('admin');
+    const anonymous = createClient(server.baseUrl);
+    const dashboard = async () => (await (await member.request('/api/user/dashboard')).json()).extensions?.items || [];
+    for (const id of ['game-status', 'streaming']) {
+        const path = '/api/plugins/' + id + '/status';
+        const enabled = '/api/admin/plugins/' + id + '/enabled';
+        const toggle = async value => assert.equal((await admin.send('PUT', enabled, { enabled: value })).status, 200);
+        assert.equal((await member.request(path)).status, 404);
+        assert.equal((await member.send('PUT', enabled, { enabled: true })).status, 403);
+        await toggle(true);
+        try {
+            assert.equal((await anonymous.request(path)).status, 401);
+            assert.equal((await member.request(path + '?url=https://elsewhere.test/')).status, 400);
+            const response = await member.request(path);
+            assert.equal(response.status, 200);
+            const json = await response.json();
+            assert.doesNotMatch(JSON.stringify(json), /https|token|access_token|secret|client_id|thumbnail/);
+            const widget = (await dashboard()).find(row => row.pluginId === id);
+            assert.equal(widget.page, id === 'game-status' ? 'status' : 'live');
+            if (id === 'game-status') {
+                assert.match(widget.items[0], /Survival.*7\/24/);
+                assert.equal(json.servers[1].state, 'offline');
+            } else {
+                assert.equal(widget.links[0].login, 'teamplay');
+                const url = '/api/plugins/streaming/alerts';
+                assert.equal((await member.send('PUT', url, { channelId: 'unknown', enabled: true })).status, 400);
+                assert.equal((await member.send('PUT', url, { channelId: '5501', enabled: true })).status, 200);
+                assert.deepEqual((await (await admin.request(path)).json()).subscribed, []);
+            }
+            await toggle(false);
+            assert.equal((await member.request(path)).status, 404);
+            assert.equal((await dashboard()).some(row => row.pluginId === id), false);
+            await toggle(true);
+            assert.equal((await member.request(path)).status, 200);
+        } finally { await toggle(false); }
+    }
+});
+
+test('the offline projection removes links from the title before sending it to the device', async () => {
+    const admin = await loginAs('admin');
+    const member = await loginAs('member');
+    const event = await createEventAs(admin, { title: 'Probe https://example.invalid/?token=secret /calendar/secret.ics #checkin/secret' });
+    try {
+        const response = await member.send('POST', `/api/events/${event.id}/register`, {});
+        assert.equal(response.status, 200);
+        const offline = await (await member.request('/api/user/offline-events')).json();
+        assert.doesNotMatch(JSON.stringify(offline), /secret/);
+        assert.ok(offline.events.some(row => row.title === 'Probe [Link] [Link] [Link]'));
+        assert.equal((await (await member.request('/api/events/' + event.id)).json()).title, event.title);
+    } finally {
+        await admin.send('DELETE', '/api/admin/events/' + event.id);
+    }
+});
+
+test('private support rechecks the current role on every access and sends no text into channels or logs', async () => {
+    const member = await loginAs('member');
+    const team = await loginAs('raider');
+    const admin = await loginAs('admin');
+    const anonymous = createClient(server.baseUrl);
+    const path = '/api/plugins/support-tickets/tickets';
+    const settings = '/api/admin/plugins/support-tickets/';
+    const toggle = async enabled => {
+        const response = await admin.send('PUT', settings + 'enabled', { enabled });
+        assert.equal(response.status, 200);
+    };
+    const scope = async (teamRole, teamChannel) => {
+        const res = await admin.send('PUT', settings + 'settings', { values: { teamRole, teamChannel } });
+        assert.equal(res.status, 200);
+    };
+    assert.equal((await member.request(path)).status, 404);
+    await toggle(true);
+    try {
+        assert.equal((await anonymous.request(path)).status, 401);
+        assert.equal((await member.send('PUT', settings + 'settings', { values: { teamRole: ROLE_ID.MEMBER } })).status, 403);
+        await scope(ROLE_ID.RAID_TEAM, CHANNEL_ID.GENERAL);
+        const create = { category: 'event', text: 'Nur für die Supportgruppe #547923', requestId: 'private-test-1' };
+        const first = await member.send('POST', path, create);
+        assert.equal(first.status, 200);
+        const ticket = await first.json();
+        assert.match(ticket.warning, /intern/);
+        const item = path + '/' + ticket.id;
+        assert.equal((await admin.request(item)).status, 404);
+        assert.equal((await team.request(item)).status, 200);
+        assert.equal((await member.send('PUT', item, { action: 'claim' })).status, 403);
+        assert.equal((await team.send('PUT', item, { action: 'claim' })).status, 200);
+        await scope(ROLE_ID.RAID_TEAM, CHANNEL_ID.MOD_INTERNAL);
+        const note = { internal: true, text: 'Streng vertrauliche Notiz #329845', requestId: 'private-note-1' };
+        const added = await team.send('POST', item + '/messages', note);
+        assert.equal(added.status, 200);
+        assert.match(await added.text(), /329845/);
+        assert.doesNotMatch(await (await member.request(item)).text(), /329845|authorId|discordMessageId|sourceId/);
+        const response = await team.send('POST', item + '/messages', { ...note, internal: false, text: 'Antwort', requestId: 'private-reply-1' });
+        assert.equal(response.status, 200);
+        assert.equal((await response.json()).warning, undefined);
+        await scope(ROLE_ID.MODERATOR, CHANNEL_ID.MOD_INTERNAL);
+        assert.equal((await team.request(item)).status, 404);
+        assert.equal((await team.send('POST', item + '/messages', note)).status, 404);
+        assert.deepEqual((await (await team.request(path)).json()).tickets, []);
+        assert.equal((await member.send('PUT', item, { action: 'close' })).status, 200);
+        assert.equal((await member.send('POST', item + '/messages', { text: 'Nachtrag', requestId: 'post-close' })).status, 409);
+        await toggle(false);
+        assert.equal((await member.request(item)).status, 404);
+        await toggle(true);
+        assert.equal((await (await member.request(item)).json()).messages.length, 2);
+        assert.doesNotMatch(server.output(), /547923|329845/);
+    } finally {
+        await toggle(false);
+        await scope('', '');
     }
 });

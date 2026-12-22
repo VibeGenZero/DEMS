@@ -5,6 +5,7 @@ import { state } from '../core/state.js';
 import { registerActions } from '../core/actions.js';
 import { animateFromTo, countUpAll } from '../core/motion.js';
 import { glideTabs } from '../core/tab-glider.js';
+import { showRecentActivity } from './management-audit.js';
 import { escapeHtml, showToast, toggleElement } from '../core/ui.js';
 import { ADMIN_SORT_KEYS, ADMIN_TABS, DEFAULT_ADMIN_SORT, adminTabCounts, buildAdminRows } from './event-rows.js';
 import { renderAdminEmpty, renderAdminLoadError, renderAdminTable, renderAdminTableSkeleton, renderAdminTabs } from './event-table.js';
@@ -40,7 +41,7 @@ export async function showAdminSection() {
     const section = document.getElementById('admin-section');
     section.style.display = 'block';
     toggleElement(document.getElementById('admin-create-ai'), !!(state.aiInfo && state.aiInfo.adminAssistant));
-    await Promise.all([loadAdminStats(), loadAdminEvents()]);
+    await Promise.all([loadAdminStats(), loadAdminEvents(), showRecentActivity()]);
 }
 
 /**
@@ -128,7 +129,8 @@ export async function loadAdminEvents() {
         const res = await fetch('/api/admin/all-events');
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const events = await res.json();
-        adminView.events = Array.isArray(events) ? events : [];
+        if (!Array.isArray(events)) throw new Error('Invalid event list');
+        adminView.events = events;
         renderAdminEvents();
     } catch {
         adminView.events = null;
@@ -136,10 +138,20 @@ export async function loadAdminEvents() {
     }
 }
 
+// Retry replaces its own button. Follow it to the result unless the member moved on.
+async function retryAdminEvents() {
+    await loadAdminEvents();
+    if (document.activeElement !== document.body) return;
+    const table = document.getElementById('admin-events-table');
+    const target = table.querySelector('[data-click="reloadAdminEvents"], th[aria-sort]:not([aria-sort="none"]) button');
+    (target || document.getElementById('admin-events-search')).focus();
+}
+
 export function switchAdminTab(tab) {
     if (!ADMIN_TABS.some(entry => entry.id === tab)) return;
     adminView.tab = tab;
     renderAdminEvents();
+    document.getElementById('admin-events-tabs').querySelector('.nav-link.active')?.focus();
 }
 
 export function searchAdminEvents(text) {
@@ -150,6 +162,7 @@ export function searchAdminEvents(text) {
 export function resetAdminSearch() {
     document.getElementById('admin-events-search').value = '';
     searchAdminEvents('');
+    document.getElementById('admin-events-search').focus();
 }
 
 /**
@@ -163,6 +176,7 @@ export function sortAdminEvents(key) {
     const current = sortOfTab(adminView.tab);
     adminView.sorts[adminView.tab] = { key, direction: current.key === key && current.direction === 'asc' ? 'desc' : 'asc' };
     renderAdminEvents();
+    document.getElementById('admin-events-table').querySelector(`[data-sort="${key}"]`)?.focus();
 }
 
 export function toggleAdminSeries(seriesId) {
@@ -170,6 +184,8 @@ export function toggleAdminSeries(seriesId) {
         ? adminView.expanded.filter(id => id !== seriesId)
         : [...adminView.expanded, seriesId];
     renderAdminEvents();
+    const buttons = document.getElementById('admin-events-table').querySelectorAll('[data-click="toggleAdminSeries"]');
+    [...buttons].find(button => button.dataset.seriesId === seriesId)?.focus();
 }
 
 export async function loadAuditLog() {
@@ -203,8 +219,8 @@ export async function loadAuditLog() {
             html += `<tr>
                 <td class="text-muted small">${date}</td>
                 <td><span class="chip chip-sm${chip}">${escapeHtml(String(log.action ?? ''))}</span></td>
-                <td class="small">${escapeHtml(log.details || '')}</td>
-                <td class="text-muted small font-monospace">${log.adminId === 'system' ? 'System' : `${(log.adminId || '').substring(0, 8)}…`}</td>
+                <td class="small">${escapeHtml(typeof log.details === 'string' ? log.details : JSON.stringify(log.details || {}))}</td>
+                <td class="text-muted small font-monospace">${log.adminId === 'system' ? 'System' : `${escapeHtml((log.adminId || '').substring(0, 8))}…`}</td>
             </tr>`;
         });
 
@@ -276,7 +292,7 @@ registerActions({
     loadAuditLog: () => loadAuditLog(),
     showResetModal: () => showResetModal(),
     performSystemReset: () => performSystemReset(),
-    reloadAdminEvents: () => loadAdminEvents(),
+    reloadAdminEvents: () => retryAdminEvents(),
     switchAdminTab: (el) => switchAdminTab(el.dataset.tab),
     searchAdminEvents: (el) => searchAdminEvents(el.value),
     resetAdminSearch: () => resetAdminSearch(),

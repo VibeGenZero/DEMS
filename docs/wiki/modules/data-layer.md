@@ -3,7 +3,7 @@ id: data-layer
 title: Data layer — firebaseAdmin.js, document store, PostgreSQL and SQLite
 type: module
 tags: [database, postgresql, sqlite, pg, better-sqlite3, adapter, query, migrations]
-sources: [firebaseAdmin.js, db/config.js, db/documentStore.js, db/postgresStorage.js, db/sqliteStorage.js, db/sqliteAdapter.js, db/migrate.js, db/migrations/README.md, db/migrations/001-remove-orphan-comments.js]
+sources: [firebaseAdmin.js, db/config.js, db/documentStore.js, db/postgresStorage.js, db/sqliteStorage.js, db/sqliteAdapter.js, db/migrate.js, db/migrations/README.md, db/migrations/001-remove-orphan-comments.js, utils/backups.js, utils/backupArchive.js, utils/backupRehearsal.js, test/backup.contract.js]
 part_of: [architecture]
 see_also: [data-model, conventions, add-collection]
 ---
@@ -22,6 +22,8 @@ see_also: [data-model, conventions, add-collection]
 Empty values count as unset. The startup log names the store without the password (`✅ Datenspeicher: PostgreSQL (postgres:5432/dems)`). `compose.yaml` sets `PGHOST` & co. itself — see [docker](../ops/docker.md).
 
 ## Supported API (both stores)
+
+`measureBytes()` reports the size of the documents relation including indexes on PostgreSQL or the SQLite database page count times page size. The storage monitor samples this through `firebaseAdmin.js` in the background. The value excludes backup directories and WAL files.
 
 | Function | Notes |
 |---|---|
@@ -67,3 +69,7 @@ Not available: `limit`, `startAfter`, subcollections, `serverTimestamp`, `Timest
 
 - `firebaseAdmin.js` keeps its name only to avoid touching ~80 call sites; it has nothing to do with Firebase.
 - `getDocs(collection(...))` on big collections loads everything — no pagination at the data layer.
+
+## Recovery snapshots
+
+`readSnapshot()` on the `firebaseAdmin.js` API reads all document rows using a single SQL statement with deterministic byte ordering. The backup service uses this only for private recovery, never for API data projections. SQLite and PostgreSQL use the same archive format. Recovery writes an ordinary atomic batch before configuration, migrations, HTTP, Discord and timers start. The private in-memory rehearsal uses a worker with no production environment and temporary media. The shared store contract verifies both implementations, including rollback and a rejected transaction.

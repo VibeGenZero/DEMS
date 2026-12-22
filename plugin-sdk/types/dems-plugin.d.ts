@@ -92,6 +92,10 @@ declare namespace DemsPlugin {
         isAdmin: boolean;
         /** Discord-Rollen-IDs. */
         roles: string[];
+        /** Nur für die offizielle Spielersuche. */
+        canModerateGames?: boolean;
+        canCreateEvents?: boolean;
+        canSubmitEvents?: boolean;
     }
 
     /** Was ein Routen-Handler bekommt. */
@@ -112,6 +116,8 @@ declare namespace DemsPlugin {
         access: 'member' | 'admin';
         /** Nur mit access admin: prüft das Admin-Reset-Passwort aus dem Body. */
         password?: boolean;
+        /** Official event gallery only. POST takes a bounded raw upload, GET returns a private WebP. */
+        image?: boolean;
     }
 
     /** Handler einer Route; der Rückgabewert wird als JSON gesendet. */
@@ -248,6 +254,14 @@ declare namespace DemsPlugin {
 
     /** Events lesen. */
     interface EventsApi {
+        /** Bestätigte Teams für die Turnierleitung, ohne Mitgliederlisten.
+         * @permission events:teams
+         */
+        teams(user: RouteUser, eventId?: string): Promise<Array<{ id: string; title: string; manage: boolean; teams: Array<{ id: string; name: string }> }>>;
+        /** Eigene Spielrunde als Entwurf, nur für die offiziellen Plugins Spielersuche und Eventeinreichung.
+         * @permission games:draft
+         */
+        fromGame(userId: string, ref: string): Promise<{ ref: string; prefill: { title: string; description: string; status: 'draft'; category: string; startDate: string; endDate: string; maxParticipants: number; bannerUrl: string } } | null>;
         /**
          * Ein Event (jeder Status) oder null.
          * @permission events:read
@@ -273,6 +287,10 @@ declare namespace DemsPlugin {
 
     /** Mitglieder lesen. */
     interface MembersApi {
+        /** Aktuell bestätigte Kontakt-IDs, nur mit gegenseitiger Freigabe.
+         * @permission contacts:read
+         */
+        contacts(userId: string): Promise<string[]>;
         /**
          * Ein Mitglied oder null.
          * @permission members:read
@@ -307,6 +325,10 @@ declare namespace DemsPlugin {
          * @permission discord:roles
          */
         listRoles(): Promise<DiscordRole[]>;
+        /** Read-only role names and IDs, including roles the bot cannot assign.
+         * @permission roles:read
+         */
+        roleOptions(): Promise<DiscordRole[]>;
         /**
          * Vergibt eine Rolle (SDK 1.1).
          * @permission discord:roles
@@ -321,18 +343,117 @@ declare namespace DemsPlugin {
 
     /** Hooks: der Kern ruft sie nach dem Speichern auf. */
     interface HooksApi {
-        /** Meldet einen Handler an (nur während register()). Event-Hooks brauchen events:read, registration.checkedIn braucht registrations:read, member.deleted nichts. */
+        /** Beim Start und alle fünf Minuten. Empfänger müssen Wiederholungen berücksichtigen.
+         * @permission clock:tick
+         */
+        on(name: 'clock.tick', handler: (payload: { at: string }) => void | Promise<void>): void;
+        /** Meldet einen Handler an (nur während register()). Event-Hooks brauchen events:read, Anmelde-Hooks registrations:read, member.deleted nichts. */
         on(name: 'event.created' | 'event.published' | 'event.ended' | 'event.cancelled', handler: (payload: { event: PluginEvent }) => void | Promise<void>): void;
         on(name: 'event.updated', handler: (payload: { event: PluginEvent; changed: string[] }) => void | Promise<void>): void;
         on(name: 'event.deleted', handler: (payload: { eventId: string; origin: { plugin: string; ref: string } | null }) => void | Promise<void>): void;
         on(name: 'member.deleted', handler: (payload: { userId: string }) => void | Promise<void>): void;
-        on(name: 'registration.checkedIn', handler: (payload: { registration: PluginRegistration; eventId: string }) => void | Promise<void>): void;
+        on(name: 'registration.checkedIn' | 'registration.corrected', handler: (payload: { registration: PluginRegistration; eventId: string }) => void | Promise<void>): void;
     }
 
     /** Profil des Mitglieds (SDK 1.1). */
     interface ProfileApi {
         /** Meldet einmal, während register(), die Badges für das eigene Profil an (Antwort innerhalb von 2 s, höchstens 50). */
         badges(provider: (request: { userId: string }) => ProfileBadge[] | Promise<ProfileBadge[]>): void;
+    }
+
+    interface DisplayData {
+        text: string;
+        items?: string[];
+    }
+
+    interface MemberSurface {
+        id: string;
+        title: string;
+        page?: string;
+        access: 'member' | 'admin';
+        provide(member: { userId: string }): DisplayData | null | Promise<DisplayData | null>;
+    }
+
+    interface SurfacesApi {
+        /** Fügt eine persönliche Karte auf der Startseite hinzu.
+         * @permission ui:extend
+         */
+        dashboard(definition: MemberSurface): void;
+        /** Fügt einen Bereich im eigenen Profil hinzu.
+         * @permission ui:extend
+         */
+        profile(definition: MemberSurface): void;
+        /** Meldet den Menüeintrag für ui.addPage ohne eigenen Tab an.
+         * @permission ui:extend
+         */
+        navigation(definition: { id: string; title: string; access: 'member' | 'admin'; icon: string }): void;
+        /** Gibt ausschließlich statischen Text für die MiniPage frei.
+         * @permission site:publish
+         */
+        site(definition: { id: string; title: string; access: 'public'; content: DisplayData }): void;
+    }
+
+    interface CalendarApi {
+        /** Aktuell eingestellte Zeitzone des Servers. */
+        zone(): string;
+        /** Lokales Datum mit Uhrzeit (JJJJ-MM-TTTHH:mm) als ISO-Zeitpunkt oder null. */
+        fromLocal(value: string, zone?: string): string | null;
+    }
+
+    interface MediaApi {
+        /** Öffentliche Banner und Galeriebilder.
+         * @permission media:read
+         */
+        list(): Promise<{ id: string; alt: string }[]>;
+        /** Official event gallery only. Returns re-encoded WebP variants as base64.
+         * @permission media:upload
+         */
+        prepare(bytes: Uint8Array): Promise<{ data: string; preview: string; width: number; height: number }>;
+    }
+
+    type InputField = { type: 'text' | 'textarea' | 'checkbox'; label: string; required: boolean };
+    interface FormsApi {
+        /** Normalizes unambiguous fields and optional answers. Invalid input raises a 400 response.
+         * @permission forms:validate
+         */
+        validate(fields: InputField[], answers?: Record<string, unknown>): {
+            fields: InputField[]; answers?: Record<string, string | boolean>
+        };
+    }
+
+    interface SupportApi {
+        /** @permission discord:support */
+        register(handler: (input: { action: string; userId: string; ticketId?: string; text?: string; category?: string; messageId?: string }) => Promise<unknown>): void;
+        /** @permission discord:support */
+        access(userId: string): Promise<{ member: boolean | null; team: boolean }>;
+        /** @permission discord:support */
+        signal(ticketId: string, messageId: string): Promise<string | null>;
+    }
+
+    interface SourcesApi {
+        /** @permission game-status:read */
+        gameStatus(): Promise<{ servers: Array<{ name: string; state: 'online' | 'offline' | 'unknown';
+            checkedAt: string; lastSuccessAt: string | null; players?: number; capacity?: number; public: boolean; text: string }> }>;
+        /** @permission site:publish */
+        publicGameStatus(): void;
+        /** @permission streams:read */
+        streams(): Promise<{ channels: Array<{id: string; name: string}>; checkedAt: string; state: string;
+            live: Array<{id: string; session: string; name: string; login: string; title: string; startedAt: string}> }>;
+    }
+
+    interface NotificationsApi {
+        /** Meldet ein Ereignis einmal pro Empfänger, Quelle und Ereignisschlüssel.
+         * Das Ziel „plugin“ setzt eine eigene registrierte Navigation voraus.
+         * @permission notifications:send
+         */
+        send(input: { userId: string; sourceId: string; eventKey: string; target: { type: 'profile' | 'plugin' } | { type: 'game'; id: string }; message: string; discord?: boolean; expiresAt?: string }): Promise<{ id: string | null; immediate: boolean }>;
+    }
+
+    interface RuleActionsApi {
+        /** Deklariert eine Aktion und ihre erlaubten Parameter während register().
+         * @permission actions:register
+         */
+        register(action: { id: string; title: string; parameters?: Record<string, { type: 'member' | 'text' | 'number' | 'boolean'; label: string; required?: boolean }>; run: (values: Record<string, string | boolean | number>) => unknown }): void;
     }
 
     /** Das `ctx` von `register(ctx)` in server.js. */
@@ -349,12 +470,19 @@ declare namespace DemsPlugin {
         theme: ThemeApi;
         /** Einstellungen. */
         settings: SettingsApi;
+        calendar: CalendarApi;
         /** Events. */
         events: EventsApi;
         /** Anmeldungen. */
         registrations: RegistrationsApi;
         /** Mitglieder. */
         members: MembersApi;
+        /** Freigegebene Bilder. */
+        media: MediaApi;
+        forms: FormsApi;
+        /** Restricted network readers for the corresponding official plugin only. */
+        sources: SourcesApi;
+        support: SupportApi;
         /** Discord. */
         discord: DiscordApi;
         /** Link `<BASE_URL>/#<hash>` auf eine DEMS-Seite, z. B. `ctx.siteUrl('p/<id>')`. */
@@ -365,6 +493,12 @@ declare namespace DemsPlugin {
         hooks: HooksApi;
         /** Profil. */
         profile: ProfileApi;
+        /** Anzeigebereiche (SDK 1.4). */
+        surfaces: SurfacesApi;
+        /** Persönliche Hinweise. */
+        notifications: NotificationsApi;
+        /** Aktionen für Regeln. */
+        actions: RuleActionsApi;
         /** Läuft, wenn ein Admin das Plugin ausschaltet (2 s). */
         onDisable(fn: () => void | Promise<void>): void;
         /** Fehler mit HTTP-Status und deutscher Meldung; mit `throw` aus einer Route. */
@@ -417,6 +551,18 @@ declare namespace DemsPlugin {
 
     /** Aufrufe der eigenen Routen unter `/api/plugins/<id>`. */
     interface ClientApi {
+        /** Official event gallery only.
+         * @permission media:upload
+         */
+        upload(path: string, file: File, options: { alt: string; audience: string }): Promise<{ id: string }>;
+        /** Protected path to one gallery image or preview.
+         * @permission media:upload
+         */
+        imageUrl(path: string): string;
+        /** Conditional refresh for one visible page. The return value stops the subscription. */
+        watch(path: string, handlers: {
+            apply(data: any): void; status(message: string): void; denied?(code: number): void; ready?(): boolean; revision?(): number;
+        }): () => void;
         /** GET; liefert das JSON, bei Fehler eine Ablehnung mit der deutschen Meldung. */
         get(path: string, body?: undefined, options?: { password?: boolean }): Promise<any>;
         /** POST mit JSON; `password: true` fragt das Admin-Reset-Passwort ab. */
@@ -430,10 +576,10 @@ declare namespace DemsPlugin {
     /** Vorschau des Seiten-Designs (nur Admins). */
     interface ClientTheme {
         /**
-         * Zeigt die Design-Vorschau.
+         * Zeigt die Design-Vorschau. Mit refreshOnly wird nur eine laufende Vorschau aktualisiert.
          * @permission theme
          */
-        showPreview(): void;
+        showPreview(options?: { refreshOnly?: boolean }): void;
         /**
          * Beendet die Vorschau.
          * @permission theme

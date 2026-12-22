@@ -91,15 +91,15 @@ function showSavedNote(iso) {
 }
 
 // Offer what the browser kept for this editor: restored over the loaded state, or dropped when the event changed since
-async function restoreDraft(event) {
-    const stored = readDraft(editId());
+async function restoreDraft(event, stored, current) {
     if (!stored) return;
     if (isDraftStale(stored, event)) {
         clearDraft(editId());
         showToast('Der gespeicherte Entwurf war veraltet und wurde verworfen.', 'info');
         return;
     }
-    await applyDraft(stored.draft);
+    await applyDraft(stored.draft, current);
+    if (!current()) return;
     wizardGoTo(stored.step);
     showElement(document.getElementById('event-editor-restored'));
     showSavedNote(stored.savedAt);
@@ -177,6 +177,11 @@ async function startEditor(run) {
     const { key } = run;
     const current = () => page.run === run;
     const title = document.getElementById('event-editor-title');
+    const section = document.getElementById('event-editor-section');
+    const stored = page.fresh || page.prefill ? null : readDraft(key === NEW_KEY ? '' : key);
+    // Only a blank form is safe to edit immediately. Never expose a previous event's fields while loading.
+    section.setAttribute('aria-busy', String(key !== NEW_KEY || !!page.prefill || !!stored));
+    title.textContent = key === NEW_KEY ? 'Neues Event' : 'Event bearbeiten';
     page.saved = false;
     page.previewDrawn = null;
     stopTimers();
@@ -185,9 +190,9 @@ async function startEditor(run) {
     hide('event-editor-restored');
     hide('event-editor-saved');
     let event = null;
+    let blank;
     if (key === NEW_KEY) {
-        title.textContent = 'Neues Event';
-        await resetWizard();
+        blank = await resetWizard({ isWanted: current });
         if (!current()) return;
     } else {
         event = await loadEventIntoWizard(key, { isWanted: current });
@@ -200,8 +205,10 @@ async function startEditor(run) {
         }
         title.textContent = `Event bearbeiten: ${event.title || ''}`;
     }
-    // What is loaded now is the saved state; a prefill, restored input and typing are unsaved
-    page.baseline = JSON.stringify(collectEventDraft());
+    // A blank form can already be edited while role choices and formatting load.
+    // Preserve those edits as unsaved input, distinct from a restored draft.
+    page.baseline = JSON.stringify(blank || collectEventDraft());
+    const earlyInput = blank && page.baseline !== JSON.stringify(collectEventDraft());
     page.baseUpdatedAt = (event && event.updatedAt) || '';
     const { prefill, fresh } = page;
     page.prefill = null;
@@ -210,9 +217,9 @@ async function startEditor(run) {
         // A template, a poll, an import or a plugin starts the event: an older kept input does not come back under it
         clearDraft(editId());
         // applyDraft also takes dates, status and a plugin origin (ui.openEventEditor)
-        if (prefill) await applyDraft(prefill);
+        if (prefill) await applyDraft(prefill, current);
     } else {
-        await restoreDraft(event);
+        await restoreDraft(event, stored, current);
     }
     if (!current()) return;
     setTimeout(() => state.descriptionEditor?.codemirror.refresh(), EDITOR_REFRESH_DELAY_MS);
@@ -220,7 +227,9 @@ async function startEditor(run) {
     // Changes reported while the wizard was filled were not input
     stopTimers();
     run.loading = false;
+    section.setAttribute('aria-busy', 'false');
     mountEditorAssist({ changed: editorChanged });
+    if (earlyInput && !prefill) editorChanged();
     // The column of a wide screen shows the preview at once
     if (isWideEditor()) await drawPreview();
 }

@@ -60,7 +60,7 @@ const element = (id) => document.getElementById(id);
  * @param {Object|null} event -> Loaded event, or null for a new one.
  * @returns {Promise<void>} -> Resolves when the dates of the series are counted.
  */
-export async function rememberSeries(event) {
+export async function rememberSeries(event, isWanted = () => true) {
     series = null;
     element('event-scope-this').checked = true;
     element('event-scope-following').checked = false;
@@ -80,6 +80,7 @@ export async function rememberSeries(event) {
     } catch {
         following = 0;
     }
+    if (!isWanted()) return;
     series = { following, until: event.recurringUntil || '' };
     element('event-scope-following-label').textContent = `Dieser und alle folgenden Termine (${following})`;
 }

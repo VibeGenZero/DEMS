@@ -289,7 +289,12 @@ test('the seed covers the /meine-events overview of the personas (B-04)', async 
     const { getSlots, countSlotOccupancy, hasFreePlace } = require('../utils/slotService');
     const userIdOf = (personaId) => PERSONAS.find(persona => persona.id === personaId).userId;
 
-    const admin = await loadUpcomingRegistrations(userIdOf('admin'));
+    // Managing the guild does not qualify Mori for this raid. Check both the
+    // current private panel and the slot options once the raid role is assigned.
+    const { ROLE_ID } = require('../dev/mockGuild');
+    const restricted = await loadUpcomingRegistrations(userIdOf('admin'));
+    assert.ok(!restricted.some(item => item.registration.eventId === EVENT_ID.ROLE));
+    const admin = await loadUpcomingRegistrations(userIdOf('admin'), [ROLE_ID.ADMIN, ROLE_ID.MEMBER, ROLE_ID.RAID_TEAM]);
     const raid = admin.find(item => item.registration.eventId === EVENT_ID.ROLE);
     assert.equal(raid.registration.slotId, 'dps');
     // "Slot wechseln" offers Heiler, Tank is full
@@ -315,6 +320,12 @@ test('the newcomer persona has no profile yet', async () => {
 });
 
 test('resetAndSeed removes own changes and restores the seed', async () => {
+    await setDoc(doc(db, 'siteMedia', 'test'), { alt: 'Logo' });
+    await setDoc(doc(db, 'siteMediaFiles', 'test'), { data: 'test' });
+    await setDoc(doc(db, 'sitePages', 'draft'), { revision: 1 });
+    await setDoc(doc(db, 'siteHistory', '2'), { revision: 2 });
+    await setDoc(doc(db, 'notifications', 'my-notification'), { userId: '1', deletedAt: new Date().toISOString() });
+    await setDoc(doc(db, 'permissionRoles', 'config'), { roles: [{ discordRoleIds: ['editor'], permissions: ['news.edit'] }] });
     await setDoc(doc(db, 'events', 'my-own-event'), { title: 'Eigenes Event', status: 'active' });
     await setDoc(doc(db, 'events', EVENT_ID.OPEN), { title: 'Überschrieben' });
     await setDoc(doc(db, 'plugin:event-submissions:submissions', 'my-own-submission'), { userId: '1', title: 'Eigene Idee' });
@@ -322,6 +333,12 @@ test('resetAndSeed removes own changes and restores the seed', async () => {
     assert.deepEqual(await resetAndSeed(), EXPECTED_COUNTS);
 
     assert.equal((await getDoc(doc(db, 'events', 'my-own-event'))).exists(), false);
+    assert.equal(await countDocs('notifications'), 0);
+    assert.equal((await getDoc(doc(db, 'permissionRoles', 'config'))).exists(), false);
+    assert.equal(await countDocs('siteMedia'), 0);
+    assert.equal(await countDocs('siteMediaFiles'), 0);
+    assert.equal(await countDocs('sitePages'), 0);
+    assert.equal(await countDocs('siteHistory'), 0);
     assert.equal((await getEvent(EVENT_ID.OPEN)).title, 'Community-Spieleabend');
     assert.equal(await countDocs('events'), EXPECTED_COUNTS.events);
     assert.equal((await getDoc(doc(db, 'devMeta', 'seed'))).exists(), true);
@@ -382,4 +399,19 @@ test('the seed refuses to touch PostgreSQL', () => {
     `, { DATABASE_URL: 'postgres://dems:x@127.0.0.1:1/dems' });
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /nur die lokale SQLite-Datenbank befüllen, nicht PostgreSQL/);
+});
+
+test('dev reset clears dependent 4.0 records while preserving settings, sessions and unrelated plugins', async () => {
+    const names = ['eventLibraries', 'eventTeams', 'eventReports', 'notificationOutbox', 'pushDevices', 'pushQueue',
+        'discordDeliveries', 'discordDigestSettings', 'discordGroups', 'discordGroupSetup',
+        'plugin:birthdays:days', 'plugin:spielesuche:catalog'];
+    const keep = ['sessions', 'pluginSettings', 'plugin:custom-data:days'];
+    const state = doc(db, 'pluginState', 'birthdays');
+    const config = { enabled: false, collections: ['days'] };
+    await setDoc(state, config);
+    for (const name of names.concat(keep)) await setDoc(doc(db, name, 'old-row'), { value: 'sample' });
+    await resetAndSeed();
+    for (const name of names) assert.equal((await getDoc(doc(db, name, 'old-row'))).exists(), false, name);
+    for (const name of keep) assert.equal((await getDoc(doc(db, name, 'old-row'))).exists(), true, name);
+    assert.deepEqual((await getDoc(state)).data(), config);
 });

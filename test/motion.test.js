@@ -43,10 +43,37 @@ test('without reduced motion the spring plays as written', async () => {
 
 test('a pure movement without a fade is set at once under reduced motion', async () => {
     const { app, animations } = await loadFrontendApp({}, { reducedMotion: true });
-    let done = false;
-    app.animateTo('#x', { scale: 1, duration: 0.5, onComplete: () => { done = true; } });
+    let done = 0;
+    app.animateTo('#x', { scale: 1, duration: 0.5, onComplete: () => { done++; } });
     assert.equal(animations.at(-1).method, 'set');
-    assert.equal(done, true);
+    assert.equal(done, 1);
+});
+
+test('the profile can skip even fades, applying the end state and completing exactly once', async () => {
+    const { app, animations } = await loadFrontendApp({}, { storage: { dems_motion: 'reduce' } });
+    app.initTheme();
+    assert.equal(app.prefersReducedMotion(), true);
+    let done = 0;
+    const end = { opacity: 1, scale: 1, duration: 0.5, delay: 0.15, stagger: 0.1, onComplete: () => { done++; } };
+    app.animateFromTo('#x', { opacity: 0, scale: 0.9 }, end);
+    app.animateTo('#y', end);
+    assert.equal(done, 2);
+    for (const target of ['#x', '#y']) {
+        const calls = animations.filter(entry => entry.targets === target);
+        assert.deepEqual(calls.map(entry => entry.method), ['set']);
+        assert.deepEqual({ ...calls[0].vars }, { opacity: 1, scale: 1 });
+    }
+    app.setMotionChoice('system');
+    assert.equal(app.prefersReducedMotion(), false);
+});
+
+test('the system can still request reduced motion after resetting the profile preference', async () => {
+    const { app, animations } = await loadFrontendApp({}, { reducedMotion: true });
+    app.setMotionChoice('reduce');
+    app.setMotionChoice('system');
+    assert.equal(app.prefersReducedMotion(), true);
+    app.sgRunAnimation(1);
+    assert.equal(animations.length, 0);
 });
 
 test('numbers count up, or stand at once under reduced motion', async () => {

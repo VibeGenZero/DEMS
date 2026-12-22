@@ -6,7 +6,7 @@
  */
 import { registerActions } from '../core/actions.js';
 import { state } from '../core/state.js';
-import { escapeHtml, showToast } from '../core/ui.js';
+import { escapeHtml, showToast, toggleElement } from '../core/ui.js';
 import { loadPluginsPanel } from './system-plugins.js';
 
 const MAX_WARNINGS = 5;
@@ -17,7 +17,7 @@ const SWITCH_OFF = 'Schalte das Plugin zuerst aus.';
 
 // uploadId: kept check of the open dialog; replaces/ok: from its report; remove: plugin of the open remove dialog
 // checkId counts the checks so an answer for an older file (or a closed dialog) is ignored; busy: a request runs
-const upload = { uploadId: null, ok: false, replaces: null, remove: null, checkId: 0, busy: false };
+const upload = { uploadId: null, ok: false, replaces: null, remove: null, checkId: 0, busy: false, expectedId: '', added: [] };
 
 const labels = (entries) => (entries || []).map(entry => entry.label || entry.key).join(', ');
 
@@ -56,6 +56,18 @@ export function renderUploadReport(report, replaces) {
         const author = manifest.author ? ` · von ${manifest.author}` : '';
         parts.push(`<p class="mb-1"><strong>${escapeHtml(`${manifest.name} ${manifest.version} · SDK ${manifest.sdk}${author}`)}</strong></p>`);
         parts.push(`<p class="setup-hint">${escapeHtml(`${report.fileCount} Dateien · ${kb} KB`)}</p>`);
+        parts.push(line('mb-1', 'bi-puzzle', `Plugin-ID ${manifest.id} · SDK kompatibel`));
+    }
+    if (report.diff) {
+        const { previousSdk, added, removed, required, optional } = report.diff;
+        const fields = list => list.map(field => `${field.label} (${field.key})`).join(', ');
+        if (replaces) parts.push(line('mb-1', 'bi-arrow-repeat',
+            `Version ${replaces.version || 'unbekannt'} → ${manifest.version} · SDK ${previousSdk || 'unbekannt'} → ${manifest.sdk}`));
+        if (added.length) parts.push(line('plugin-warning', 'bi-key', 'Neue Berechtigungen · ' + labels(added)));
+        else parts.push(line('mb-1', 'bi-check2', 'Keine neuen Berechtigungen'));
+        if (removed.length) parts.push(line('mb-1', 'bi-key', 'Entfallende Berechtigungen · ' + labels(removed)));
+        if (required.length) parts.push(line('plugin-warning', 'bi-gear', 'Neue Pflichtfelder · ' + fields(required)));
+        if (optional.length) parts.push(line('mb-1', 'bi-gear', 'Bisherige Pflichtfelder entfallen oder ändern sich · ' + fields(optional)));
     }
     for (const error of report.errors || []) parts.push(line('plugin-error', 'bi-x-circle', error));
     const missing = report.missing || [];
@@ -80,10 +92,10 @@ const byId = (id) => document.getElementById(id);
 const modalOf = (id) => bootstrap.Modal.getOrCreateInstance(byId(id));
 const quoted = (name) => `„${name}“`;
 
-async function request(url, method, body, contentType) {
+async function request(url, method, body, contentType, extraHeaders = {}) {
     const res = await fetch(url, {
         method,
-        headers: { 'Content-Type': contentType, 'X-CSRF-TOKEN': state.csrfToken },
+        headers: { 'Content-Type': contentType, 'X-CSRF-TOKEN': state.csrfToken, ...extraHeaders },
         body
     });
     const data = await res.json();
@@ -93,7 +105,14 @@ async function request(url, method, body, contentType) {
 // The install button needs a checked package, nothing running under its id and a typed password
 function refreshInstallButton() {
     const typed = String(byId('plugin-upload-password').value || '') !== '';
-    byId('plugin-upload-confirm').disabled = !(upload.uploadId && upload.ok && !(upload.replaces && upload.replaces.enabled) && typed);
+    const approved = !upload.added.length || byId('plugin-upload-approval').checked;
+    byId('plugin-upload-confirm').disabled = !(!upload.busy && upload.uploadId && upload.ok && !upload.replaces?.enabled && typed && approved);
+}
+
+function resetApproval(added = []) {
+    upload.added = added.map(item => item.key);
+    byId('plugin-upload-approval').checked = false;
+    toggleElement(byId('plugin-upload-approval-row'), upload.added.length > 0);
 }
 
 function resetUploadDialog() {
@@ -102,15 +121,24 @@ function resetUploadDialog() {
     upload.uploadId = null;
     upload.ok = false;
     upload.replaces = null;
+    upload.expectedId = '';
+    resetApproval();
     byId('plugin-upload-file').value = '';
     byId('plugin-upload-password').value = '';
     byId('plugin-upload-report').innerHTML = '';
     refreshInstallButton();
 }
 
-function openPluginUpload() {
+function openPluginUpload(element) {
     resetUploadDialog();
-    byId('pluginUploadModal').addEventListener('hidden.bs.modal', resetUploadDialog, { once: true });
+    upload.expectedId = element?.dataset?.pluginId || '';
+    byId('plugin-upload-label').textContent = upload.expectedId ? `Update für ${upload.expectedId}` : 'Plugin-Paket';
+    byId('pluginUploadModal').addEventListener('hidden.bs.modal', () => {
+        resetUploadDialog();
+        if (element?.isConnected) element.focus();
+        else byId('plugin-search')?.focus();
+    }, { once: true });
+    byId('pluginUploadModal').addEventListener('shown.bs.modal', () => byId('plugin-upload-file').focus(), { once: true });
     modalOf('pluginUploadModal').show();
 }
 
@@ -121,17 +149,22 @@ async function pluginUploadFile(element) {
     upload.uploadId = null;
     upload.ok = false;
     upload.replaces = null;
+    resetApproval();
     byId('plugin-upload-report').innerHTML = '';
     refreshInstallButton();
     if (!file) return;
     try {
+        const headers = {};
+        if (upload.expectedId) headers['X-Plugin-Id'] = upload.expectedId;
+        if (file.name) headers['X-Plugin-File'] = encodeURIComponent(file.name);
         const bytes = await file.arrayBuffer();
-        const { ok, data } = await request('/api/admin/plugins/upload/check', 'POST', bytes, 'application/octet-stream');
+        const { ok, data } = await request('/api/admin/plugins/upload/check', 'POST', bytes, 'application/octet-stream', headers);
         if (checkId !== upload.checkId) return;
         if (!ok) return showToast(data.error || 'Das Plugin-Paket konnte nicht geprüft werden.', 'danger');
         upload.uploadId = data.uploadId || null;
         upload.ok = Boolean(data.report && data.report.ok);
         upload.replaces = data.report.replaces || null;
+        if (upload.ok && upload.replaces) resetApproval(data.report.diff?.added);
         byId('plugin-upload-report').innerHTML = renderUploadReport(data.report, upload.replaces);
         refreshInstallButton();
     } catch {
@@ -142,10 +175,12 @@ async function pluginUploadFile(element) {
 
 async function installPluginUpload() {
     const password = String(byId('plugin-upload-password').value || '');
-    if (upload.busy || !upload.uploadId || !upload.ok || password === '') return;
+    refreshInstallButton();
+    if (byId('plugin-upload-confirm').disabled) return;
     upload.busy = true;
     byId('plugin-upload-confirm').disabled = true;
-    const body = JSON.stringify({ uploadId: upload.uploadId, password, replace: Boolean(upload.replaces) });
+    const body = JSON.stringify({ uploadId: upload.uploadId, password, replace: Boolean(upload.replaces),
+        ...(upload.added.length ? { approved: upload.added } : {}) });
     try {
         const { ok, data } = await request('/api/admin/plugins/upload/install', 'POST', body, 'application/json');
         if (!ok) {
@@ -156,6 +191,7 @@ async function installPluginUpload() {
         modalOf('pluginUploadModal').hide();
         resetUploadDialog();
         await loadPluginsPanel();
+        byId('plugin-search')?.focus();
         const needsRestart = data.plugin && data.plugin.status === 'restart';
         showToast(`Plugin ${quoted(data.plugin && data.plugin.name)} installiert.${needsRestart ? ' Neustart nötig.' : ''}`, 'success');
     } catch {

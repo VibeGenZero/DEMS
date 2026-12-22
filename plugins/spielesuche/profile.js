@@ -1,5 +1,6 @@
 const { isDeepStrictEqual } = require('node:util');
-const { clean, validate, defaults } = require('./game');
+const { clean, defaults } = require('./game');
+const { roundInput } = require('./rounds');
 
 const icons = new Set(require('./icons.json'));
 
@@ -70,7 +71,7 @@ function profiles(ctx, check) {
             check(index >= 0 && index === match, 'Vorlage nicht gefunden.', 404);
             items.splice(index, 1);
         } else {
-            const game = validate(input, check);
+            const game = await roundInput(ctx, input, check, items[index]);
             check(match < 0 || match === index, 'Für dieses Spiel gibt es bereits eine Vorlage.', 409);
             check(index >= 0 || items.length < 50, 'Der Katalog enthält bereits 50 Spielvorlagen.');
             // Keep appearance on updates from older clients. Empty strings restore the defaults.
@@ -113,7 +114,7 @@ function profiles(ctx, check) {
             const items = (await templates(userId)).filter(t => t.title.toLowerCase() !== label.toLowerCase());
             if (action === 'save') {
                 check(items.length < 3, 'Kein Platz für weitere Vorlagen.');
-                items.push({ ...validate(input, check), title: label });
+                items.push({ ...await roundInput(ctx, input, check), title: label });
             }
             await db.set('library', userId, { userId, items });
             return 'Vorlagen aktualisiert.';

@@ -1,0 +1,11 @@
+{
+    "id": "birthdays",
+    "name": "Geburtstage",
+    "description": "Tag und Monat freiwillig freigeben und mit separater Zustimmung eine Gratulation erhalten.",
+    "version": "1.0.0",
+    "sdk": 1.4,
+    "author": "DEMS",
+    "server": "server.js",
+    "client": "client.js",
+    "permissions": ["members:read", "ui:extend", "notifications:send", "clock:tick"]
+}

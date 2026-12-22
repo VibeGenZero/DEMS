@@ -5,7 +5,7 @@
  * `offer: { offeredAt, expiresAt }` meanwhile and holds its place.
  */
 const { db, collection, doc, getDoc, getDocs, query, where, updateDoc, deleteDoc } = require('../firebaseAdmin');
-const { parseDate, isEventOver } = require('./eventListing');
+const { parseDate, isEventOver, isHiddenEvent } = require('./eventListing');
 const { withEventLock } = require('./eventLock');
 const { sendAutomaticDM } = require('./botSettings');
 const { notifyRegistrationsChanged } = require('./announcementRefresh');
@@ -70,7 +70,7 @@ async function loadEvent(eventId) {
  * @param {Date} [options.now] -> Reference time.
  * @returns {Promise<{ ok: true, status: string, eventId: string } | { ok: false, code: 'missing'|'not_yours'|'not_offered'|'expired' }>}
  */
-async function confirmOffer({ registrationId, userId, now = new Date() }) {
+async function confirmOffer({ registrationId, userId, roles, now = new Date() }) {
     const first = await loadRegistration(registrationId);
     if (!first) return { ok: false, code: 'missing' };
     const { eventId } = first;
@@ -79,8 +79,12 @@ async function confirmOffer({ registrationId, userId, now = new Date() }) {
         const refusal = offerRefusal(registration, userId);
         if (refusal) return { ok: false, code: refusal };
         const event = await loadEvent(eventId);
-        const expired = new Date(registration.offer?.expiresAt || 0) <= now;
-        if (expired || !event || event.status !== 'active' || isEventOver(event, now)) return { ok: false, code: 'expired' };
+        const deadline = parseDate(registration.offer?.expiresAt);
+        if (!deadline || deadline <= now || event?.status !== 'active' || isHiddenEvent(event) || isEventOver(event, now)) {
+            return { ok: false, code: 'expired' };
+        }
+        const denied = await require('./eventRequirements').eligibilityError(event, { id: userId, roles });
+        if (denied) return { ok: false, code: 'ineligible', error: denied };
         const status = event.approvalMode === 'instant' ? 'accepted' : 'pending';
         await updateDoc(doc(db, 'registrations', registrationId), { status, offer: null });
         return { ok: true, status, event, registration };
@@ -88,10 +92,13 @@ async function confirmOffer({ registrationId, userId, now = new Date() }) {
     if (!outcome.ok) return outcome;
 
     const { status, event, registration } = outcome;
+    const { immediate } = await require('./memberNotices').registrationNotice({
+        registrationId, userId, eventId, event, status, transition: 'confirmed:' + registration.offer.expiresAt
+    });
     try {
         await eventUtils().completePromotion(event, {
             registrationId, userId, userName: registration.userName, status, slotId: registration.slotId || null
-        }, { announce: false });
+        }, { announce: false, welcome: immediate });
     } catch (err) {
         console.error('Confirmed offer follow-up failed:', err.message);
     }
@@ -164,10 +171,14 @@ async function expireOffers({ now = new Date() } = {}) {
             });
             count += removed.length;
             const event = await loadEvent(eventId);
-            const live = event && event.status === 'active' && !isEventOver(event, now);
+            const live = event?.status === 'active' && !isHiddenEvent(event) && !isEventOver(event, now);
             if (!live || removed.length === 0) continue;
             for (const registration of removed) {
-                await sendAutomaticDM(registration.userId,
+                const { immediate } = await require('./memberNotices').registrationNotice({
+                    registrationId: registration.id, userId: registration.userId, eventId, event, status: 'expired',
+                    transition: 'offer:' + registration.offer?.expiresAt
+                });
+                if (immediate) await sendAutomaticDM(registration.userId,
                     `⌛ Dein Platz bei **${event.title}** ist verfallen – du bist nicht mehr angemeldet.`);
             }
             await handPlaceOn(eventId);

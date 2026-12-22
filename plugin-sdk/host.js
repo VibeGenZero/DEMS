@@ -18,6 +18,7 @@ const fs = require('fs');
 const path = require('path');
 const { discoverPlugins, readCustomPlugin } = require('./discovery');
 const state = require('./state');
+const { optionalPlugins } = require('./optional');
 const { purgeUserData, wipePluginData } = require('./data');
 const { deleteTheme } = require('./theme');
 const { createMessageLimiter } = require('./discord');
@@ -204,6 +205,9 @@ function createPluginHost({
     function setRuntime(record, value) {
         if (record.runtime === value) return;
         record.runtime = value;
+        if ((record.id === 'spielesuche' && record.entry?.official) || record.surfaces.some(row => row.kind === 'site')) {
+            require('../utils/siteSignals').signalSite();
+        }
         studioEmit('lifecycle', record.id, { status: value });
     }
 
@@ -218,6 +222,8 @@ function createPluginHost({
             loading: null,
             ctx: null,
             routes: [],
+            surfaces: [],
+            actions: [],
             disableCallbacks: [],
             profileProvider: null
         };
@@ -245,6 +251,11 @@ function createPluginHost({
             routes: record.routes,
             disableCallbacks: record.disableCallbacks,
             isRegistering: () => attempt.open,
+            registerSurface: surface => record.surfaces.push(surface),
+            hasNavigation: () => record.surfaces.some(row => row.kind === 'navigation'),
+            registerAction: action => record.actions.push(action),
+            active: () => attempt.ready && records.get(record.id) === record && isEnabled(record.id),
+            setSupport(handler) { record.support = handler; },
             setGroups(provider,commands = []) { record.groups = {provide:provider,commands:structuredClone(commands)}; },
             setProfileProvider: provider => { record.profileProvider = provider; },
             recordCollection: async coll => {
@@ -288,6 +299,7 @@ function createPluginHost({
             record.loadError = '';
             record.routes = [];
             record.disableCallbacks = [];
+            record.support = null;
             record.profileProvider = null;
         }
         if (!entry.manifest.server) {
@@ -304,6 +316,7 @@ function createPluginHost({
             if (!mod || typeof mod.register !== 'function') throw new Error('server.js exportiert keine Funktion register(ctx).');
             await withTimeout(Promise.resolve().then(() => mod.register(record.ctx)), registerTimeoutMs,
                 `register() hat nicht innerhalb von ${seconds(registerTimeoutMs)} s geantwortet.`);
+            attempt.ready = true;
             record.registered = true;
         } catch (err) {
             record.loadError = errorMessage(err);
@@ -319,6 +332,9 @@ function createPluginHost({
         // Drop what the failed register left behind; switching on again retries with a fresh ctx
         clearHooks(record.id);
         record.routes.length = 0;
+        record.surfaces.length = 0;
+        record.actions.length = 0;
+        record.support = null;
         record.profileProvider = null;
         await runDisableCallbacks(record);
         record.disableCallbacks.length = 0;
@@ -351,7 +367,7 @@ function createPluginHost({
     }
 
     async function startPlugin(record) {
-        if (!record.state && record.entry.official && mockMode) {
+        if (!record.state && record.entry.official && mockMode && !optionalPlugins.has(record.id)) {
             await persist(record, { enabled: true, enabledAt: nowIso(), enabledBy: '' });
         }
         if (isDevPlugin(record) && (!record.state || needsConfirmation(record))) {
@@ -585,13 +601,23 @@ function createPluginHost({
     async function replacePlugin(id, writeFn) {
         if (!customManifestFile(id)) throw new PluginHostError(MESSAGES.notFound);
         return onSwitchChain(id, async () => {
-            refuseWhileRunning(records.get(id));
-            await writeFn();
+            const previous = records.get(id);
+            refuseWhileRunning(previous);
+            // Disable before swapping files. Even a failed or unconfirmed plugin might be stored on.
+            const wasEnabled = previous?.state?.enabled;
+            if (wasEnabled) {
+                await serializeWrite(id, () => state.writeState(id, { enabled: false }));
+                previous.state.enabled = false;
+            }
+            try {
+                await writeFn();
+            } catch (error) {
+                if (wasEnabled) await persist(previous, { enabled: true });
+                throw error;
+            }
             assertCustomFolder(id);
             applyReload(id);
             const record = records.get(id);
-            // A plugin stored on (failed, waiting for confirmation) must not start the new code at the next boot
-            if (record.state && record.state.enabled) await persist(record, { enabled: false });
             return viewOf(record.entry, record);
         });
     }
@@ -734,7 +760,11 @@ function createPluginHost({
             const { collections } = state.normalizeState(record.state || {});
             if (collections.length) collectionsByPlugin.set(id, collections);
         }
-        return purgeUserData(userId, collectionsByPlugin);
+        const count = await purgeUserData(userId, collectionsByPlugin);
+        if (records.get('spielesuche')?.entry?.official && !isEnabled('spielesuche') && collectionsByPlugin.has('spielesuche')) {
+            await require('./gameSources').purgeInactiveGames(userId);
+        }
+        return count;
     }
 
     /** Delete the data and settings of every plugin; `pluginState` stays. @returns {Promise<number>} */
@@ -771,10 +801,13 @@ function createPluginHost({
         removePlugin,
         list,
         isEnabled,
+        ...require('./surfaces').createSurfaceRegistry(records, isEnabled),
+        ...require('./actions').actionRegistry(records, isEnabled),
         entryOf: id => {
             const record = records.get(id);
             return record && record.entry ? record.entry : null;
         },
+        supportProvider: () => isEnabled('support-tickets') ? records.get('support-tickets').support : null,
         groupProviders: () => [...records.values()].filter(r => r.groups && isEnabled(r.id))
             .map(r => ({ id: r.id, ...r.groups, settings: () => state.readSettings(r.id) })),
         /** @returns {import('./context').RouteDef[]} */

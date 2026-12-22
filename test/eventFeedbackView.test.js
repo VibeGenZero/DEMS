@@ -100,6 +100,9 @@ test('the admin summary shows the average with a comma, the rate and comments wi
     assert.match(html, /Raid <i class="bi bi-star-fill" aria-hidden="true"><\/i> 4,2/);
     assert.match(html, /<span class="ef-bar-label" aria-label="5 Sterne">5 <i class="bi bi-star-fill" aria-hidden="true"><\/i><\/span>/);
     assert.match(html, /data-click="p:event-feedback:openEvent" data-id="e1"/);
+    assert.match(html, /class="[^"]*disclosure-toggle[^"]*"[^>]*aria-expanded="true"[^>]*aria-controls="ef-detail-e1"/);
+    assert.match(html, /id="ef-detail-e1"/);
+    assert.match(html, /id="ef-detail-e2" hidden/);
     assert.match(html, /data-style-width="56"/, '5 of 9 answers have 5 stars');
     assert.match(html, /&lt;script&gt;x&lt;\/script&gt;/);
     assert.doesNotMatch(html, /style=/);
@@ -130,6 +133,7 @@ test('a member opens the form from the DM link, picks 4 stars, writes a comment 
         }
     }, MEMBER, 'p/event-feedback/e1');
     assert.match(harness.element('ef-page').innerHTML, /Raid-Abend/);
+    assert.match(harness.element('ef-page').innerHTML, /class="btn btn-back" href="#p\/event-feedback"[^>]*><i class="bi bi-arrow-left" aria-hidden="true"><\/i> Zurück zum Feedback/);
     assert.equal(harness.element('nav-p-event-feedback-badge').textContent, '1');
     await harness.app.runAction('p:event-feedback:pickStar', { dataset: { rating: '4' } });
     assert.match(harness.element('ef-stars').innerHTML, /data-rating="4"[^>]*aria-pressed="true"/);
@@ -145,6 +149,7 @@ test('a link to an event the member may not rate shows the server message', asyn
         [`${API}/mine`]: () => ({ open: [], done: [] }),
         [`${API}/events/e9/mine`]: httpAnswer(403, { error: 'Für dieses Event kannst du kein Feedback geben.' })
     }, MEMBER, 'p/event-feedback/e9');
+    assert.match(harness.element('ef-page').innerHTML, /class="btn btn-back" href="#p\/event-feedback"/);
     assert.match(harness.element('ef-page').innerHTML, /Für dieses Event kannst du kein Feedback geben\./);
     assert.match(harness.element('ef-page').innerHTML, /empty-state/);
 });

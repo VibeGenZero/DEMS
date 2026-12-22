@@ -53,6 +53,21 @@ async function removeEvent(id) {
     await deleteDoc(doc(db, 'registrations', `reg-${id}`));
 }
 
+test('private active dates cannot send reminders, check-ins or start messages or refresh announcements', async t => {
+    const calls = [];
+    for (const [id, fields] of Object.entries({
+        upcoming: { private: true, startDate: inHours(2), registrationDeadline: inHours(-1), reminderHours: [24] },
+        starting: { visibility: 'private', startDate: inHours(0), discordScheduledEventId: 'old', checkinEnabled: true }
+    })) {
+        await storeEvent(id, fields);
+        t.after(() => removeEvent(id));
+    }
+    await bot.checkReminders({ now: NOW, canInvite: () => true, settings: { reminderEnabled: true, eventStartNotifications: true },
+        send: user => calls.push(['send', user]), refresh: id => calls.push(['refresh', id]),
+        scheduledStatus: event => calls.push(['schedule', event.title]) });
+    assert.deepEqual(calls, []);
+});
+
 test('a reminder stored as sent is not sent again after a restart', async () => {
     await storeEvent('restart', { startDate: inHours(2), reminderHours: [{ hours: 24, sent: true }] });
     try {

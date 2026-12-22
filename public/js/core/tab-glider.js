@@ -11,8 +11,8 @@ export const NAV_MARKER_WIDTH = 30;
 
 // Markers that stand somewhere already; their next move glides
 const placed = new WeakSet();
-// Last box of the glider per tab container; a redrawn list starts the glider there
-const lastTabBox = new WeakMap();
+// Last position per tab container so a redrawn list can start the glider there.
+const lastTabPosition = new WeakMap();
 
 /**
  * Where a marker stands under a link, relative to the container.
@@ -38,6 +38,9 @@ export function markerBox(containerRect, linkRect, width) {
  * @returns {void}
  */
 export function glideMarker(container, marker, activeLink, { width, animate = true } = {}) {
+    // A previous glide must not write its old destination after a resize
+    // has measured the new link positions.
+    if (placed.has(marker)) gsap.killTweensOf(marker);
     if (!activeLink || activeLink.offsetParent === null) {
         toggleElement(marker, false);
         return;
@@ -58,7 +61,13 @@ export function glideMarker(container, marker, activeLink, { width, animate = tr
 export function placeNavMarker(animate = true) {
     const marker = document.getElementById('nav-marker');
     if (!marker) return;
-    glideMarker(marker.parentElement, marker, document.querySelector('#main-navbar .nav-link.active'), { width: NAV_MARKER_WIDTH, animate });
+    // Account pages highlight the avatar. Grouped destinations move the
+    // underline to More even when the actual link is inside the open menu.
+    const active = document.querySelector('#main-navbar .nav-link.active');
+    const more = document.getElementById('nav-more-toggle');
+    const target = active?.closest?.('#nav-more-menu') && more?.offsetWidth ? more : active;
+    const account = active?.closest?.('#nav-account-menu');
+    glideMarker(marker.parentElement, marker, account ? null : target, { width: NAV_MARKER_WIDTH, animate });
 }
 
 /**
@@ -86,16 +95,18 @@ export function glideTabs(container) {
     }
     container.classList.add('has-glider');
     showElement(glider);
-    const target = { x: active.offsetLeft, y: active.offsetTop, width: active.offsetWidth, height: active.offsetHeight };
-    const from = lastTabBox.get(container);
-    gsap.set(glider, from || target);
+    const target = { x: active.offsetLeft, y: active.offsetTop };
+    const from = lastTabPosition.get(container);
+    // Fit the destination immediately. The spring may overshoot the
+    // destination position but should never stretch beyond the tab's size.
+    gsap.set(glider, { ...(from || target), width: active.offsetWidth, height: active.offsetHeight });
     if (from) animateTo(glider, { ...target, duration: 0.5, ease: SPRING });
-    lastTabBox.set(container, target);
+    lastTabPosition.set(container, target);
 }
 
 /**
  * Tell the stylesheets how tall the fixed navbar is (`--navbar-height` on <html>):
- * sticky bars sit right below it, and it wraps to two rows on medium screens.
+ * sticky bars sit right below the compact header even after font changes.
  *
  * @returns {void}
  */
@@ -122,6 +133,14 @@ export function initTabGlider(root) {
         syncNavbarHeight();
     };
     window.addEventListener('resize', navChanged);
+    // Plugin, poll and news counts arrive asynchronously. A badge can shift
+    // More without a window resize, even after the initial glide has ended.
+    const list = root.getElementById?.('navigation-list');
+    if (list && typeof ResizeObserver !== 'undefined') {
+        const observer = new ResizeObserver(() => placeNavMarker(false));
+        observer.observe(list);
+        for (const control of list.querySelectorAll(':scope > li > .nav-link')) observer.observe(control);
+    }
     // A font that arrives late changes the width of the links
     if (root.fonts && typeof root.fonts.addEventListener === 'function') root.fonts.addEventListener('loadingdone', navChanged);
     syncNavbarHeight();

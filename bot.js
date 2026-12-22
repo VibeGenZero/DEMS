@@ -10,6 +10,7 @@ const { IS_MOCK_MODE } = require('./dev/mockMode');
 const { parseTemplate } = require('./utils/template');
 const { wireClient, startBot, restartBot, whenBotSettled, stopBot } = require('./bot/lifecycle');
 const { state } = require('./bot/client');
+const { publishChannelText } = require('./bot/publishedMessages');
 const {
     sendDM, sendChannelMessage, sendPluginChannelMessage, buildEventAnnouncement, canRegisterViaDiscord,
     isGoneDiscordError, refreshEventAnnouncements
@@ -44,6 +45,8 @@ wireClient();
 
 module.exports = {
     syncGroups: require('./bot/groups').syncGroups,
+    refreshSupportCommands: require('./bot/support').refreshSupportCommands,
+    sendSupportSignal: require('./bot/support').sendSupportSignal,
     setupGroupChannels: require('./bot/groupSetup').setupGroupChannels,
     checkDiscordPermissions: require('./bot/permissionCheck').checkDiscordPermissions,
     get client() { return state.client; },
@@ -53,6 +56,7 @@ module.exports = {
     stopBot,
     sendDM,
     sendChannelMessage,
+    publishChannelText,
     refreshEventAnnouncements,
     isGoneDiscordError,
     buildPollMessage,

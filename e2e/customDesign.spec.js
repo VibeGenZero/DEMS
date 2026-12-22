@@ -14,13 +14,9 @@ test.beforeEach(({}, testInfo) => {
 });
 
 async function openDesignPage(page) {
-    await openMenu(page);
     const link = page.locator('#nav-p-custom-design-link');
     await expect(link).toBeAttached();
-    const dropdownToggle = page.locator('#nav-plugins-toggle');
-    if (await dropdownToggle.isVisible()) {
-        await dropdownToggle.click();
-    }
+    await openMenu(page, 'more');
     await expect(link).toBeVisible();
     await link.click();
     await expect(page.locator('#plugin-section')).toBeVisible();

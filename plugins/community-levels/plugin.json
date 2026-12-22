@@ -1,0 +1,11 @@
+{
+    "id": "community-levels",
+    "name": "Community-Level",
+    "description": "Eigene Aktivitäten und Punkte nachverfolgen. Die Teilnahme an der Rangliste ist freiwillig.",
+    "version": "1.0.0",
+    "sdk": 1.4,
+    "author": "DEMS",
+    "server": "server.js",
+    "client": "client.js",
+    "permissions": ["events:read", "registrations:read", "members:read", "ui:extend"]
+}

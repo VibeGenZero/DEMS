@@ -82,3 +82,26 @@ Compare runs at two volumes (e.g. default and `--events 2000 --per-event 80`): i
 - Never point the scripts at a production instance or a server whose members are real: they create and delete events, comment and vote. The login path only exists with `DEV_MOCK=true`, which refuses to start with `NODE_ENV=production` ([dev-mock-mode](../modules/dev-mock-mode.md)).
 - Load generator and server on separate machines give clean numbers; on one machine k6 takes CPU from DEMS.
 - Run `smoke` first after every DEMS change that touches the routes the scripts use; a red smoke test means the scripts need an update (new required field, changed answer), not that DEMS is slow.
+
+## Isolated startup and API comparison (4.055)
+
+Run `node loadtest/measure.cjs` with Chromium installed. Use the same current ISO timestamp in both runs. For example, the comparison below used `node loadtest/measure.cjs 2026-12-22T07:00:00Z` and then the same command with `--smoke` to invoke `npm run loadtest:smoke`. When replaying later, choose today's timestamp so upcoming fixtures are still upcoming. No target URL is accepted. Each run starts a dedicated loopback mock with a fresh temporary SQLite database, isolated uploads, the standard seed plus 200 events, 8,000 registrations, 1,000 users and 600 comments. It shuts down and discards that fixture in a finally block. The ordinary development database needs no reset.
+
+Three Chromium contexts each loaded the member overview cold and reloaded warm. The animation, release dialog and service worker were disabled. Readiness means a visible event card. Transfer counts include same-origin network entries with a positive resource timing transfer size, including cache revalidation. API figures use nearest-rank p95 of 20 sequential requests per route, including body consumption. Login measures the mock redirect. These development snapshots include concurrent local work and are not production latency targets.
+
+| Metric | Baseline | With visible refresh and deferred editor |
+|---|---:|---:|
+| Cold median ready time | 170 ms | 161 ms |
+| Cold requests / bytes | 217 / 3,229,698 | 217 / 2,818,542 |
+| Warm median ready time | 111 ms | 119 ms |
+| Warm requests / bytes | 217 / 65,981 | 217 / 65,981 |
+| Login p95 | 2.47 ms | 3.20 ms |
+| Overview p95 | 9.41 ms | 9.84 ms |
+| Event p95 | 6.50 ms | 8.79 ms |
+| My registration p95 | 11.49 ms | 8.84 ms |
+| Admin stats p95 | 7.88 ms | 11.79 ms |
+| Admin insights p95 | 18.32 ms | 16.23 ms |
+
+The expected improvement was less initial transfer and fewer repeated scans without a registration change. Cold bytes fell by 12.7%. One registration snapshot now handles primary, guest and waitlist cases. Participant lists reuse it for the bench and slots. Insights expand participants only for dates inside the two selected periods. The final smoke run passed 36/36 checks over 60 requests, zero failures or integrity errors, HTTP p95 14.1 ms. Warm time and several endpoint timings rose. Static revalidations, many native modules, role lookups and full collection reads still cost time. A 304 saves transfer but still recomputes authorized counts. Production Discord and PostgreSQL are outside this comparison.
+
+To compare with the baseline again, run this script in a separate checkout with the previous application revision and the same fresh seed time. Revert the corresponding application changes together to restore eager editor loading and older request handling. There is no data migration or persistent cache to undo.

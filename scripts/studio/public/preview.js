@@ -16,6 +16,7 @@ export const HOOK_BUTTONS = [
   { action: 'cancel', label: 'Absagen' },
   { action: 'delete', label: 'Löschen' },
   { action: 'checkin', label: 'Check-in' },
+  { action: 'plugins', label: 'Plugin-Aktionen prüfen' },
 ];
 
 // No allow-top-navigation: plugin code in the frame cannot navigate the studio page away.
@@ -44,6 +45,11 @@ export function mountPreview(area, { api, previewUrl, status, signal }) {
     <div class="pv-head">
       <label class="studio-muted" for="pv-persona">Ansicht als</label>
       <select id="pv-persona" class="studio-input pv-persona">${PERSONAS.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.label)}</option>`).join('')}</select>
+      <select class="studio-input pv-section" aria-label="Plugin-Bereich">
+        <option value="events">Events</option><option value="home">Startseite</option>
+        <option value="profile">Profil</option><option value="website/editor">MiniPage</option>
+        <option value="inbox">Posteingang</option>
+      </select>
       <button type="button" class="studio-btn" data-pv="reload" title="Neu laden" aria-label="Neu laden"><i class="bi bi-arrow-clockwise"></i></button>
     </div>
     <div class="pv-stage">
@@ -55,6 +61,7 @@ export function mountPreview(area, { api, previewUrl, status, signal }) {
   const frame = area.querySelector('.pv-frame');
   const overlay = area.querySelector('.pv-overlay');
   const persona = area.querySelector('.pv-persona');
+  const section = area.querySelector('.pv-section');
   let current = previewUrl;
   let needsReload = false;
 
@@ -74,7 +81,11 @@ export function mountPreview(area, { api, previewUrl, status, signal }) {
   setStatus(status);
 
   persona.addEventListener('change', () => {
+    if (section) section.value = 'events';
     if (previewUrl) navigate(personaUrl(previewUrl, persona.value));
+  }, { signal });
+  section?.addEventListener('change', () => {
+    if (previewUrl) navigate(new URL('/#' + section.value, previewUrl).href);
   }, { signal });
 
   area.addEventListener('click', async (event) => {

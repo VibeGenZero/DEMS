@@ -18,7 +18,7 @@ const {
 } = require('./registration');
 const { handlePollVoteButton, handlePollVoteSelect } = require('./polls');
 const { handleGuestButton } = require('./guests');
-const { handleMyLeaveButton, handleMyLeaveCancelButton, handleMySwitchButton } = require('./myEvents');
+const { handleMyLeaveButton, handleMyLeaveCancelButton, handleMySwitchButton, handlePanelOffer } = require('./myEvents');
 const { handleApprovalButton } = require('./approvals');
 const { handleCheckinButton } = require('./checkin');
 const { handleAdminEventModal, handleAdminPollModal, handleDraftButton, handleRetryButton } = require('./adminCommands');
@@ -35,6 +35,7 @@ const { state } = require('./client');
  * @param {Object} interaction -> Any discord.js interaction.
  */
 async function handleInteraction(interaction) {
+    if (await require('./support').handleSupport(interaction)) return;
     if (await require('./groups').handleGroup(interaction)) return;
     // Handle autocomplete
     if (interaction.isAutocomplete()) {
@@ -115,6 +116,26 @@ async function handleInteraction(interaction) {
 
     if (interaction.isButton()) {
         const [buttonAction, buttonEventId, buttonSlotId] = interaction.customId.split(':');
+        if (['queue', 'qa', 'qr', 'qw'].includes(buttonAction)) {
+            try { await require('./approvalQueue').handleQueue(interaction); }
+            catch { await replyWithFailure(interaction, 'Prüfe die Entscheidung in der Teamansicht.'); }
+            return;
+        }
+        if (['my_offer_accept', 'my_offer_decline'].includes(buttonAction) && buttonEventId) {
+            try { await handlePanelOffer(interaction, buttonEventId, buttonAction === 'my_offer_accept'); }
+            catch { await replyWithFailure(interaction, 'Das Angebot konnte nicht bearbeitet werden.'); }
+            return;
+        }
+        if (buttonAction === 'event_continue' && buttonEventId) {
+            try {
+                if (buttonSlotId) await handleEventSlotButton(interaction, buttonEventId, buttonSlotId, true);
+                else await handleEventRegisterButton(interaction, buttonEventId, true);
+            } catch (error) {
+                console.error('Registration continuation failed:', error);
+                await replyWithFailure(interaction);
+            }
+            return;
+        }
         if (buttonAction === POLL_VOTE_PREFIX && buttonEventId) {
             try {
                 await handlePollVoteButton(interaction, buttonEventId);
@@ -144,7 +165,7 @@ async function handleInteraction(interaction) {
         if ([APPROVAL_ACCEPT_PREFIX, APPROVAL_REJECT_PREFIX, APPROVAL_WAITLIST_PREFIX].includes(buttonAction) && buttonEventId) {
             try {
                 // The second segment carries the registration ID here
-                await handleApprovalButton(interaction, buttonAction, buttonEventId);
+                await handleApprovalButton(interaction, buttonAction, buttonEventId, buttonSlotId, interaction.customId.split(':')[3]);
             } catch (err) {
                 console.error('Approval button error:', err);
                 await replyWithFailure(interaction, '❌ Fehler bei der Freigabe.');

@@ -104,3 +104,30 @@ test('an ended event says so and offers no registration', async ({ page }) => {
     await expect(page.locator('#detail-countdown-area')).toBeHidden();
     expect(errors).toEqual([]);
 });
+
+test('local mock banners stay on the page origin on a loopback address', async ({ browser, baseURL, isMobile }) => {
+    const url = new URL(baseURL);
+    url.hostname = '127.0.0.1';
+    const page = await browser.newPage({
+        baseURL: url.origin, isMobile, hasTouch: isMobile,
+        viewport: isMobile ? { width: 375, height: 844 } : { width: 1440, height: 900 }
+    });
+    try {
+        const errors = watchErrors(page);
+        await loginAs(page, 'admin');
+        const event = card(page, 'Community-Spieleabend');
+        await event.scrollIntoViewIfNeeded();
+        const banner = event.locator('img.event-card-banner');
+        await expect.poll(() => banner.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
+        await page.goto('/#event/dev-event-open');
+        await expect(page.locator('.event-detail-banner-img')).toHaveJSProperty('src', url.origin + '/dev-banners/spieleabend.svg');
+        await page.goto('/#event-editor/dev-event-open');
+        await expect(page.locator('#banner-preview')).toHaveJSProperty('src', url.origin + '/dev-banners/spieleabend.svg');
+        await expect(page.locator('#event-banner-url')).toHaveValue(/^http:\/\/localhost:\d+\/dev-banners\/spieleabend\.svg$/);
+        if (isMobile) await page.locator('#wizard-mode-preview').click();
+        const gallery = page.locator('#wizard-preview-discord .discord-gallery-image');
+        await expect(gallery).toHaveJSProperty('src', url.origin + '/dev-banners/spieleabend.svg');
+        await expect.poll(() => gallery.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
+        expect(errors).toEqual([]);
+    } finally { await page.close(); }
+});

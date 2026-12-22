@@ -1,0 +1,11 @@
+{
+    "id": "game-status",
+    "name": "Spielserver",
+    "description": "Status und freigegebene Belegung der Spielserver im Mitgliederbereich und optional auf der MiniPage.",
+    "version": "1.0.0",
+    "sdk": 1.4,
+    "author": "DEMS",
+    "server": "server.js",
+    "client": "client.js",
+    "permissions": ["network", "game-status:read", "ui:extend", "site:publish", "clock:tick"]
+}

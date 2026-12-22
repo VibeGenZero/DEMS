@@ -1,0 +1,28 @@
+{
+    "version": "4.0.0",
+    "news": [
+        {
+            "title": "Dein persönlicher Start",
+            "content": "Unter Start findest du deinen nächsten Termin, offene Zusagen und deine Woche. Über „Mehr“ erreichst du die Community und Erweiterungen. Im Profil legst du fest, welche Bereiche du auf der Startseite sehen möchtest.",
+            "highlight": true
+        },
+        {
+            "title": "Eine Startseite für eure Community",
+            "content": "Im Website-Editor gestaltet ihr eure MiniPage mit Texten, Bildern, Terminen und Links. Sie kann euer App-Design mit eigenem CSS übernehmen. Ihr entscheidet, welche Inhalte öffentlich oder nur für bestimmte Mitglieder sichtbar sind.",
+            "highlight": true
+        },
+        {
+            "title": "Events gemeinsam organisieren",
+            "content": "Lade weitere Personen zur Organisation ein, plane Programmpunkte und behalte Anmeldungen und Aufgaben im Blick. Beim Einlass können Teilnehmende ihre Anwesenheit per QR-Code bestätigen.",
+            "highlight": true
+        },
+        {
+            "title": "Eigene Termine unterwegs lesen",
+            "content": "Du kannst DEMS auf unterstützten Geräten installieren. Im Profil kannst du eigene Termine bis zu sechs Stunden offline speichern, Browser-Benachrichtigungen für dieses Gerät aktivieren und andere Sitzungen abmelden."
+        },
+        {
+            "title": "Zugriff und Betrieb verwalten",
+            "content": "Admins können Aufgaben an Discord-Rollen delegieren, Änderungen im Protokoll nachvollziehen und Sicherungen auf einer getrennten Kopie prüfen. Die neue Verwaltung bündelt offene Aufgaben und Auswertungen."
+        }
+    ]
+}

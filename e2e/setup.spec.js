@@ -31,6 +31,7 @@ test('a fresh installation is set up in the browser, guided step by step', async
     // PIN
     await expect(page.locator('#setup-step-pin')).toBeVisible();
     await expect(page.locator('#login-section')).toBeHidden();
+    await expect(page.locator('#mobile-navigation')).toBeHidden();
     await page.fill('#setup-pin', '00000000');
     await page.click('#setup-pin-submit');
     await expect(page.locator('#setup-error')).toContainText('Falsche Setup-PIN.');

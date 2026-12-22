@@ -26,8 +26,16 @@ test('every digit of the countdown sits in its own cell', async () => {
     const html = renderCountdownHTML({ days: 1, hours: 2, mins: 3, secs: 4 });
     // Days without a leading zero (as before): 1 + 2 + 2 + 2 cells
     assert.equal(html.match(/class="countdown-digit"/g).length, 7);
-    for (const label of ['Tage', 'Std', 'Min', 'Sek']) assert.match(html, new RegExp(`countdown-label">${label}<`));
+    for (const label of ['Tag', 'Std', 'Min', 'Sek']) assert.match(html, new RegExp(`countdown-label">${label}<`));
     assert.match(html, /<span class="countdown-digit"><span>0<\/span><\/span><span class="countdown-digit"><span>4<\/span><\/span>/);
+});
+
+test('only a single remaining day takes the singular German label', async () => {
+    const { renderCountdownHTML } = await loadCountdown();
+    for (const days of [0, 1, 2, 20]) {
+        const html = renderCountdownHTML({ days, hours: 10, mins: 30, secs: 45 });
+        assert.ok(html.includes('countdown-label">' + (days === 1 ? 'Tag' : 'Tage') + '<'));
+    }
 });
 
 test('an event that has begun says so', async () => {

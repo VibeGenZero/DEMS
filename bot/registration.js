@@ -2,7 +2,8 @@
  * Registration through Discord: the "Anmelden" button and modal, the slot buttons
  * and modals, switching and leaving a slot.
  */
-const { EmbedBuilder, MessageFlags } = require('discord.js');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags } = require('discord.js');
+const { bookingConflicts } = require('../utils/bookingConflicts');
 const { db, collection, doc, getDoc, getDocs, setDoc, updateDoc, query, where } = require('../firebaseAdmin');
 const { debugLog } = require('../utils/debugLog');
 const { buildEventUrl } = require('../utils/eventUrl');
@@ -10,12 +11,27 @@ const { isEventOver, isRegistrationClosed, REGISTRATION_CLOSED_MESSAGE } = requi
 const { isRegistrationBlocked } = require('../middleware/maintenance');
 const { MODAL_MAX_FIELDS, getFormFields, fitsIntoDiscordModal, getModalFieldLimit } = require('../utils/formFields');
 const { getSlots, findSlot, formatSlotLabel } = require('../utils/slotService');
+const { loadMemberEvent, departureTitle } = require('./memberEvents');
 const { getUserRoles } = require('./guild');
 const { buildRegistrationModal, buildSlotModal, readAltSlotIds, buildRegisteredSlotReply, parseModalAnswers } = require('./registrationModal');
 const { canRegisterViaDiscord } = require('./messages');
 
 // Registrations that are currently being processed -> guards against double clicks
 const pendingDiscordRegistrations = new Set();
+
+async function warnBeforeJoining(interaction, event, eventId, slotId) {
+    const conflicts = await bookingConflicts(eventId, event, interaction.user.id);
+    if (!conflicts.length) return false;
+    const names = conflicts.map(row => '„' + row.title + '“').join(', ').slice(0, 1700);
+    const button = new ButtonBuilder().setStyle(ButtonStyle.Primary).setLabel('Trotzdem fortfahren')
+        .setCustomId('event_continue:' + eventId + (slotId ? ':' + slotId : ''));
+    await interaction.reply({
+        content: `Dieser Termin überschneidet sich mit deiner Zusage für ${names}.`,
+        components: [new ActionRowBuilder().addComponents(button)],
+        allowedMentions: { parse: [] }, flags: MessageFlags.Ephemeral
+    });
+    return true;
+}
 
 /**
  * Read the Discord role IDs of the interacting member.
@@ -116,14 +132,7 @@ async function checkRegistrationConditions({ event, eventId, userId, roleIds }) 
         return 'Du bist bereits für dieses Event registriert.';
     }
 
-    if (event.accessMode === 'role-required' && Array.isArray(event.requiredRoles) && event.requiredRoles.length > 0) {
-        const hasRole = event.requiredRoles.some(roleId => roleIds.includes(roleId));
-        if (!hasRole) {
-            return 'Du hast nicht die erforderliche Rolle für dieses Event.';
-        }
-    }
-
-    return null;
+    return require('../utils/eventRequirements').eligibilityError(event, { id: userId, roles: roleIds });
 }
 
 /**
@@ -213,15 +222,14 @@ async function completeDiscordRegistration(interaction, { eventId, event, roleId
  * @param {string} eventId -> The event document ID from the custom ID.
  * @returns {Promise<void>} -> Resolves once the interaction was answered.
  */
-async function handleEventRegisterButton(interaction, eventId) {
+async function handleEventRegisterButton(interaction, eventId, continued = false) {
     debugLog('bot.registerButton', { eventId, userId: interaction.user.id });
 
-    const eventSnap = await getDoc(doc(db, 'events', eventId));
-    if (!eventSnap.exists()) {
+    const event = await loadMemberEvent(eventId);
+    if (!event) {
         return interaction.reply({ content: '❌ Event nicht gefunden.', flags: MessageFlags.Ephemeral });
     }
 
-    const event = eventSnap.data();
     const roleIds = await resolveInteractionRoles(interaction);
     const conditionError = await checkRegistrationConditions({ event, eventId, userId: interaction.user.id, roleIds });
 
@@ -229,6 +237,7 @@ async function handleEventRegisterButton(interaction, eventId) {
         return interaction.reply({ content: `❌ ${conditionError}`, flags: MessageFlags.Ephemeral });
     }
 
+    if (!continued && await warnBeforeJoining(interaction, event, eventId)) return;
     const formFields = getFormFields(event);
 
     if (formFields.length > 0) {
@@ -255,12 +264,10 @@ async function handleEventRegisterButton(interaction, eventId) {
 async function handleEventRegisterModal(interaction, eventId) {
     debugLog('bot.registerModal', { eventId, userId: interaction.user.id });
 
-    const eventSnap = await getDoc(doc(db, 'events', eventId));
-    if (!eventSnap.exists()) {
+    const event = await loadMemberEvent(eventId);
+    if (!event) {
         return interaction.reply({ content: '❌ Event nicht gefunden.', flags: MessageFlags.Ephemeral });
     }
-
-    const event = eventSnap.data();
 
     if (isEventOver(event)) {
         return interaction.reply({ content: 'Das Event ist schon vorbei.', flags: MessageFlags.Ephemeral });
@@ -327,14 +334,13 @@ async function replyWithFailure(interaction, content = '❌ Fehler bei der Anmel
  * @param {string} slotId -> The clicked slot.
  * @returns {Promise<void>}
  */
-async function handleEventSlotButton(interaction, eventId, slotId) {
+async function handleEventSlotButton(interaction, eventId, slotId, continued = false) {
     debugLog('bot.slotButton', { eventId, slotId, userId: interaction.user.id });
 
-    const eventSnap = await getDoc(doc(db, 'events', eventId));
-    if (!eventSnap.exists()) {
+    const event = await loadMemberEvent(eventId);
+    if (!event) {
         return interaction.reply({ content: '❌ Event nicht gefunden.', flags: MessageFlags.Ephemeral });
     }
-    const event = eventSnap.data();
     const slot = findSlot(getSlots(event), slotId);
     if (!slot) {
         return interaction.reply({
@@ -356,6 +362,7 @@ async function handleEventSlotButton(interaction, eventId, slotId) {
         return interaction.reply({ content: `❌ ${conditionError}`, flags: MessageFlags.Ephemeral });
     }
 
+    if (!continued && await warnBeforeJoining(interaction, event, eventId, slotId)) return;
     const needsModal = getFormFields(event).length > 0 || getSlots(event).length > 1;
     if (needsModal) {
         if (!fitsIntoDiscordModal(event)) {
@@ -382,11 +389,10 @@ async function handleEventSlotButton(interaction, eventId, slotId) {
 async function handleEventSlotModal(interaction, eventId, slotId) {
     debugLog('bot.slotModal', { eventId, slotId, userId: interaction.user.id });
 
-    const eventSnap = await getDoc(doc(db, 'events', eventId));
-    if (!eventSnap.exists()) {
+    const event = await loadMemberEvent(eventId);
+    if (!event) {
         return interaction.reply({ content: '❌ Event nicht gefunden.', flags: MessageFlags.Ephemeral });
     }
-    const event = eventSnap.data();
 
     if (isEventOver(event)) {
         return interaction.reply({ content: 'Das Event ist schon vorbei.', flags: MessageFlags.Ephemeral });
@@ -456,7 +462,7 @@ async function handleSlotLeaveButton(interaction, eventId) {
     await interaction.deferUpdate();
     const { unregisterUserFromEvent } = require('../utils/registrationService');
     const result = await unregisterUserFromEvent({ eventId, userId: interaction.user.id });
-    const title = result.event && result.event.title ? result.event.title : 'dem Event';
+    const title = departureTitle(result.event);
     await interaction.editReply({
         content: result.ok ? `✅ Du wurdest von **${title}** abgemeldet.` : `❌ ${result.error}`,
         components: []

@@ -27,10 +27,49 @@ const round = (extra = {}) => ({
     ...extra
 });
 
+test('board filters intersect game, platform, language and style and exclude expired games', async () => {
+    const { mod } = await load('board.js');
+    const matches = g => mod.matchesRound(g, { term: 'portal', platform: 'pc', language: 'Deutsch', style: 'Casual' }, NOW);
+    const game = round({ platform: 'PC', language: 'Deutsch', style: 'Casual' });
+    assert.ok(matches(game));
+    for (const change of [{ game: 'Dota' }, { platform: 'PS5' }, { language: 'Englisch' }, { style: 'Competitive' },
+        { end: new Date(NOW).toISOString() }]) assert.equal(matches({ ...game, ...change }), false);
+    assert.ok(mod.matchesRound(round(), {}, NOW));
+});
+
+test('approved artwork has an escaped alt, unsafe ids and old presets fall back to their icon', async () => {
+    const { mod, helpers } = await load('board.js');
+    const image = { id: '3579609c-20a0-4c8f-b293-27af2b9ec333', alt: '"<Titel>' };
+    const card = properties => mod.gameCard(round(properties), { user: { id: 'x' }, helpers, now: NOW, preset: { icon: 'dice-1' } });
+    assert.match(card({ cover: image, banner: image }), /src="\/api\/site\/media\/3579609c-20a0-4c8f-b293-27af2b9ec333/);
+    assert.match(card({ cover: image }), /&lt;Titel&gt;/);
+    assert.doesNotMatch(card({ cover: { id: 'https://evil.example' } }), /evil.example/);
+    assert.match(card({}), /bi-dice-1/);
+});
+
+test('the game finder uses the common heading, back buttons and disclosure controls', async () => {
+    const { mod, helpers } = await load('views.js');
+    const markup = mod.layout({ ...mod.kit(helpers.escapeHtml), admin: true });
+    assert.match(markup, /<header class="[^"]*page-heading/);
+    assert.match(markup, /class="glass-card card-padded sg-box/);
+    assert.doesNotMatch(markup, /class="card sg-box/);
+    for (const action of ['back', 'backAdmin', 'backPreset']) {
+        const back = markup.match(new RegExp('<button[^>]*data-action="' + action + '"[^>]*>[^]*?</button>'))?.[0];
+        assert.match(back, /class="btn btn-back"/);
+        assert.match(back, /bi-arrow-left[^>]+aria-hidden="true"/);
+    }
+    assert.match(markup, /class="[^"]*disclosure-toggle[^"]*"[^>]*data-action="more"/);
+    assert.match(markup, /class="[^"]*disclosure-toggle[^"]*" id="sg-icon-toggle"/);
+    for (const [summary] of markup.matchAll(/<summary>[^]*?<\/summary>/g)) {
+        assert.doesNotMatch(summary, /bi-chevron|bi-caret/);
+    }
+});
+
 test('a card offers one main action per role', async () => {
     const { mod, helpers } = await load('board.js');
     const card = (user, g = round()) => mod.gameCard(g, { user, helpers, now: NOW });
     const guest = card({ id: 'x' });
+    assert.match(guest, /class="glass-card card-padded sg-box sg-game/);
     assert.match(guest, /data-action="join"[^>]*>Beitreten</);
     assert.doesNotMatch(guest, /data-action="(manage|leave)"/);
     assert.match(card({ id: 'x' }, round({ start: new Date(NOW + 3600000).toISOString() })), /data-action="join"[^>]*>Voranmelden</);
@@ -52,6 +91,9 @@ test('card details list facts, players with avatars and stay closed until opened
     const closed = mod.gameCard(round(), { user: { id: 'x' }, helpers, now: NOW });
     assert.match(closed, /class="sg-tools" hidden/);
     assert.match(closed, /aria-expanded="false"/);
+    assert.match(closed, /class="[^"]*disclosure-toggle[^"]*"[^>]*data-action="details"[^>]*aria-controls="sg-tools-g1"/);
+    assert.match(closed, /id="sg-tools-g1"/);
+    assert.doesNotMatch(closed, /bi-chevron-down/);
     const open = mod.gameCard(round(), { user: { id: 'x' }, helpers, now: NOW, open: true });
     assert.doesNotMatch(open, /class="sg-tools" hidden/);
     assert.match(open, /Rang · Gold/);

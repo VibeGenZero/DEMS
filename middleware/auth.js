@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const { isDemsAdmin } = require('../utils/adminAccess');
+const { getEffectivePermissions } = require('../utils/permissions');
 
 /**
  * Middleware: Require authenticated user
@@ -29,6 +30,25 @@ function requireAdmin(req, res, next) {
     }
 
     next();
+}
+
+/** Guard one delegated task after createRoleRefresh. System routes still use requireAdmin. */
+function requirePermission(key) {
+    return async (req, res, next) => {
+        const user = req.session?.user;
+        if (!user) return res.status(401).json({ error: 'Nicht eingeloggt.' });
+
+        try {
+            const permissions = await getEffectivePermissions(user);
+            if (!permissions.includes(key)) {
+                return res.status(403).json({ error: 'Keine Berechtigung für diese Aktion.' });
+            }
+        } catch (err) {
+            console.error('Permission check failed:', err.message);
+            return res.status(500).json({ error: 'Berechtigungen konnten nicht geprüft werden.' });
+        }
+        next();
+    };
 }
 
 const ROLE_REFRESH_MS = 5 * 60 * 1000;
@@ -70,8 +90,9 @@ function createRoleRefresh({ fetchMemberRoleIds, getAdminRoleId = () => process.
 
         const result = await lookup(user.id);
         if (result) {
-            user.roles = result.isMember ? result.roleIds : [];
-            user.isAdmin = result.isMember && isDemsAdmin({
+            user.isMember = result.isMember === true;
+            user.roles = user.isMember ? result.roleIds : [];
+            user.isAdmin = user.isMember && isDemsAdmin({
                 roleIds: user.roles,
                 isAdministrator: result.isAdministrator === true,
                 adminRoleId: getAdminRoleId()
@@ -83,6 +104,18 @@ function createRoleRefresh({ fetchMemberRoleIds, getAdminRoleId = () => process.
         }
         next();
     };
+}
+
+/** Only a confirmed departure invalidates a login. Keep legacy sessions and outage retries. */
+function endDepartedSession(req, res, next) {
+    if (req.session?.user?.isMember !== false) return next();
+    req.session.regenerate(err => {
+        if (err) return res.status(500).json({ error: 'Die Sitzung konnte nicht beendet werden.' });
+        res.clearCookie('dems-browser');
+        res.clearCookie('connect.sid');
+        res.clearCookie('XSRF-TOKEN');
+        next();
+    });
 }
 
 /**
@@ -124,11 +157,13 @@ function startUserSession(req, user) {
     return new Promise((resolve, reject) => {
         req.session.regenerate(err => {
             if (err) return reject(err);
-            req.session.user = user;
+            // Both the Discord callback and the mock persona login verified membership.
+            req.session.user = { ...user, isMember: true };
+            req.session.device = require('../utils/sessionStore').deviceType(req.headers?.['user-agent']);
             req.session.csrfToken = createCsrfToken();
             req.session.save(saveErr => (saveErr ? reject(saveErr) : resolve()));
         });
     });
 }
 
-module.exports = { requireAuth, requireAdmin, createRoleRefresh, safeEqual, createCsrfToken, startUserSession };
+module.exports = { requireAuth, requireAdmin, requirePermission, createRoleRefresh, endDepartedSession, safeEqual, createCsrfToken, startUserSession };

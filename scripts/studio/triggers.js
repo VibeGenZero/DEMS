@@ -139,6 +139,10 @@ function createTriggers({ childPort, baseUrl } = {}) {
   }
 
   const ACTIONS = {
+    async plugins() {
+      const { actions } = await admin('GET', '/api/admin/plugins/actions');
+      return actions.length ? 'Verfügbar: ' + actions.map(row => row.title).join(', ') : 'Keine Plugin-Aktionen verfügbar.';
+    },
     async create() {
       const now = Date.now();
       const created = await admin('POST', '/api/admin/events', {
@@ -184,7 +188,7 @@ function createTriggers({ childPort, baseUrl } = {}) {
   return {
     async run(action) {
       if (typeof action !== 'string' || !Object.hasOwn(ACTIONS, action)) throw new StudioError('Unbekannte Aktion.', 400);
-      const target = action === 'create' ? null : current();
+      const target = ['create', 'plugins'].includes(action) ? null : current();
       const message = await ACTIONS[action]();
       const id = action === 'create' ? eventId : target;
       return id ? { ok: true, eventId: id, message } : { ok: true, message };

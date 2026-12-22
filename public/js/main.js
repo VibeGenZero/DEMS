@@ -45,6 +45,8 @@ import './events/slots.js';
 import './pages/debug.js';
 import './pages/debug-components.js';
 import './pages/discord-guide.js';
+import './pages/home.js';
+import './pages/inbox.js';
 import './pages/setup.js';
 import './pages/privacy.js';
 import './pages/profile-view.js';
@@ -54,8 +56,10 @@ import './pages/profile.js';
 import './polls/admin.js';
 import './polls/polls.js';
 import { initActions } from './core/actions.js';
+import { initCommands } from './core/commands.js';
 import { finishLoading, runBootAnimation } from './core/boot.js';
 import { initDialogMotion } from './core/motion.js';
+import { initMobileNavigation } from './core/mobile-navigation.js';
 import { initTabGlider } from './core/tab-glider.js';
 import { initTheme, onThemeChange } from './core/theme.js';
 import { refreshStyleguideTokens } from './pages/debug.js';
@@ -71,6 +75,8 @@ document.addEventListener('DOMContentLoaded', () => {
     onThemeChange(refreshStyleguideTokens);
     initTheme();
     initDialogMotion(document);
+    initCommands();
+    initMobileNavigation();
     initCardFlight(document);
     initTabGlider(document);
     // A new privacy policy during the visit reopens the consent dialog (#138)

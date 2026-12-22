@@ -3,11 +3,23 @@
  */
 import { state } from '../core/state.js';
 import { registerActions } from '../core/actions.js';
-import { escapeHtml, showToast } from '../core/ui.js';
+import { escapeHtml, showToast, showConfirmDialog } from '../core/ui.js';
 import { showEventDetail } from './detail.js';
 import { fadeOutRegistration, pressButton, sidebarTaken } from './detail-motion.js';
 import { eventHasSlots } from './slots.js';
 
+async function proceedDespiteOverlap(id) {
+    try {
+        const res = await fetch('/api/events/' + encodeURIComponent(id) + '/conflicts');
+        if (!res.ok) throw new Error('conflict check failed');
+        const { conflicts } = await res.json();
+        if (!conflicts.length) return true;
+        const titles = conflicts.map(item => '„' + item.title + '“').join(', ');
+        return showConfirmDialog(`Der Termin überschneidet sich mit deiner Zusage für ${titles}. Trotzdem anmelden?`, 'Trotzdem anmelden', { danger: false });
+    } catch {
+        return showConfirmDialog('Deine Termine konnten nicht verglichen werden. Trotzdem anmelden?', 'Fortfahren', { danger: false });
+    }
+}
 
 /**
  * Send the registration form of the event page.
@@ -55,6 +67,12 @@ export async function submitRegistration(eventId, event, btnId, formContainerId,
         return;
     }
 
+    if (!tentative && event.startDate) {
+        btn.disabled = true;
+        const proceed = await proceedDespiteOverlap(eventId);
+        btn.disabled = false;
+        if (!proceed || (state.detailEventId && state.detailEventId !== eventId)) return;
+    }
     pressButton(btn);
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Wird gesendet...';

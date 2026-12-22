@@ -43,3 +43,6 @@ loadtest/results/
 
 # Landing page: local only, not part of the repo (spec: docs/superpowers/specs/2026-11-08-landing-page-design.md)
 landing/
+
+# Local Markdown copies of the private DEMS 4.0 project tickets
+/tickets-4.0/

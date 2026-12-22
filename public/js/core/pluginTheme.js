@@ -8,6 +8,7 @@ import { showElement, toggleElement } from './ui.js';
 
 let previewVersion = 0;
 let reloadVersion = 0;
+let previewActive = false;
 
 /**
  * Whether the `?design=standard` escape hatch disabled custom themes on boot.
@@ -18,9 +19,31 @@ export function isStandardDesign() {
     return document.documentElement.getAttribute('data-design') === 'standard';
 }
 
+/** An empty, disabled or inaccessible sheet leaves the built-in MiniPage templates intact. */
+export function hasThemeStyles() {
+    if (isStandardDesign()) return false;
+    const link = document.getElementById('custom-theme');
+    try {
+        return Boolean(link && !link.disabled && link.sheet?.cssRules?.length);
+    } catch {
+        return false;
+    }
+}
+
+/** Re-evaluate the preview when a tab switches between draft and published styles. */
+export function onThemeLoad(update) {
+    const link = document.getElementById('custom-theme');
+    link?.addEventListener?.('load', update);
+    link?.addEventListener?.('error', update);
+    return () => {
+        link?.removeEventListener?.('load', update);
+        link?.removeEventListener?.('error', update);
+    };
+}
+
 function setThemeHref(href) {
     const link = document.getElementById('custom-theme');
-    if (!link) return;
+    if (!link || isStandardDesign()) return;
     link.href = href;
     link.setAttribute?.('href', href);
 }
@@ -33,6 +56,7 @@ function setThemeHref(href) {
  */
 export function showThemePreview() {
     if (isStandardDesign()) return;
+    previewActive = true;
     previewVersion += 1;
     setThemeHref(`/theme-preview.css?v=${previewVersion}`);
     const bar = document.getElementById('design-preview-bar');
@@ -45,6 +69,7 @@ export function showThemePreview() {
  * @returns {void}
  */
 export function hideThemePreview() {
+    previewActive = false;
     setThemeHref('/theme.css');
     const bar = document.getElementById('design-preview-bar');
     if (bar) toggleElement(bar, false);
@@ -64,7 +89,7 @@ export function reloadTheme() {
  * Build `ui.theme` for a plugin.
  *
  * @param {string[]} permissions -> Granted permissions of the plugin.
- * @returns {Readonly<{ showPreview(): void, hidePreview(): void, reload(): void, isStandardMode(): boolean }>}
+ * @returns {Readonly<{ showPreview(options?: { refreshOnly?: boolean }): void, hidePreview(): void, reload(): void, isStandardMode(): boolean }>}
  */
 export function createThemeUi(permissions) {
     const hasTheme = Array.isArray(permissions) && permissions.includes('theme');
@@ -72,12 +97,12 @@ export function createThemeUi(permissions) {
         if (!hasTheme) throw new Error('ui.theme needs the permission theme');
     };
     return Object.freeze({
-        showPreview() {
+        showPreview({ refreshOnly = false } = {}) {
             requirePerm();
             if (!state.currentUser || !state.currentUser.isAdmin) {
                 throw new Error('ui.theme is for admins only');
             }
-            showThemePreview();
+            if (!refreshOnly || previewActive) showThemePreview();
         },
         hidePreview() {
             requirePerm();

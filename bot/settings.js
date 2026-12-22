@@ -5,7 +5,7 @@
 const { ActivityType } = require('discord.js');
 const { db, collection, doc, getDocs, setDoc, query, where } = require('../firebaseAdmin');
 const { loadBotSettings, rememberBotSettings } = require('../utils/botSettings');
-const { isEventOver } = require('../utils/eventListing');
+const { isEventOver, isHiddenEvent } = require('../utils/eventListing');
 const { state } = require('./client');
 const { isReminderSchedulerRunning } = require('./scheduler');
 
@@ -88,8 +88,7 @@ async function buildActivityVariables() {
     try {
         const q = query(collection(db, 'events'), where('status', '==', 'active'));
         const snapshot = await getDocs(q);
-        const events = [];
-        snapshot.forEach(d => events.push({ id: d.id, ...d.data() }));
+        const events = snapshot.docs.map(d => ({ ...d.data(), id: d.id })).filter(event => !isHiddenEvent(event));
 
         // Sort by startDate ascending (soonest first)
         const now = new Date();
@@ -168,8 +167,7 @@ async function applyBotSettings() {
                 const now = new Date();
                 const q = query(collection(db, 'events'), where('status', '==', 'active'));
                 const snapshot = await getDocs(q);
-                const events = [];
-                snapshot.forEach(d => events.push({ id: d.id, ...d.data() }));
+                const events = snapshot.docs.map(d => d.data()).filter(event => !isHiddenEvent(event));
 
                 // Same end rule as the event overview (utils/eventListing.js)
                 const running = events.some(e => e.startDate && new Date(e.startDate) <= now && !isEventOver(e, now));

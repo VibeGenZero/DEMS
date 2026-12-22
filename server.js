@@ -22,7 +22,7 @@ const { startArchiveScheduler, stopArchiveScheduler } = require('./utils/eventAr
 const { serviceMonitor, startServiceMonitor } = require('./utils/serviceStatus');
 const { startOfferScheduler, stopOfferScheduler } = require('./utils/waitlistOffers');
 const { startUpdateCheck, stopUpdateCheck } = require('./utils/updateCheck');
-const { createCsrfToken, createRoleRefresh } = require('./middleware/auth');
+const { createCsrfToken, createRoleRefresh, endDepartedSession } = require('./middleware/auth');
 const { createApiLimiter } = require('./middleware/rateLimits');
 const { sharedSessionStore } = require('./utils/sessionStore');
 const store = require('./firebaseAdmin');
@@ -113,11 +113,14 @@ const authLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     max: 30,
     message: { error: 'Zu viele Login-Versuche.' },
-    skip: () => IS_MOCK_MODE
+    // Session probes from several visible tabs must not consume the login allowance.
+    skip: req => IS_MOCK_MODE || req.path === '/session'
 });
 app.use('/auth/', authLimiter);
 
 // ── Uploaded banners (W-12) ─────────────────────────────────────────────
+app.use(require('./routes/communityApp'));
+
 // Public and read-only (Discord fetches them for embeds); before the session
 // middleware so an image request creates no session. Only `<uuid>.<ext>` names.
 app.use('/uploads/banners',
@@ -161,26 +164,10 @@ function createSessionMiddleware() {
 app.use((req, res, next) => sessionMiddleware(req, res, next));
 // Per logged-in user, else per IP; dev mock mode: frequent reloads while developing must not hit the limit
 app.use('/api/', createApiLimiter({ skip: IS_MOCK_MODE }));
+app.use('/auth/session', createApiLimiter({ skip: IS_MOCK_MODE }));
 
 // ── CSRF Protection (Double-Submit Cookie) ──────────────────────────────
-// Generate a CSRF token per session and validate on mutating requests
 app.use((req, res, next) => {
-    // The token is minted only where the SPA asks for it (and at login, startUserSession):
-    // sessions are stored in the database, so minting it on every cookie-less request
-    // (pages, assets, crawlers) would write a session document each time
-    if (req.session && !req.session.csrfToken && req.method === 'GET' && req.path === '/api/csrf-token') {
-        req.session.csrfToken = createCsrfToken();
-    }
-
-    // Expose token via a dedicated endpoint and in a cookie
-    if (req.session && req.session.csrfToken) {
-        res.cookie('XSRF-TOKEN', req.session.csrfToken, {
-            httpOnly: false, // JS needs to read it
-            sameSite: 'strict',
-            secure: IS_PRODUCTION
-        });
-    }
-
     // Validate on mutating requests to /api/ and /auth/ (logout)
     if (['POST', 'PUT', 'DELETE', 'PATCH'].includes(req.method) && isApiOrAuthPath(req)) {
         const token = req.headers['x-csrf-token'] || req.headers['x-xsrf-token'];
@@ -210,16 +197,44 @@ if (IS_MOCK_MODE) {
 // Roles and admin right of logged-in users are re-read from Discord at most every
 // 5 minutes (after static files, so assets never wait for Discord)
 app.use(createRoleRefresh({ fetchMemberRoleIds }));
+app.use(endDepartedSession);
+// Set cookies only for the surviving session. Static responses must not
+// overwrite a new login's token with one from an earlier request.
+app.use((req, res, next) => {
+    // The token is minted only where the SPA asks for it (and at login, startUserSession):
+    // sessions are stored in the database, so minting it on every cookie-less request
+    // (pages, assets, crawlers) would write a session document each time
+    if (req.session && !req.session.csrfToken && req.method === 'GET' && req.path === '/api/csrf-token') {
+        req.session.csrfToken = createCsrfToken();
+    }
+
+    // Expose token via a dedicated endpoint and in a cookie
+    if (req.session && req.session.csrfToken) {
+        res.cookie('XSRF-TOKEN', req.session.csrfToken, {
+            httpOnly: false, // JS needs to read it
+            sameSite: 'strict',
+            secure: IS_PRODUCTION
+        });
+    }
+
+    next();
+});
+app.use('/api', (req, res, next) => {
+    if (req.session?.user && req.path !== '/status') {
+        sharedSessionStore().recordActivity(req.sessionID).catch(() => {});
+    }
+    next();
+});
 
 // ── Debug HTTP logging ───────────────────────────────────────────────────
 if (IS_DEBUG) {
     app.use((req, res, next) => {
         const start = Date.now();
-        const sensitiveFields = ['password', 'token', 'secret', 'key', 'csrftoken'];
+        const sensitiveFields = ['password', 'token', 'secret', 'key', 'csrftoken', 'code', 'checkincode', 'subscription', 'endpoint', 'p256dh', 'auth', 'keys'];
 
         // Sanitize body for logging
         let safeBody = null;
-        if (req.body && Object.keys(req.body).length) {
+        if (!req.path.startsWith('/api/user/push') && req.body && Object.keys(req.body).length) {
             safeBody = Object.fromEntries(
                 Object.entries(req.body).map(([k, v]) =>
                     [k, sensitiveFields.includes(k.toLowerCase()) ? '[REDACTED]' : v]
@@ -270,7 +285,18 @@ if (IS_MOCK_MODE) app.use('/api/dev', require('./dev/devRoutes'));
 app.use('/auth', require('./routes/auth'));
 app.use('/api/events', require('./routes/eventAsk'));
 app.use('/api/events', require('./routes/events'));
+app.use('/api/management', require('./routes/management'));
+app.use('/api/event-management', require('./routes/eventManagement'));
+app.use('/api/event-reports', require('./routes/eventReports').router);
 app.use('/api/polls', require('./routes/polls'));
+app.use('/api/community', require('./routes/community'));
+app.use('/api/site/media', require('./routes/siteMedia'));
+app.use('/api/site/design', require('./routes/siteDesign'));
+require('./utils/communityPosts').onPostPublished(({ post, previous }) => {
+    if (post?.scope === 'public' || previous?.scope === 'public') require('./utils/siteSignals').signalSite();
+});
+app.use('/api/site/editor', require('./routes/siteEditor'));
+app.use('/api/site', require('./routes/site'));
 app.use('/api/admin', require('./routes/admin'));
 app.use('/api/user', require('./routes/user'));
 // Plugin client list + plugin routes, behind the same session, CSRF and privacy chain as the core
@@ -378,6 +404,8 @@ let server = null;
 
 async function start() {
     await store.ready();
+    // Only an explicitly verified, maintenance-gated pending recovery can run here.
+    await require('./utils/backups').backups().restoreOnStartup();
     await runMigrations(store);
     // Stored configuration (setup wizard, admin "System" view) fills what .env leaves empty
     const loaded = await loadSystemConfig();
@@ -399,17 +427,28 @@ async function start() {
     // Setup mode: no Discord values yet -> the wizard runs, the PIN goes to the log
     await initSetupState({ mockMode: IS_MOCK_MODE });
 
-    const onListen = (err) => {
+    const onListen = async (err) => {
         // Express 5 hands listen errors (e.g. EADDRINUSE) to this callback instead
         // of crashing -> exit so a supervisor like Docker can restart the process.
         if (err) {
             console.error(`❌ Server konnte nicht auf Port ${PORT} starten:`, err.message);
             process.exit(1);
         }
-        console.log(`\n🌐 DEMS Server running at http://localhost:${PORT}\n`);
+        const port = server.address().port;
+        if (PORT === '0' && IS_MOCK_MODE && process.env.BASE_URL === 'http://localhost:0') {
+            process.env.BASE_URL = `http://localhost:${port}`;
+            try {
+                await require('./dev/seed').resolveBannerPort(port);
+            } catch (error) {
+                console.error('Die lokalen Testbanner konnten nicht eingerichtet werden.', error.message);
+                process.exit(1);
+            }
+        }
+        console.log(`\n🌐 DEMS Server running at http://localhost:${port}\n`);
+        if (PORT === '0' && process.connected) process.send({ type: 'dems-listening', port });
     };
-    // The plugin studio's child listens on 127.0.0.1 only; every other mode keeps the default address
-    const listenAddress = listenHost();
+    // Studio previews and servers asking the OS for an ephemeral port stay local.
+    const listenAddress = PORT === '0' ? '127.0.0.1' : listenHost();
     server = listenAddress ? app.listen(PORT, listenAddress, onListen) : app.listen(PORT, onListen);
 
     // Start Discord bot
@@ -417,17 +456,24 @@ async function start() {
 
     // Watch Discord, bot, database and AI (every minute; members and admins see problems)
     startServiceMonitor();
+    require('./utils/storageMonitor').storageMonitor.start();
+    require('./utils/backups').startBackups();
 
     // Start reminder scheduler (checks every 5 min)
     startReminderScheduler();
+    whenBotSettled().then(() => require('./utils/automationRuns').startAutomations());
     startPollScheduler();
+    require('./utils/newsMirror').startNewsMirror(undefined, whenBotSettled());
+    require('./utils/communityPosts').startPostScheduler(whenBotSettled());
     // Archives events a day after their end; the first run catches up after a pause and
     // waits for the bot, so the Discord announcements of archived events get refreshed (W-01)
     startArchiveScheduler({ waitFor: whenBotSettled() });
+    require('./utils/eventPublication').startPublicationScheduler(whenBotSettled());
     // Waitlist offers that were not confirmed in time go to the next member (B-15)
     startOfferScheduler({ waitFor: whenBotSettled() });
     // Tells admins about a newer DEMS release (GitHub releases, every 12 h; off in mock mode)
     startUpdateCheck({ mockMode: IS_MOCK_MODE });
+    require('./utils/webPush').startPushDelivery();
     // AI usage counters are kept 90 days: prune at start, then every 6 h like expired sessions
     const pruneAiUsage = () => pruneUsage().catch((err) => console.error('KI-Nutzung konnte nicht bereinigt werden:', err.message));
     pruneAiUsage();
@@ -450,9 +496,12 @@ function gracefulShutdown(signal) {
         stopBot();
         stopPollScheduler();
         stopArchiveScheduler();
+        require('./utils/eventPublication').stopPublicationScheduler();
         stopOfferScheduler();
         stopUpdateCheck();
         serviceMonitor().stop();
+        require('./utils/automationRuns').stopAutomations();
+        require('./utils/storageMonitor').storageMonitor.stop();
         await store.close().catch((err) => console.error('⚠️ Datenbank konnte nicht sauber geschlossen werden:', err.message));
         console.log('✅ Bot, Scheduler & Datenbank gestoppt. Auf Wiedersehen!');
         process.exit(0);

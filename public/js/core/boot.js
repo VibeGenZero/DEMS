@@ -2,18 +2,26 @@
  * Boot screen start (the dots live in boot-dots.js), CSRF token, server info
  * and the startup sequence (finishLoading).
  */
+import { startCommunityApp } from './community-app.js';
 import { state } from './state.js';
+import { animateTo, prefersReducedMotion } from './motion.js';
 import { chooseBootText, playBootDots, readCachedBootText, writeCachedBootText } from './boot-dots.js';
+import { watchManagementAccess } from '../admin/management.js';
 import { checkMaintenanceStatus } from '../admin/maintenance.js';
 import { checkAuth } from './auth.js';
 import { handleRoute, restorePendingRoute } from './router.js';
+import { startInbox } from '../pages/inbox.js';
 import { getErrorMessage, showError, showToast } from './ui.js';
 import { avatar } from './components.js';
+import { verifyBrowserSession, watchBrowserSession } from './session.js';
 import { installRateLimitNotice } from './rate-limit-notice.js';
 import { startServiceStatus } from './service-status.js';
 import { checkSetupMode } from '../pages/setup.js';
 import { loadPrivacyLinks, settlePrivacyConsent } from '../pages/privacy.js';
+import { loadMiniPage, watchMiniPageSession } from '../pages/minipage.js';
 
+
+let bootServerInfo;
 
 /**
  * Boot screen (design 2026-12-01): asks the server for the boot text right away
@@ -21,21 +29,21 @@ import { loadPrivacyLinks, settlePrivacyConsent } from '../pages/privacy.js';
  * out and finishLoading() starts the app.
  */
 export function runBootAnimation() {
-    const textPromise = fetch('/api/server-info')
+    bootServerInfo = fetch('/api/server-info')
         .then(res => (res.ok ? res.json() : null))
-        .catch(() => null)
-        .then(answer => {
-            const text = chooseBootText(answer, readCachedBootText());
-            writeCachedBootText(text);
-            return text;
-        });
+        .catch(() => null);
+    const textPromise = bootServerInfo.then(answer => {
+        const text = chooseBootText(answer, readCachedBootText());
+        writeCachedBootText(text);
+        return text;
+    });
     playBootDots({
         canvas: document.getElementById('boot-canvas'),
         subtitle: document.getElementById('boot-subtitle'),
         title: document.getElementById('boot-title'),
         textPromise,
-        reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
-        onDone: () => gsap.to('#loading-screen', { opacity: 0, duration: 0.5, ease: 'power2.inOut', onComplete: finishLoading })
+        reducedMotion: prefersReducedMotion(),
+        onDone: () => animateTo('#loading-screen', { opacity: 0, duration: 0.5, ease: 'power2.inOut', onComplete: finishLoading })
     });
 }
 
@@ -80,9 +88,14 @@ export async function refreshAiInfo() {
 
 export async function loadServerInfo() {
     try {
-        const res = await fetch('/api/server-info');
-        if (res.status === 429) return;
-        const data = await res.json();
+        const initial = bootServerInfo;
+        bootServerInfo = undefined;
+        let data = await initial;
+        if (!data) {
+            const res = await fetch('/api/server-info');
+            if (res.status === 429) return;
+            data = await res.json();
+        }
         if (window.VERBOSE_LOG) console.log('[VERBOSE] GET /api/server-info', data);
         state.serverName = data.serverName || 'DEMS';
         state.serverIconUrl = data.iconUrl || null;
@@ -93,7 +106,7 @@ export async function loadServerInfo() {
         // Dev mock mode only: the dev panel (public/js/dev/panel.js) is loaded on demand
         if (data.devMock === true) import('../dev/panel.js').then(module => module.initDevPanel()).catch(err => console.error('Dev-Panel konnte nicht geladen werden', err));
         if (!window.DEBUG_MODE) {
-            localStorage.removeItem('dems_verbose_log');
+            try { localStorage.removeItem('dems_verbose_log'); } catch { /* blocked storage */ }
             window.VERBOSE_LOG = false;
         }
         updateServerNameInUI();
@@ -153,7 +166,7 @@ export async function finishLoading() {
     document.getElementById('app').style.display = 'block';
 
     // A refused request of the general limiter says how long to wait
-    installRateLimitNotice();
+    installRateLimitNotice(verifyBrowserSession);
     await fetchCSRFToken();
     await loadServerInfo();
     // A fresh installation shows the setup wizard instead of login and router (#138)
@@ -169,7 +182,15 @@ export async function finishLoading() {
     await checkAuth();
     // A policy the member has not accepted: only the consent dialog until they do (#138)
     await settlePrivacyConsent();
+    startCommunityApp();
+    if (state.currentUser) startInbox();
     await checkMaintenanceStatus();
+    if (state.currentUser) {
+        watchMiniPageSession();
+        watchBrowserSession();
+        watchManagementAccess();
+    }
+    else loadMiniPage();
     // Login notice and banner when Discord, bot, database or AI have a problem
     startServiceStatus();
     restorePendingRoute();

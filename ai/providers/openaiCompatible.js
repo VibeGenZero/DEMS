@@ -72,7 +72,7 @@ function create({ baseUrl, apiKey, model, fetchImpl = fetch }) {
         try {
             const response = await post(body, { combined: call.signal, signal });
             call.responded();
-            const result = onToken ? await readStream(response, onToken, call.touch) : await readPlain(response);
+            const result = onToken ? await readStream(response, onToken, call) : await readPlain(response);
             if (!result.text.trim()) throw new AiError('empty_answer');
             return result;
         } catch (err) {
@@ -117,10 +117,10 @@ async function readPlain(response) {
     return { text: typeof content === 'string' ? content : '', usage: usageOf(json.usage) };
 }
 
-async function readStream(response, onToken, touch) {
+async function readStream(response, onToken, { touch, signal }) {
     let text = '';
     let usage = usageOf(null);
-    for await (const evt of readServerSentEvents(response)) {
+    for await (const evt of readServerSentEvents(response, signal)) {
         touch();
         if (evt.data === '[DONE]') break;
         let chunk;

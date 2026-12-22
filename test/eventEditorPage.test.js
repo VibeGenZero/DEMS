@@ -467,7 +467,7 @@ test('the layout uses no class name of the Markdown editor inside it', () => {
 
 const CSS = fs.readFileSync(path.join(REPO_ROOT, 'public', 'css', 'style.css'), 'utf8').replace(/\r\n/g, '\n');
 const COMPONENTS_CSS = fs.readFileSync(path.join(REPO_ROOT, 'public', 'css', 'components.css'), 'utf8').replace(/\r\n/g, '\n');
-const WIZARD_SOURCE = fs.readFileSync(path.join(REPO_ROOT, 'public', 'js', 'admin', 'wizard.js'), 'utf8');
+const DESCRIPTION_SOURCE = fs.readFileSync(path.join(REPO_ROOT, 'public', 'js', 'admin', 'wizard-description.js'), 'utf8');
 
 /** A route that answers only when `open()` is called: the editor stays in its loading phase until then. */
 function gate(answer) {
@@ -508,6 +508,55 @@ test('changes while the editor still loads are not kept and do not overwrite a k
     await opening;
     assert.equal(harness.element('event-title').value, 'ALTER ENTWURF');
     assert.equal(isHidden(harness.element('event-editor-restored')), false);
+});
+
+test('input in an empty editor is unsaved even when options finish loading later', async () => {
+    const roles = gate([]);
+    const harness = await openApp({ '/api/admin/roles': roles.route }, { timers: true });
+    const opening = go(harness, 'event-editor/new');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(harness.element('event-editor-section').getAttribute('aria-busy'), 'false');
+    harness.element('event-title').value = 'Früher Eintrag';
+    harness.app.editorChanged();
+    roles.open();
+    await opening;
+    await harness.advance(800);
+    assert.equal(JSON.parse(harness.localStorage.getItem(NEW_KEY))?.draft.title, 'Früher Eintrag');
+    await typeTitle(harness, '');
+    assert.equal(harness.localStorage.getItem(NEW_KEY), null);
+});
+
+test('an existing event stays busy until bot settings and the correct wizard step are ready', async () => {
+    const settings = gate({});
+    const harness = await openApp({ '/api/admin/bot/settings': settings.route });
+    const opening = go(harness, 'event-editor/e1');
+    await new Promise(resolve => setImmediate(resolve));
+    const section = harness.element('event-editor-section');
+    assert.equal(harness.element('event-title').value, 'Raid');
+    assert.equal(section.getAttribute('aria-busy'), 'true');
+    settings.open();
+    await opening;
+    assert.equal(section.getAttribute('aria-busy'), 'false');
+    assert.equal(harness.element('wstep-1').getAttribute('aria-current'), 'step');
+    harness.app.wizardGoTo(5);
+    assert.equal(harness.element('wstep-1').getAttribute('aria-current'), 'false');
+    assert.equal(harness.element('wstep-5').getAttribute('aria-current'), 'step');
+});
+
+test('finishing a previous bot settings request does not reset a new wizard to step one', async () => {
+    const settings = gate({});
+    let requests = 0;
+    const harness = await openApp({ '/api/admin/bot/settings': () => ++requests === 1 ? settings.route() : {} });
+    const opening = go(harness, 'event-editor/e1');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(requests, 1);
+    await go(harness, 'event-editor/new');
+    harness.app.wizardGoTo(4);
+    settings.open();
+    await opening;
+    assert.equal(harness.element('wizard-step-counter').textContent, 'Schritt 4 von 5');
+    assert.equal(harness.element('event-title').value, '');
+    assert.equal(harness.element('event-editor-section').getAttribute('aria-busy'), 'false');
 });
 
 test('leaving while the editor still loads does not ask', async () => {
@@ -621,7 +670,7 @@ test('a redraw keeps the Discord preview until the new one arrives, the first dr
 
 test('the description editor offers no fullscreen and no side-by-side view', () => {
     // Both draw the editor under the fixed navbar of the page, where the way back cannot be clicked
-    const toolbar = (WIZARD_SOURCE.match(/toolbar: \[([^\]]*)\]/) || [])[1];
+    const toolbar = (DESCRIPTION_SOURCE.match(/toolbar: \[([^\]]*)\]/) || [])[1];
     assert.ok(toolbar, 'the toolbar is listed');
     assert.doesNotMatch(toolbar, /fullscreen|side-by-side/);
     for (const name of ['bold', 'italic', 'heading', 'quote', 'unordered-list', 'ordered-list', 'link', 'image', 'preview', 'guide']) {

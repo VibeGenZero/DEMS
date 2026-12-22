@@ -4,10 +4,11 @@
  * admin/event-rows.js into HTML; no DOM access. Styles: DATA TABLE and MENU
  * in components.css, ADMIN EVENTS in style.css.
  */
-import { emptyState } from '../core/components.js';
+import { emptyState, loadError, statusChip, tableSkeleton } from '../core/components.js';
 import { escapeHtml } from '../core/ui.js';
 import { eventStart, relativeDay } from '../events/cards.js';
 import { ADMIN_TABS, adminEventActions } from './event-rows.js';
+import { publicationLabel } from './wizard-publication.js';
 
 const SKELETON_ROWS = 5;
 const UNTITLED = '(ohne Titel)';
@@ -79,8 +80,10 @@ function actionTarget(event, series, now) {
 
 function renderStateChips(event, state) {
     const chips = [];
-    if (state === 'past') chips.push('<span class="chip chip-sm">Vorbei</span>');
-    if (event.status === 'cancelled') chips.push('<span class="chip chip-sm chip-danger">Abgesagt</span>');
+    const publication = publicationLabel(event);
+    if (publication) chips.push(statusChip(publication, { icon: 'clock' }));
+    if (state === 'past') chips.push(statusChip('Vorbei'));
+    if (event.status === 'cancelled') chips.push(statusChip('Abgesagt', { tone: 'danger' }));
     return chips.join('');
 }
 
@@ -88,10 +91,10 @@ function renderEventCell(row, target, isOpen) {
     const { event, state, series } = row;
     const count = series ? series.dates.length : 0;
     const toggle = count > 1
-        ? `<button type="button" class="btn btn-sm btn-ghost btn-icon" data-click="toggleAdminSeries" data-series-id="${target.seriesId}" aria-expanded="${isOpen}" aria-label="Termine von „${target.title}“ ${isOpen ? 'zuklappen' : 'aufklappen'}"><i class="bi bi-chevron-${isOpen ? 'down' : 'right'}" aria-hidden="true"></i></button>`
+        ? `<button type="button" class="btn btn-sm btn-ghost btn-icon disclosure-toggle" data-click="toggleAdminSeries" data-series-id="${target.seriesId}" aria-expanded="${isOpen}" aria-label="Termine von „${target.title}“ ${isOpen ? 'zuklappen' : 'aufklappen'}"></button>`
         : '';
     const seriesChip = series
-        ? `<span class="chip chip-sm"><i class="bi bi-arrow-repeat" aria-hidden="true"></i>Serie · ${count} ${count === 1 ? 'Termin' : 'Termine'}</span>`
+        ? statusChip(`Serie · ${count} ${count === 1 ? 'Termin' : 'Termine'}`, { icon: 'arrow-repeat' })
         : '';
     const meta = [
         event.category,
@@ -105,7 +108,7 @@ function renderDateCell(event, state, now) {
     const start = eventStart(event);
     if (!start) return '<td><span class="data-table-meta">Kein Termin</span></td>';
     if (state === 'running') {
-        return `<td><span class="chip chip-sm chip-danger"><i class="bi bi-broadcast" aria-hidden="true"></i>Läuft gerade</span><div class="data-table-meta">seit ${formatTime(start)}</div></td>`;
+        return `<td>${statusChip('Läuft gerade', { tone: 'danger', icon: 'broadcast' })}<div class="data-table-meta">seit ${formatTime(start)}</div></td>`;
     }
     return `<td><div>${formatDay(start, now)} · ${formatTime(start)}</div><div class="data-table-meta">${relativeDay(start, now)}</div></td>`;
 }
@@ -192,7 +195,7 @@ export function renderAdminTable(rows, { sort, expanded = [], now }) {
         const icon = active ? (descending ? 'arrow-down' : 'arrow-up') : 'arrow-down-up';
         return `<th scope="col" aria-sort="${ariaSort}"><button type="button" class="data-table-sort" data-click="sortAdminEvents" data-sort="${key}">${label}<i class="bi bi-${icon}" aria-hidden="true"></i></button></th>`;
     }).join('');
-    return `<table class="data-table admin-events-table"><thead><tr>${heads}<th scope="col" class="data-table-actions">Aktionen</th></tr></thead><tbody>${rows.map(row => renderRow(row, { expanded, now })).join('')}</tbody></table>`;
+    return `<table class="data-table admin-events-table has-mobile-sort"><thead><tr>${heads}<th scope="col" class="data-table-actions">Aktionen</th></tr></thead><tbody>${rows.map(row => renderRow(row, { expanded, now })).join('')}</tbody></table>`;
 }
 
 /**
@@ -201,9 +204,7 @@ export function renderAdminTable(rows, { sort, expanded = [], now }) {
  * @returns {string} -> HTML of a table without content.
  */
 export function renderAdminTableSkeleton() {
-    const cell = '<td><div class="skeleton skeleton-text"></div><div class="skeleton skeleton-text is-short"></div></td>';
-    const row = `<tr>${cell}${cell}${cell}<td class="data-table-actions"><div class="skeleton skeleton-chip"></div></td></tr>`;
-    return `<table class="data-table admin-events-table" aria-hidden="true"><tbody>${row.repeat(SKELETON_ROWS)}</tbody></table>`;
+    return tableSkeleton({ label: 'Events werden geladen …', rows: SKELETON_ROWS, columns: COLUMNS.length });
 }
 
 /**
@@ -230,12 +231,12 @@ export function renderAdminEmpty({ tab, search = '', counts = {} }) {
 /**
  * Shown when the list could not be loaded.
  *
- * @returns {string} -> Empty state with a retry button.
+ * @returns {string} -> Alert with a retry button.
  */
 export function renderAdminLoadError() {
-    return emptyState({
-        icon: 'exclamation-triangle',
+    return loadError({
         title: 'Events konnten nicht geladen werden',
+        text: 'Versuche es noch einmal. Deine Suche und Sortierung bleiben erhalten.',
         action: '<button type="button" class="btn btn-secondary btn-sm" data-click="reloadAdminEvents">Erneut versuchen</button>'
     });
 }

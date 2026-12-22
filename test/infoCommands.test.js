@@ -187,6 +187,16 @@ test('a draft is not found for members but shown to admins; unknown ids are not 
     assert.match(readAnswer(admin).text, /Entwurf: Halloween-Special/);
 });
 
+test('a direct private ID is missing for members and opens only a read-only preview for admins', async t => {
+    const ref = doc(db, 'events', 'legacy-private-info');
+    await setDoc(ref, { title: 'Private review', status: 'active', visibility: 'private', allowTentative: true });
+    t.after(() => deleteDoc(ref));
+    assert.equal((await askInfo(MEMBER, 'legacy-private-info')).content, '❌ Event nicht gefunden.');
+    const preview = readAnswer(await askInfo(ADMIN, 'legacy-private-info'));
+    assert.match(preview.text, /Private review/);
+    assert.deepEqual(preview.buttons.map(([label]) => label), ['Zum Event']);
+});
+
 test('a registered member sees the own status with waitlist place or slot', async () => {
     const waitlisted = readAnswer(await askInfo(MEMBER, EVENT_ID.FULL)).text;
     assert.match(waitlisted, /Dein Status: 🕒 Warteliste – Platz \d von \d/);

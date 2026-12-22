@@ -110,7 +110,8 @@ async function readThemeSheets(pluginIds, { preview = false } = {}) {
         const snap = await getDoc(doc(db, THEME_COLLECTION, pluginId));
         if (!snap.exists()) continue;
         const stored = normalizeDoc(snap.data());
-        const sheet = preview && stored.draft ? stored.draft : stored.css;
+        // A saved empty sheet previews removing the theme. Legacy drafts may lack the timestamp.
+        const sheet = preview && (stored.draftAt || stored.draft) ? stored.draft : stored.css;
         if (!sheet) continue;
         const checked = checkThemeCss(sheet);
         if (!checked.ok) {

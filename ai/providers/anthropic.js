@@ -54,7 +54,7 @@ function create({ baseUrl, apiKey, model, fetchImpl = fetch }) {
                 signal: call.signal,
             }, signal);
             call.responded();
-            const result = onToken ? await readStream(response, onToken, call.touch) : await readPlain(response);
+            const result = onToken ? await readStream(response, onToken, call) : await readPlain(response);
             if (!result.text.trim()) throw new AiError('empty_answer');
             return result;
         } catch (err) {
@@ -97,7 +97,7 @@ async function readPlain(response) {
     };
 }
 
-async function readStream(response, onToken, touch) {
+async function readStream(response, onToken, { touch, signal }) {
     let text = '';
     const usage = { inputTokens: 0, outputTokens: 0 };
     // message_start carries the input count, message_delta the final output count.
@@ -106,7 +106,7 @@ async function readStream(response, onToken, touch) {
         if (Number.isFinite(raw.input_tokens)) usage.inputTokens = raw.input_tokens;
         if (Number.isFinite(raw.output_tokens)) usage.outputTokens = raw.output_tokens;
     };
-    for await (const evt of readServerSentEvents(response)) {
+    for await (const evt of readServerSentEvents(response, signal)) {
         touch();
         let data;
         try { data = JSON.parse(evt.data); } catch { continue; }

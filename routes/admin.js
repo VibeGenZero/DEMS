@@ -13,13 +13,13 @@ const { MAX_TEMPLATES, pickTemplateSettings, normalizeTemplateName, nameTaken } 
 const { sendDM, getGuildRoles, buildEventAnnouncement, getGuildScheduledEvents, deleteEventChannels, createScheduledEvent, updateScheduledEvent, removeScheduledEvent, setScheduledEventStatus, reopenEventThread, getBotStatus, getBotSettings, saveBotSettings, getRunningEvents, getGuildChannels, searchGuildMembers, fetchGuildMember, sendCheckinInvitations } = require('../bot');
 const { promoteFromWaitlist, addAuditLog, loadEventRoster, loadEventRegistrations, loadUserParticipations, saveEventWithSlots } = require('../utils/eventUtils');
 const { mergeReminderHours } = require('../utils/reminders');
-const { keepDeadlineRefreshFlag, keepThreadClosedFlag } = require('../utils/eventListing');
+const { keepDeadlineRefreshFlag, keepThreadClosedFlag, isHiddenEvent } = require('../utils/eventListing');
 const { describeEventChanges, notifyEventChange } = require('../utils/eventChangeNotice');
 const { filterByPreference, normalizeNotificationPrefs } = require('../utils/notificationPrefs');
 const { trackedEventIds, memberStats, memberBase, buildMemberList, buildMemberHistory } = require('../utils/memberOverview');
-const { clearedCheckins, toParticipations, isListedGuest, guestCheckinOf } = require('../utils/participations');
+const { toParticipations, isListedGuest, guestCheckinOf } = require('../utils/participations');
 const { setGuestCheckin } = require('../utils/checkin');
-const { DEFAULT_RANGE, isValidRange, buildInsights } = require('../utils/insights');
+const { insightsHandler } = require('./insights');
 const { MESSAGE_GROUPS, messageRecipients, recipientCounts, validateMessageText, sendParticipantMessage } = require('../utils/participantMessage');
 const { describePlaces, formatPlaces, formatWaitlist, waitlistPositions } = require('../utils/capacity');
 const { getSlots, findSlot, formatSlotLabel, normalizeSlots, sumCapacity, buildRoster, validateSlotChange } = require('../utils/slotService');
@@ -28,16 +28,21 @@ const {
     loadPoll, updatePoll, closePoll, decidePollWithEvent, deletePoll
 } = require('../utils/pollStore');
 const { withEventLock } = require('../utils/eventLock');
-const { moveRegistrationToSlot, addRegistrationByAdmin, isOnRegistrationList, notifyStatusChange } = require('../utils/registrationService');
+const { withVerifiedRequirements } = require('../utils/eventRequirements');
+const { withGameCreation } = require('../plugin-sdk/gameSources');
+const { preparePublication, publicationChanges, cancelPublication } = require('../utils/eventPublication');
+const { moveRegistrationToSlot, addRegistrationByAdmin, isOnRegistrationList } = require('../utils/registrationService');
 const { notifyRegistrationsChanged } = require('../utils/announcementRefresh');
 const { changeRegistrationStatus } = require('../utils/registrationStatus');
-const { closePendingRequests, actorName } = require('../utils/approvalRequests');
+const { closePendingRequests } = require('../utils/approvalRequests');
 const { debugLog } = require('../utils/debugLog');
 const { buildEventUrl } = require('../utils/eventUrl');
+const { normalizeSitePreview } = require('../utils/siteLive');
 const { MAX_BANNER_BYTES, detectImageType, saveBanner, releaseBanners } = require('../utils/bannerStore');
 const { sharedSessionStore } = require('../utils/sessionStore');
 const { loadBotSettings, announceChannelId, isValidConfirmHours } = require('../utils/botSettings');
-const { BULK_ACTIONS, MAX_BULK_IDS, planBulkAction } = require('../utils/bulkRegistrations');
+const { BULK_ACTIONS, MAX_BULK_IDS } = require('../utils/bulkRegistrations');
+const { runBulkAction } = require('../utils/bulkRegistrationService');
 const { followingDates, transferTime, planExtension, seriesUpdateFields, slotsForDate } = require('../utils/eventSeries');
 const { cleanupEvent, restoreEventRole } = require('../utils/eventCleanup');
 const { deleteEventComments } = require('../utils/eventComments');
@@ -45,7 +50,8 @@ const {
     buildNewEvent, createEventChannelsAllowed, announceEvent, createPoll, announcePoll
 } = require('../utils/adminActions');
 const {
-    emitEventCreated, emitEventSaved, emitEventDeleted, emitRegistrationCheckedIn, safeStatusChange, validatePluginOrigin
+    emitEventCreated, emitEventSaved, emitEventDeleted, emitRegistrationCheckedIn, emitRegistrationCorrected,
+    safeStatusChange, validatePluginOrigin
 } = require('../plugin-sdk/coreHooks');
 const { pluginHost } = require('../plugin-sdk');
 
@@ -73,6 +79,7 @@ function followStatusInDiscord(eventId, oldEvent, status) {
 
 // Days and clock times of series dates (W-11)
 const { getTimezone } = require('../utils/timezone');
+const { validateOrganizers } = require('../utils/eventAccess');
 
 
 // All admin routes require auth + admin
@@ -80,6 +87,11 @@ router.use(requireAuth, requireAdmin);
 
 // Database-backed configuration and privacy policy, the "System" view (#138)
 router.use(require('./adminSystem'));
+router.use(require('./adminConfigTransfer'));
+router.use('/system/backups', require('./adminBackups'));
+router.use(require('./adminPermissionRoles'));
+router.use('/rules', require('./adminRules'));
+router.use(require('./adminCommunity'));
 router.use(require('./adminAi'));
 // System › Plugins: switches, settings and data of the plugins
 router.use(require('./adminPlugins'));
@@ -242,7 +254,16 @@ router.post('/uploads/banner', parseBannerBody, async (req, res) => {
 /**
  * POST /api/admin/events — Create event
  */
-router.post('/events', validateEvent, async (req, res) => {
+router.post('/events', validateEvent, validateOrganizers, preparePublication, async (req, res) => {
+    try {
+        await withVerifiedRequirements(req, res, () => withGameCreation(req, res, () => createAdminEvent(req, res)));
+    } catch (error) {
+        console.error('Create event requirements failed:', error);
+        res.status(500).json({ error: 'Teilnahmebedingungen konnten nicht geprüft werden.' });
+    }
+});
+
+async function createAdminEvent(req, res) {
     try {
         const {
             title, startDate, endDate, status, recurring, recurringInterval, recurringUntil,
@@ -296,6 +317,8 @@ router.post('/events', validateEvent, async (req, res) => {
                 while (currentStart.toISOString().substring(0, 10) <= recurringUntil) {
                     const fields = {
                         ...baseEvent,
+                        coOrganizers: createdEvents.length === 0 ? baseEvent.coOrganizers : [],
+                        publication: createdEvents.length === 0 ? baseEvent.publication : null,
                         seriesId,
                         startDate: currentStart.toISOString(),
                         endDate: duration ? new Date(currentStart.getTime() + duration).toISOString() : '',
@@ -359,7 +382,7 @@ router.post('/events', validateEvent, async (req, res) => {
         console.error('Create event error:', err);
         res.status(500).json({ error: 'Fehler beim Erstellen des Events' });
     }
-});
+}
 
 /**
  * POST /api/admin/events/preview — Discord announcement and places of an
@@ -425,6 +448,11 @@ function buildEventUpdates(body, slots, oldEvent) {
         // Moved into the future -> the thread opens again (applySavedEvent) and closes after the new end
         discordThreadClosed: keepThreadClosedFlag(oldEvent, { startDate: startDate || '', endDate: endDate || '' }),
         bannerUrl: bannerUrl || '',
+        sitePreview: normalizeSitePreview(body.sitePreview ?? oldEvent.sitePreview),
+        coOrganizers: body.coOrganizers ?? oldEvent.coOrganizers ?? [],
+        program: body.program ?? oldEvent.program ?? [],
+        ...publicationChanges(oldEvent, body),
+        requirements: body.requirements ?? oldEvent.requirements ?? {},
         category: category || '',
         status: status || 'active',
         // Same start -> reminders already sent stay sent, editing must not send them again
@@ -563,7 +591,7 @@ async function applySavedEvent({ eventId, oldEvent, updates, notify, adminId }) 
     const changes = describeEventChanges(oldEvent, updates);
     if (!notify || !isNowActive || changes.length === 0) return 0;
     if (!(await loadBotSettings()).dmNotifications) return 0;
-    const { recipients, notified, optedOut } = await notifyEventChange({ eventId, title: updates.title, changes });
+    const { recipients, notified, optedOut } = await notifyEventChange({ eventId, title: updates.title, changes, updatedAt: updates.updatedAt });
     if (recipients + optedOut > 0) {
         const changed = changes.map(change => change.label).join(', ');
         await addAuditLog('NOTIFY_EVENT_CHANGE', adminId,
@@ -609,6 +637,8 @@ async function extendSeries({ seriesId, editedId, starts, newUntil, adminId }) {
         const created = {
             ...base,
             ...times,
+            coOrganizers: [],
+            publication: null, releaseDelivery: null,
             recurringUntil: newUntil,
             checkinCode: '',
             checkinEnabled: false,
@@ -708,7 +738,16 @@ async function saveSeriesDate({ eventId, stored, body, applyTo, adminId }) {
  * PUT /api/admin/events/:id — Update event; for a date of a series optionally
  * with all following dates (`applyTo: 'following'`) and an extension (W-11)
  */
-router.put('/events/:id', validateEvent, async (req, res) => {
+router.put('/events/:id', validateEvent, validateOrganizers, preparePublication, async (req, res) => {
+    try {
+        await withVerifiedRequirements(req, res, () => updateAdminEvent(req, res));
+    } catch (error) {
+        console.error('Update event requirements failed:', error);
+        res.status(500).json({ error: 'Teilnahmebedingungen konnten nicht geprüft werden.' });
+    }
+});
+
+async function updateAdminEvent(req, res) {
     try {
         const adminId = req.session.user.id;
         const storedSnap = await getDoc(doc(db, 'events', req.params.id));
@@ -739,11 +778,31 @@ router.put('/events/:id', validateEvent, async (req, res) => {
         console.error('Update event error:', err);
         res.status(500).json({ error: 'Fehler beim Aktualisieren' });
     }
-});
+}
 
 /**
- * PUT /api/admin/events/:id/status — Change event status
+ * PUT /api/admin/events/:id/organizers — Replace grants on this date only
  */
+router.put('/events/:id/organizers', validateOrganizers, async (req, res) => {
+    try {
+        const { coOrganizers } = req.body;
+        if (!Array.isArray(coOrganizers)) return res.status(400).json({ error: 'Die Mitgliederliste fehlt.' });
+        const eventId = req.params.id;
+        const saved = await withEventLock(eventId, async () => {
+            const ref = doc(db, 'events', eventId);
+            if (!(await getDoc(ref)).exists()) return false;
+            await updateDoc(ref, { coOrganizers, updatedAt: new Date().toISOString() });
+            return true;
+        });
+        if (!saved) return res.status(404).json({ error: 'Event nicht gefunden.' });
+        await addAuditLog('UPDATE_EVENT_ORGANIZERS', req.session.user.id, `Assigned ${coOrganizers.length} co-organizers`, eventId);
+        res.json({ coOrganizers });
+    } catch (err) {
+        console.error('Event organizer assignment failed:', err);
+        res.status(500).json({ error: 'Co-Organisatoren konnten nicht gespeichert werden.' });
+    }
+});
+
 router.put('/events/:id/status', async (req, res) => {
     try {
         const { status } = req.body;
@@ -758,8 +817,8 @@ router.put('/events/:id/status', async (req, res) => {
             return res.status(400).json({ error: 'Aktive Events brauchen ein Startdatum.' });
         }
 
-        const statusUpdate = { status, updatedAt: new Date().toISOString() };
-        await updateDoc(doc(db, 'events', req.params.id), statusUpdate);
+        const statusUpdate = { status, ...cancelPublication(oldEvent), updatedAt: new Date().toISOString() };
+        await withEventLock(req.params.id, () => updateDoc(doc(db, 'events', req.params.id), statusUpdate));
         safeStatusChange({ eventId: req.params.id, before: oldEvent, after: { ...oldEvent, ...statusUpdate } });
         await addAuditLog('UPDATE_EVENT_STATUS', req.session.user.id, `Changed status to ${status}`, req.params.id);
         notifyRegistrationsChanged(req.params.id);
@@ -793,8 +852,8 @@ router.put('/events/:id/cancel', async (req, res) => {
         const event = eventSnap.data();
 
         // 1. Update status
-        const cancelUpdate = { status: 'cancelled', updatedAt: new Date().toISOString() };
-        await updateDoc(doc(db, 'events', eventId), cancelUpdate);
+        const cancelUpdate = { status: 'cancelled', ...cancelPublication(event), updatedAt: new Date().toISOString() };
+        await withEventLock(eventId, () => updateDoc(doc(db, 'events', eventId), cancelUpdate));
         safeStatusChange({ eventId, before: event, after: { ...event, ...cancelUpdate } });
         syncScheduledEventAfterChange(eventId, { ...event, status: 'cancelled' });
         // Channels and event role go (B-10); an event over already was cleaned up then
@@ -808,10 +867,16 @@ router.put('/events/:id/cancel', async (req, res) => {
         );
         const regs = await getDocs(regQ);
         // The cancellation counts as a change: members may switch it off (W-16)
+        let direct = new Set();
+        if (event.status !== 'cancelled') {
+            direct = await require('../utils/memberNotices').eventNotices(regs.docs.map(row => row.data().userId),
+                eventId, 'change', 'cancel:' + cancelUpdate.updatedAt, `${event.title} wurde abgesagt.`);
+        }
         const { userIds, optedOut } = await filterByPreference(regs.docs.map(regDoc => regDoc.data().userId), 'changes');
 
         let notifiedCount = 0;
         for (const userId of userIds) {
+            if (!direct.has(userId)) continue;
             const sent = await sendDM(userId, `⚠️ **WICHTIG:** Das Event **${event.title}** wurde leider **ABGESAGT**.`);
             if (sent) notifiedCount++;
         }
@@ -934,6 +999,8 @@ router.delete('/events/:id', async (req, res) => {
         await closePendingRequests(regs.docs.map(docSnap => docSnap.data()), { status: 'deleted' }, event);
         // The comments go with the event: none stays readable under its id
         await deleteEventComments(req.params.id);
+        await deleteDoc(doc(db, 'eventTeams', req.params.id));
+        await deleteDoc(doc(db, 'eventReports', req.params.id));
         if (event) await releaseBanners([event.bannerUrl]);
 
         await addAuditLog('DELETE_EVENT', req.session.user.id, `Deleted event ${req.params.id}`, req.params.id);
@@ -987,6 +1054,8 @@ router.delete('/events/series/:seriesId', async (req, res) => {
             await Promise.all(deletePromises);
             await closePendingRequests(regs.docs.map(regDoc => regDoc.data()), { status: 'deleted' }, eventsById.get(eventId));
             await deleteEventComments(eventId);
+            await deleteDoc(doc(db, 'eventTeams', eventId));
+            await deleteDoc(doc(db, 'eventReports', eventId));
         }
         await releaseBanners(banners);
 
@@ -1132,6 +1201,9 @@ router.post('/events/:id/duplicate', async (req, res) => {
         const duplicate = {
             ...original,
             title: `${original.title} (Kopie)`,
+            sitePreview: { enabled: false },
+            coOrganizers: [],
+            publication: null, releaseDelivery: null,
             status: 'draft',
             createdAt: new Date().toISOString(),
             createdBy: req.session.user.id,
@@ -1170,6 +1242,7 @@ router.post('/events/:id/generate-checkin', async (req, res) => {
             checkinCode: code,
             checkinEnabled: true
         });
+        require('../utils/checkinReference').revokeReference(req.params.id);
         await addAuditLog('GENERATE_CHECKIN', req.session.user.id, `Generated check-in code for event`, req.params.id);
         // Event already running -> check-in invitations by DM right away (B-07); before the start the scheduler sends them
         sendCheckinInvitations(req.params.id).catch(err => console.error('Check-in invitations error:', err.message));
@@ -1290,65 +1363,11 @@ router.post('/events/:id/registrations/bulk', async (req, res) => {
         if (uniqueIds.length === 0 || uniqueIds.length > MAX_BULK_IDS || uniqueIds.length !== new Set(ids).size) {
             return res.status(400).json({ error: `Bitte 1 bis ${MAX_BULK_IDS} Anmeldungen auswählen.` });
         }
-        const eventId = req.params.id;
-        const eventSnap = await getDoc(doc(db, 'events', eventId));
-        if (!eventSnap.exists()) {
-            return res.status(404).json({ error: 'Event nicht gefunden' });
-        }
-
-        // Plan on the fresh state and write everything under the event lock
-        const { plan, event, registrationsById } = await withEventLock(eventId, async () => {
-            const lockedEvent = (await getDoc(doc(db, 'events', eventId))).data();
-            const registrations = await loadEventRegistrations(eventId);
-            const result = planBulkAction({ action, ids: uniqueIds, registrations, event: lockedEvent });
-            if (result.changes.length > 0) {
-                const batch = writeBatch(db);
-                for (const change of result.changes) {
-                    const update = { status: change.to };
-                    if (change.slotId !== undefined) update.slotId = change.slotId;
-                    // A decision ends a waitlist offer (B-15)
-                    if (change.from === 'offered') update.offer = null;
-                    // Leaving the bench counts as registered now, for the waitlist order (B-17)
-                    if (change.from === 'tentative') update.createdAt = new Date().toISOString();
-                    if (change.clearCheckin) Object.assign(update, clearedCheckins(registrations.find(reg => reg.id === change.id)));
-                    batch.update(doc(db, 'registrations', change.id), update);
-                }
-                await batch.commit();
-            }
-            return { plan: result, event: lockedEvent, registrationsById: new Map(registrations.map(reg => [reg.id, reg])) };
+        const { ok, ...result } = await runBulkAction({
+            eventId: req.params.id, action, ids: uniqueIds, actor: req.session.user
         });
-
-        // Tell every member whose status changed, one after another (never throws)
-        for (const change of plan.changes) {
-            await notifyStatusChange({
-                registration: registrationsById.get(change.id), eventId, event, status: change.to,
-                slotId: change.slotId === undefined ? registrationsById.get(change.id).slotId : change.slotId
-            });
-        }
-        // Requests in the approval channel show the decision (B-06)
-        for (const change of plan.changes) {
-            await closePendingRequests([registrationsById.get(change.id)], { status: change.to, actorName: actorName(req.session.user) }, event);
-        }
-        const counts = { accepted: 0, waitlisted: 0, rejected: 0 };
-        plan.changes.forEach(change => { counts[change.to] += 1; });
-        if (counts.rejected > 0) await promoteFromWaitlist(eventId, event);
-        if (plan.changes.length > 0) notifyRegistrationsChanged(eventId);
-
-        const summary = [
-            `${counts.accepted} angenommen`, `${counts.waitlisted} Warteliste`, `${counts.rejected} abgelehnt`,
-            `${plan.full.length} ohne freien Platz`, `${plan.skipped.length} übersprungen`
-        ].join(', ');
-        await addAuditLog('BULK_UPDATE_REGISTRATIONS', req.session.user.id, `${action}: ${summary}`, eventId);
-
-        res.json({
-            ...counts,
-            full: plan.full.length,
-            skipped: plan.skipped.length,
-            results: plan.changes.map(change => ({
-                id: change.id, status: change.to,
-                slotId: change.slotId === undefined ? (registrationsById.get(change.id).slotId || null) : change.slotId
-            }))
-        });
+        if (!ok) return res.status(404).json({ error: 'Event nicht gefunden' });
+        res.json(result);
     } catch (err) {
         console.error('Bulk registration action error:', err);
         res.status(500).json({ error: 'Fehler bei der Sammelaktion' });
@@ -1468,6 +1487,7 @@ router.put('/registrations/:id/status', validateRegStatus, async (req, res) => {
             actor: req.session.user
         });
         if (!result.ok) {
+            if (result.code === 'ineligible') return res.status(403).json({ error: result.error });
             return res.status(404).json({ error: result.error });
         }
         const { status, slotId, warning } = result;
@@ -1522,6 +1542,7 @@ router.put('/registrations/:id/checkin', async (req, res) => {
         const checkedInAt = checkedIn ? (reg.checkedIn && reg.checkedInAt) || new Date().toISOString() : null;
         await updateDoc(regRef, { checkedIn, checkedInAt });
         if (checkedIn && reg.checkedIn !== true) emitRegistrationCheckedIn(req.params.id, { ...reg, checkedIn, checkedInAt });
+        if (!checkedIn && reg.checkedIn === true) emitRegistrationCorrected(req.params.id, { ...reg, checkedIn, checkedInAt });
 
         await addAuditLog(
             checkedIn ? 'CHECKIN_REGISTRATION' : 'UNDO_CHECKIN_REGISTRATION',
@@ -1643,6 +1664,9 @@ router.post('/events/:id/sync-discord', async (req, res) => {
 
         const event = eventSnap.data();
 
+        if (isHiddenEvent(event)) {
+            return res.status(409).json({ error: 'Ein privates Event kann nicht mit Discord synchronisiert werden.' });
+        }
         if (event.discordScheduledEventId) {
             return res.status(400).json({ error: 'Dieses Event wurde bereits mit Discord synchronisiert.' });
         }
@@ -1776,13 +1800,17 @@ router.get('/bot-messages', async (req, res) => {
 /**
  * PUT /api/admin/bot-messages — Update message templates
  */
-router.put('/bot-messages', validateBotMessages, async (req, res) => {
+require('./messageTemplates').mountMessageTemplates(router);
+require('./discordDigests').mountDiscordDigests(router);
+router.put('/bot-messages', validateBotMessages, require('./messageTemplates').validateTemplates, async (req, res) => {
     try {
         const { registration, accepted, rejected } = req.body;
         await setDoc(doc(db, 'botMessages', 'templates'), {
             registration: registration || '',
             accepted: accepted || '',
-            rejected: rejected || ''
+            rejected: rejected || '',
+            community: req.body.community || '', reminder: req.body.reminder || '',
+            change: req.body.change || '', report: req.body.report || ''
         });
         await addAuditLog('UPDATE_TEMPLATES', req.session.user.id, 'Updated bot message templates');
         res.json({ success: true });
@@ -1816,26 +1844,7 @@ router.get('/members', async (req, res) => {
  * GET /api/admin/insights?range=30|90|365|all — Evaluations of past events (W-14).
  * Read-only; rules in utils/insights.js. Default range 90 days.
  */
-router.get('/insights', async (req, res) => {
-    try {
-        const range = req.query.range === undefined ? DEFAULT_RANGE : req.query.range;
-        if (!isValidRange(range)) {
-            return res.status(400).json({ error: 'Ungültiger Zeitraum.' });
-        }
-        const [userSnap, regSnap, eventSnap] = await Promise.all([
-            getDocs(collection(db, 'users')),
-            getDocs(collection(db, 'registrations')),
-            getDocs(collection(db, 'events'))
-        ]);
-        const users = userSnap.docs.map(docSnap => ({ ...docSnap.data(), id: docSnap.id }));
-        const registrations = regSnap.docs.map(docSnap => ({ id: docSnap.id, ...docSnap.data() }));
-        const eventsById = new Map(eventSnap.docs.map(docSnap => [docSnap.id, docSnap.data()]));
-        res.json(buildInsights({ users, registrations, eventsById, range, now: new Date() }));
-    } catch (err) {
-        console.error('Insights error:', err);
-        res.status(500).json({ error: 'Fehler beim Laden der Auswertungen' });
-    }
-});
+router.get('/insights', insightsHandler());
 
 /**
  * GET /api/admin/members/:id — One member: account info, numbers and complete history (W-15).
@@ -1880,34 +1889,7 @@ router.get('/members/:id', async (req, res) => {
 /**
  * GET /api/admin/audit-log — Get audit logs (paginated)
  */
-router.get('/audit-log', async (req, res) => {
-    try {
-        const page = parseInt(req.query.page) || 1;
-        const limit = parseInt(req.query.limit) || 50;
-
-        const q = query(collection(db, 'auditLogs'));
-        const snapshot = await getDocs(q);
-
-        const logs = [];
-        snapshot.forEach(d => logs.push({ id: d.id, ...d.data() }));
-        // Sort by timestamp descending in memory (convention: no composite indexes)
-        logs.sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
-
-        // Pagination
-        const total = logs.length;
-        const totalPages = Math.ceil(total / limit);
-        const startIndex = (page - 1) * limit;
-        const paginatedLogs = logs.slice(startIndex, startIndex + limit);
-
-        res.json({
-            data: paginatedLogs,
-            meta: { total, page, limit, totalPages }
-        });
-    } catch (err) {
-        console.error('Audit log error:', err);
-        res.status(500).json({ error: 'Fehler beim Laden der Logs' });
-    }
-});
+router.use(require('./adminAudit'));
 
 /**
  * DELETE /api/admin/reset — Full System Reset
@@ -1938,9 +1920,21 @@ router.delete('/reset', async (req, res) => {
             pollVotes: 'pollVotes'
         };
 
-        for (const target of targets) {
-            const colName = collections[target];
-            if (!colName) continue;
+        const selected = new Set(targets.filter(key => typeof key === 'string' && Object.hasOwn(collections, key)));
+        if (selected.has('events')) {
+            selected.add('eventReports');
+            selected.add('eventLibraries');
+        }
+        if (selected.has('events') || selected.has('registrations')) selected.add('eventTeams');
+        if (selected.has('users')) {
+            for (const name of ['calendarFeeds', 'notifications', 'memberProfiles',
+                'communityComments', 'communityConfirmations', 'communityReactions',
+                'eventLibraries', 'pushDevices', 'pushQueue', 'discordDeliveries', 'discordDigestSettings',
+                'notificationOutbox', 'communityContacts', 'communityGroups', 'communityGroupEvents',
+                'automationRules', 'automationRuns']) selected.add(name);
+        }
+
+        for (const colName of selected) {
 
             const snapshot = await getDocs(collection(db, colName));
             if (snapshot.empty) continue;
@@ -1966,13 +1960,6 @@ router.delete('/reset', async (req, res) => {
         // admins' (like panic mode), so the admin who ran the reset stays signed in;
         // their calendar subscriptions go with them, so no feed link keeps working
         if (targets.includes('users')) {
-            const feedSnap = await getDocs(collection(db, 'calendarFeeds'));
-            for (let i = 0; i < feedSnap.docs.length; i += 500) {
-                const batch = writeBatch(db);
-                feedSnap.docs.slice(i, i + 500).forEach(feedDoc => batch.delete(feedDoc.ref));
-                await batch.commit();
-                totalDeleted += Math.min(500, feedSnap.docs.length - i);
-            }
             const ended = await sharedSessionStore().destroyAll({ keepAdmins: true });
             console.log(`🔒 ${ended} Sessions nach dem Löschen der Nutzer beendet.`);
         }

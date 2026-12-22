@@ -1,7 +1,7 @@
 /**
  * Shared UI helpers: escaping, Markdown, toasts, error banner, confirm dialog.
  */
-import { animateFromTo, SPRING } from './motion.js';
+import { animateFromTo, animateTo, SPRING } from './motion.js';
 import { state } from './state.js';
 
 
@@ -128,7 +128,7 @@ export function showError(message) {
     document.getElementById('error-message').textContent = message;
     banner.style.display = 'block';
     setTimeout(() => {
-        gsap.to(banner, { opacity: 0, duration: 0.5, onComplete: () => banner.style.display = 'none' });
+        animateTo(banner, { opacity: 0, duration: 0.5, onComplete: () => banner.style.display = 'none' });
     }, 8000);
 }
 
@@ -191,10 +191,19 @@ function dropInlineStyles(token) {
 /**
  * Render Markdown string to safe HTML using marked + DOMPurify
  */
-export function renderMarkdownSafe(mdString) {
+export function renderMarkdownSafe(mdString, { article = false } = {}) {
     if (typeof mdString !== 'string' || !mdString.trim()) return '';
     try {
         const rawHtml = marked.parse(mdString, { walkTokens: dropInlineStyles });
+        if (article) {
+            // Public articles can format text and link over HTTPS. Only library blocks supply images.
+            return DOMPurify.sanitize(rawHtml, {
+                ALLOWED_TAGS: ['p', 'br', 'em', 'strong', 'del', 'ul', 'ol', 'li', 'blockquote', 'pre', 'code',
+                    'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'a', 'table', 'thead', 'tbody', 'tr', 'th', 'td'],
+                ALLOWED_ATTR: ['href', 'title'], ALLOW_DATA_ATTR: false, ALLOW_ARIA_ATTR: false,
+                ALLOWED_URI_REGEXP: /^https:\/\/[^@\s\\/]+(?:[/?#]|$)/i
+            });
+        }
         return DOMPurify.sanitize(rawHtml, MARKDOWN_SANITIZER);
     } catch (e) {
         console.warn('Markdown parse error:', e);
@@ -223,6 +232,16 @@ export function markdownPreview(mdString, maxLength = 120) {
     const cut = text.slice(0, maxLength);
     const lastSpace = cut.lastIndexOf(' ');
     return `${(lastSpace > maxLength / 2 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
+}
+
+/** Resolve only the built-in demo banners relative to the local viewer.
+ * The mock database stores localhost URLs, even if a browser connects via a
+ * numeric loopback address or the demo server restarted on a different port.
+ */
+export function bannerSource(url) {
+    if (typeof url !== 'string' || !['localhost', '127.0.0.1', '[::1]'].includes(globalThis.window?.location?.hostname)) return url;
+    const match = /^http:\/\/localhost(?::\d+)?(\/dev-banners\/[\w-]+\.svg)$/.exec(url);
+    return match ? match[1] : url;
 }
 
 /** Path of an uploaded banner; same pattern as BANNER_PATH in utils/bannerStore.js (test/bannerStore.test.js). */

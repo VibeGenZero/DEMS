@@ -5,12 +5,15 @@
  * and slot_switch handlers of bot/registration.js.
  */
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder, MessageFlags, escapeMarkdown } = require('discord.js');
-const { db, collection, doc, getDoc, getDocs, query, where } = require('../firebaseAdmin');
+const { db, collection, getDocs, query, where } = require('../firebaseAdmin');
 const { debugLog } = require('../utils/debugLog');
 const { buildProfileEvents } = require('../utils/profileEvents');
+const { buildDashboard } = require('../utils/dashboard');
+const { eligibilityError } = require('../utils/eventRequirements');
 const { waitlistPositions } = require('../utils/capacity');
 const { getSlots, countSlotOccupancy, hasFreePlace } = require('../utils/slotService');
-const { isRegistrationClosed, isUnregisterClosed, parseDate } = require('../utils/eventListing');
+const { isHiddenEvent, isRegistrationClosed, isUnregisterClosed, parseDate } = require('../utils/eventListing');
+const { loadMemberEvent } = require('./memberEvents');
 const { buildEventUrl, buildSiteUrl } = require('../utils/eventUrl');
 const { DEMS_ACCENT } = require('./layout');
 const { formatDeadline } = require('./waitlistOffers');
@@ -36,19 +39,28 @@ const SWITCHABLE_STATUSES = ['accepted', 'pending'];
  * @param {string} userId -> Discord user ID of the member.
  * @returns {Promise<Array<{ entry: Object, registration: Object, event: Object }>>} -> Profile entry (utils/profileEvents.js), raw registration with `id` and the event data.
  */
-async function loadUpcomingRegistrations(userId) {
-    const snapshot = await getDocs(query(collection(db, 'registrations'), where('userId', '==', userId)));
-    const registrations = snapshot.docs.map(regDoc => ({ id: regDoc.id, ...regDoc.data() }));
-
+async function loadUpcomingRegistrations(userId, roles) {
+    const { loadEventRegistrations, loadUserParticipations } = require('../utils/eventUtils');
+    const [active, registrations] = await Promise.all([
+        getDocs(query(collection(db, 'events'), where('status', '==', 'active'))),
+        loadUserParticipations(userId)
+    ]);
     const eventsById = new Map();
-    for (const eventId of new Set(registrations.map(registration => registration.eventId))) {
-        const eventSnap = await getDoc(doc(db, 'events', eventId));
-        if (eventSnap.exists()) eventsById.set(eventId, eventSnap.data());
+    for (const row of active.docs) {
+        const event = row.data();
+        if (!isHiddenEvent(event)) eventsById.set(row.id, event);
     }
-
-    const { loadEventRegistrations } = require('../utils/eventUtils');
+    const user = { id: userId, roles };
+    const { tasks, nextEvent } = buildDashboard({ user, participations: registrations, eventsById });
+    const offers = new Set(tasks.filter(row => row.type === 'offer').map(row => row.id));
     const waitlistPositionsById = new Map();
     for (const registration of registrations) {
+        const event = eventsById.get(registration.eventId);
+        if (!event) continue;
+        if ((registration.status === 'offered' && !offers.has(registration.eventId)) || await eligibilityError(event, user)) {
+            eventsById.delete(registration.eventId);
+            continue;
+        }
         if (registration.status !== 'waitlisted' || eventsById.get(registration.eventId)?.status !== 'active') continue;
         const position = waitlistPositions(await loadEventRegistrations(registration.eventId)).get(registration.id);
         if (position) waitlistPositionsById.set(registration.id, position);
@@ -58,7 +70,7 @@ async function loadUpcomingRegistrations(userId) {
     const { upcoming } = buildProfileEvents(registrations, eventsById, new Date(), waitlistPositionsById);
     return upcoming.map(entry => {
         const registration = registrationsById.get(entry.id);
-        return { entry, registration, event: eventsById.get(registration.eventId) };
+        return { entry, registration, event: eventsById.get(registration.eventId), next: nextEvent?.id === registration.eventId };
     });
 }
 
@@ -105,11 +117,12 @@ function formatStatusWithSlot(entry) {
  * @param {{ entry: Object, event: Object }} item -> Loaded registration.
  * @returns {string} -> Discord markdown.
  */
-function formatEntry({ entry, event }) {
+function formatEntry({ entry, event, next }) {
     const start = parseDate(event.startDate);
     const lines = [`**${escapeMarkdown(String(event.title || ''))}**`];
     if (start) lines.push(`📅 ${start.toLocaleString('de-DE', { timeZone: getTimezone() })}`);
-    lines.push(formatStatusWithSlot(entry));
+    if (next) lines.unshift('Nächster Termin');
+    lines.push(formatStatusWithSlot(entry) + (entry.asGuest ? ' · Als Gast' : ''));
     return lines.join('\n');
 }
 
@@ -123,7 +136,11 @@ function buildEntryButtons({ registration, event }) {
     const eventId = registration.eventId;
     const buttons = [];
     // The bench may always leave (B-17)
-    if (registration.status !== 'rejected' && (registration.status === 'tentative' || !isUnregisterClosed(event))) {
+    if (!registration.asGuest && registration.status === 'offered' && Date.parse(registration.offer?.expiresAt) > Date.now()) {
+        buttons.push(new ButtonBuilder().setCustomId('my_offer_accept:' + registration.id).setLabel('Platz annehmen').setStyle(ButtonStyle.Success),
+            new ButtonBuilder().setCustomId('my_offer_decline:' + registration.id).setLabel('Ablehnen').setStyle(ButtonStyle.Secondary));
+    } else if (!registration.asGuest && !['rejected', 'offered'].includes(registration.status) &&
+        (registration.status === 'tentative' || !isUnregisterClosed(event))) {
         buttons.push(new ButtonBuilder()
             .setCustomId(`${MY_LEAVE_PREFIX}:${eventId}`)
             .setLabel('Abmelden')
@@ -163,7 +180,8 @@ function buildMyEventsMessage(items) {
     const container = new ContainerBuilder()
         .setAccentColor(DEMS_ACCENT)
         .addTextDisplayComponents(text => text.setContent('## 📅 Deine Events'));
-    for (const item of items.slice(0, MY_EVENTS_MAX)) {
+    const priority = item => item.next ? 0 : item.entry.status === 'offered' ? 1 : 2;
+    for (const item of [...items].sort((a, b) => priority(a) - priority(b)).slice(0, MY_EVENTS_MAX)) {
         container
             .addTextDisplayComponents(text => text.setContent(formatEntry(item)))
             .addActionRowComponents(row => row.addComponents(...buildEntryButtons(item)));
@@ -175,7 +193,7 @@ function buildMyEventsMessage(items) {
         ));
     }
 
-    return { flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral, components: [container] };
+    return { flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral, components: [container], allowedMentions: { parse: [] } };
 }
 
 /**
@@ -186,19 +204,25 @@ function buildMyEventsMessage(items) {
  */
 async function handleMyEventsCommand(interaction) {
     debugLog('bot.myEvents', { userId: interaction.user.id });
-    const items = await loadUpcomingRegistrations(interaction.user.id);
+    const roles = await require('./registration').resolveInteractionRoles(interaction);
+    const items = await loadUpcomingRegistrations(interaction.user.id, roles);
     await interaction.reply(buildMyEventsMessage(items));
 }
 
-/**
- * Load an event for a button of the overview.
- *
- * @param {string} eventId -> The event document ID.
- * @returns {Promise<Object|null>} -> Event data, null when it was deleted.
+/** Recheck the offer using the same locked command as the website.
+ * @param {object} interaction -> Private member panel button.
+ * @param {string} registrationId -> Offered place.
+ * @param {boolean} confirm -> Whether to accept.
+ * @returns {Promise<void>} -> Private outcome.
  */
-async function loadEvent(eventId) {
-    const eventSnap = await getDoc(doc(db, 'events', eventId));
-    return eventSnap.exists() ? eventSnap.data() : null;
+async function handlePanelOffer(interaction, registrationId, confirm) {
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    const { confirmOffer, declineOffer } = require('../utils/waitlistOffers');
+    const roles = await require('./registration').resolveInteractionRoles(interaction);
+    const result = await (confirm ? confirmOffer : declineOffer)({ registrationId, userId: interaction.user.id, roles });
+    const accepted = result.status === 'pending' ? 'Deine Anfrage wird geprüft.' : 'Du bist angemeldet.';
+    const content = result.ok ? (confirm ? accepted : 'Platz freigegeben.') : result.error || 'Dieses Angebot ist für dich nicht mehr verfügbar.';
+    await interaction.editReply({ content, allowedMentions: { parse: [] } });
 }
 
 /**
@@ -210,8 +234,10 @@ async function loadEvent(eventId) {
  * @returns {Promise<void>}
  */
 async function handleMyLeaveButton(interaction, eventId) {
-    const event = await loadEvent(eventId);
-    if (!event) {
+    const event = await loadMemberEvent(eventId);
+    const { loadEventRegistrations } = require('../utils/eventUtils');
+    const own = event?.status === 'active' && (await loadEventRegistrations(eventId)).find(row => row.userId === interaction.user.id);
+    if (!own || own.status === 'rejected' || (own.status !== 'tentative' && isUnregisterClosed(event))) {
         return interaction.reply({ content: '❌ Event nicht gefunden.', flags: MessageFlags.Ephemeral });
     }
     const row = new ActionRowBuilder().addComponents(
@@ -251,15 +277,16 @@ async function handleMyLeaveCancelButton(interaction) {
  * @returns {Promise<void>}
  */
 async function handleMySwitchButton(interaction, eventId) {
-    const event = await loadEvent(eventId);
-    if (!event) {
+    const event = await loadMemberEvent(eventId);
+    if (event?.status !== 'active' || isRegistrationClosed(event) ||
+        await eligibilityError(event, { id: interaction.user.id, roles: await require('./registration').resolveInteractionRoles(interaction) })) {
         return interaction.reply({ content: '❌ Event nicht gefunden.', flags: MessageFlags.Ephemeral });
     }
 
     const { loadEventRegistrations } = require('../utils/eventUtils');
     const registrations = await loadEventRegistrations(eventId);
     const own = registrations.find(registration => registration.userId === interaction.user.id);
-    if (!own || own.status === 'rejected') {
+    if (!own || !SWITCHABLE_STATUSES.includes(own.status) || !own.slotId) {
         return interaction.reply({ content: '❌ Du bist für dieses Event nicht angemeldet.', flags: MessageFlags.Ephemeral });
     }
 
@@ -295,6 +322,7 @@ module.exports = {
     loadUpcomingRegistrations,
     buildMyEventsMessage,
     handleMyEventsCommand,
+    handlePanelOffer,
     handleMyLeaveButton,
     handleMyLeaveCancelButton,
     handleMySwitchButton

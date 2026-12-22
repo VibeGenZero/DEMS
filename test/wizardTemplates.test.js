@@ -274,3 +274,16 @@ test('the frontend list of template fields equals the server list', async () => 
     const { app } = await wizardWithTemplates([]);
     assert.deepEqual(JSON.parse(JSON.stringify(app.TEMPLATE_FIELDS)), TEMPLATE_FIELDS);
 });
+
+test('a fresh editor drops old template choices before waiting for roles or templates', async () => {
+    const { app, element } = await wizardWithTemplates([RAID, TOURNEY]);
+    const chooser = element('event-template-select');
+    chooser.value = 't-raid';
+    const loading = app.resetWizard();
+    assert.ok(isHidden(element('wizard-template-area')));
+    assert.equal(chooser.value, '');
+    assert.equal(chooser.innerHTML.includes('t-raid'), false);
+    await loading;
+    assert.equal(isHidden(element('wizard-template-area')), false);
+    assert.ok(chooser.innerHTML.includes('t-raid'));
+});

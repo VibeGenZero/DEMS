@@ -7,6 +7,8 @@
 const { ActionRowBuilder, EmbedBuilder, MessageFlags, REST, Routes, SlashCommandBuilder } = require('discord.js');
 const { db, collection, doc, getDoc, getDocs, query, where } = require('../firebaseAdmin');
 const { buildEventUrl } = require('../utils/eventUrl');
+const { isHiddenEvent } = require('../utils/eventListing');
+const { loadMemberEvent, departureTitle } = require('./memberEvents');
 const { summarizePlaces, formatPlaces } = require('../utils/capacity');
 const { debugLog } = require('../utils/debugLog');
 const { fitsIntoDiscordModal, getModalFieldLimit } = require('../utils/formFields');
@@ -100,6 +102,10 @@ function buildSlashCommands() {
             .setDescription('Zeigt deine kommenden Anmeldungen')
             .setDescriptionLocalizations({ de: 'Zeigt deine kommenden Anmeldungen' }),
         new SlashCommandBuilder()
+            .setName('approvals')
+            .setNameLocalizations({ de: 'freigaben' })
+            .setDescription('Zeigt deine offenen Anmeldungen zur Entscheidung im Team'),
+        new SlashCommandBuilder()
             .setName('polls')
             .setNameLocalizations({ de: 'abstimmungen' })
             .setDescription('Zeigt die offenen Terminabstimmungen')
@@ -156,7 +162,7 @@ async function registerSlashCommands() {
         const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_BOT_TOKEN);
         await rest.put(
             Routes.applicationGuildCommands(state.client.user.id, process.env.DISCORD_GUILD_ID),
-            { body: [...buildSlashCommands(), ...require('./groups').commands()] }
+            { body: [...buildSlashCommands(), ...require('./groups').commands(), ...require('./support').commands()] }
         );
         console.log('✅ Slash Commands registriert');
     } catch (err) {
@@ -213,7 +219,7 @@ async function handleAutocomplete(interaction) {
             const choices = [];
             snapshot.forEach(d => {
                 const ev = d.data();
-                if (ev.title.toLowerCase().includes(focused)) {
+                if (!isHiddenEvent(ev) && ev.title.toLowerCase().includes(focused)) {
                     choices.push({ name: ev.title.substring(0, 100), value: d.id });
                 }
             });
@@ -241,12 +247,9 @@ async function handleAutocomplete(interaction) {
             const focused = interaction.options.getFocused().toLowerCase();
             const choices = [];
             for (const eventId of eventIds) {
-                const eventSnap = await getDoc(doc(db, 'events', eventId));
-                if (eventSnap.exists()) {
-                    const ev = eventSnap.data();
-                    if (ev.title.toLowerCase().includes(focused)) {
-                        choices.push({ name: ev.title.substring(0, 100), value: eventId });
-                    }
+                const ev = await loadMemberEvent(eventId);
+                if (ev && ev.title.toLowerCase().includes(focused)) {
+                    choices.push({ name: ev.title.substring(0, 100), value: eventId });
                 }
             }
             await interaction.respond(choices.slice(0, 25));
@@ -270,12 +273,11 @@ async function handleAutocomplete(interaction) {
 async function handleRegisterCommand(interaction, eventId) {
     debugLog('bot.registerCommand', { eventId, userId: interaction.user.id });
 
-    const eventSnap = await getDoc(doc(db, 'events', eventId));
-    if (!eventSnap.exists()) {
+    const event = await loadMemberEvent(eventId);
+    if (!event) {
         return interaction.reply({ content: '❌ Event nicht gefunden.', flags: MessageFlags.Ephemeral });
     }
 
-    const event = eventSnap.data();
     const slots = getSlots(event);
     if (slots.length === 0) {
         return handleEventRegisterButton(interaction, eventId);
@@ -315,6 +317,11 @@ async function handleRegisterCommand(interaction, eventId) {
  * @param {Object} interaction -> Chat input command interaction.
  */
 async function handleChatCommand(interaction) {
+    if (interaction.commandName === 'approvals') {
+        try { await require('./approvalQueue').handleQueue(interaction); }
+        catch { await replyWithFailure(interaction, 'Die Teamansicht konnte nicht geladen werden.'); }
+        return;
+    }
     // A question to the event assistant
     if (interaction.commandName === 'ask') {
         await handleAskCommand(interaction);
@@ -343,15 +350,11 @@ async function handleChatCommand(interaction) {
             const q = query(collection(db, 'events'), where('status', '==', 'active'));
             const snapshot = await getDocs(q);
 
-            if (snapshot.empty) {
+            const events = snapshot.docs.map(d => ({ ...d.data(), id: d.id })).filter(event => !isHiddenEvent(event));
+            if (!events.length) {
                 return interaction.reply({ content: '📭 Keine aktiven Events vorhanden.', flags: MessageFlags.Ephemeral });
             }
 
-            // Convert to array and sort by startDate in memory
-            const events = [];
-            snapshot.forEach(d => {
-                events.push({ id: d.id, ...d.data() });
-            });
             events.sort((a, b) => {
                 const dateA = a.startDate || '';
                 const dateB = b.startDate || '';
@@ -436,7 +439,7 @@ async function handleChatCommand(interaction) {
             const embed = new EmbedBuilder()
                 .setTitle('✅ Abmeldung erfolgreich')
                 .setColor(0x22c55e)
-                .setDescription(`Du wurdest erfolgreich von **${event.title}** abgemeldet.`)
+                    .setDescription(`Du wurdest erfolgreich von **${departureTitle(result.event || event)}** abgemeldet.`)
                 .setTimestamp();
 
             await interaction.editReply({ embeds: [embed] });

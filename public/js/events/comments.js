@@ -19,6 +19,8 @@ let closedFor = { eventId: null, closed: false };
  * @returns {Promise<void>}
  */
 export async function loadComments(eventId, event) {
+    // A previous page's write may finish after a switch. Leave the new section untouched.
+    if (state.detailEventId !== eventId) return;
     if (event) {
         const end = eventEnd(event);
         closedFor = { eventId, closed: !!end && end < new Date() };
@@ -36,6 +38,10 @@ export async function loadComments(eventId, event) {
     if (!commentSection) return;
 
     // Clear previous comments and show loading state
+    commentSection.setAttribute('role', 'region');
+    commentSection.setAttribute('aria-label', 'Diskussion');
+    commentSection.tabIndex = -1;
+    showElement(document.getElementById('detail-link-discussion'));
     showElement(commentSection);
     commentSection.innerHTML = '<div class="text-center py-4"><div class="spinner-border text-accent" role="status"><span class="visually-hidden">Laden...</span></div></div>';
 
@@ -54,8 +60,8 @@ export async function loadComments(eventId, event) {
         } else if (isLoggedIn) {
             html += `
             <div class="comment-form">
-                <textarea class="form-control" id="comment-input" rows="2" placeholder="Frage oder Kommentar schreiben..." maxlength="1000"></textarea>
-                <button class="btn btn-accent" data-click="postComment" data-event-id="${escapeHtml(eventId)}">
+                <textarea class="form-control" id="comment-input" rows="2" aria-label="Frage oder Kommentar" placeholder="Frage oder Kommentar schreiben..." maxlength="1000"></textarea>
+                <button class="btn btn-accent" data-click="postComment" aria-label="Kommentar senden" data-event-id="${escapeHtml(eventId)}">
                     <i class="bi bi-send"></i>
                 </button>
             </div>`;
@@ -84,13 +90,14 @@ export async function loadComments(eventId, event) {
 
         commentSection.innerHTML = html;
     } catch {
+        if (state.detailEventId !== eventId) return;
         commentSection.innerHTML = '<p class="text-muted">Kommentare konnten nicht geladen werden.</p>';
     }
 }
 
 export function renderComment(comment, eventId, isLoggedIn) {
     const isOwn = state.currentUser && state.currentUser.id === comment.userId;
-    const isAdmin = state.currentUser && state.currentUser.isAdmin;
+    const canModerate = state.currentUser?.isAdmin || state.currentUser?.permissions?.includes('comments.moderate');
     const dateStr = new Date(comment.createdAt).toLocaleDateString('de-DE', {
         day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
     });
@@ -106,8 +113,8 @@ export function renderComment(comment, eventId, isLoggedIn) {
         </div>
         <div class="comment-text">${escapeHtml(comment.text).replace(/\n/g, '<br>')}</div>
         <div class="comment-actions">
-            ${isLoggedIn && !comment.replyTo ? `<button data-click="replyToComment" data-comment-id="${escapeHtml(comment.id)}" data-user-name="${escapeHtml(comment.userName)}"><i class="bi bi-reply me-1"></i>Antworten</button>` : ''}
-            ${isOwn || isAdmin ? `<button data-click="deleteComment" data-event-id="${escapeHtml(eventId)}" data-comment-id="${escapeHtml(comment.id)}"><i class="bi bi-trash me-1"></i>Löschen</button>` : ''}
+            ${isLoggedIn && !comment.replyTo ? `<button type="button" class="btn btn-secondary btn-sm" data-click="replyToComment" data-comment-id="${escapeHtml(comment.id)}" data-user-name="${escapeHtml(comment.userName)}"><i class="bi bi-reply me-1" aria-hidden="true"></i>Antworten</button>` : ''}
+            ${isOwn || canModerate ? `<button type="button" class="btn btn-danger-soft btn-sm" data-click="deleteComment" data-event-id="${escapeHtml(eventId)}" data-comment-id="${escapeHtml(comment.id)}"><i class="bi bi-trash me-1" aria-hidden="true"></i>Löschen</button>` : ''}
         </div>
     </div>`;
 }

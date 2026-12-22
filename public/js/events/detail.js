@@ -3,8 +3,9 @@
  */
 import { state } from '../core/state.js';
 import { navigateTo, onRouteLeave } from '../core/router.js';
-import { registerActions } from '../core/actions.js';
-import { applyStyleData, escapeHtml, isValidBannerUrl, renderMarkdownSafe, showElement, showToast, toggleElement } from '../core/ui.js';
+import { renderDetailSeries } from './detail-series.js';
+import { resetEventTools, prepareEventShare } from './detail-tools.js';
+import { applyStyleData, escapeHtml, renderMarkdownSafe, showElement, showToast, toggleElement } from '../core/ui.js';
 import { avatar } from '../core/components.js';
 import { renderCheckinSection } from './checkin.js';
 import { loadComments } from './comments.js';
@@ -12,47 +13,14 @@ import { resetGuestSelection } from './guests.js';
 import { renderFormFields, submitRegistration } from './registration-form.js';
 import { eventHasSlots, renderOwnSlot, renderRoster, renderSlotPicker } from './slots.js';
 import { eventEnd, isRegistrationClosed, isUnregisterClosed } from './cards.js';
+import { renderDetailBanner } from './banner.js';
 import { startCountdown } from './countdown.js';
 import { revealDetail } from './detail-motion.js';
 import { renderOfferCard } from './offer.js';
+import { watchDetail } from './detail-live.js';
+import { stopLiveRefresh } from '../core/live-refresh.js';
 import { renderBench, renderTentativeAction, renderTentativeCard } from './bench.js';
 import { mountEventAssistant, unmountEventAssistant } from './assistant.js';
-
-export const GRADIENT_PRESETS = [
-    'linear-gradient(135deg, #6d28d9 0%, #8b5cf6 100%)',
-    'linear-gradient(135deg, #1e40af 0%, #3b82f6 100%)',
-    'linear-gradient(135deg, #065f46 0%, #10b981 100%)',
-    'linear-gradient(135deg, #92400e 0%, #f59e0b 100%)',
-    'linear-gradient(135deg, #9d174d 0%, #ec4899 100%)'
-];
-
-export function getEventGradient(eventId) {
-    const idx = (eventId || '').charCodeAt(0) % GRADIENT_PRESETS.length;
-    return GRADIENT_PRESETS[isNaN(idx) ? 0 : idx];
-}
-
-export function renderDetailBanner(event) {
-    const bannerArea = document.getElementById('detail-banner-area');
-    if (!bannerArea) return;
-
-    if (isValidBannerUrl(event.bannerUrl)) {
-        bannerArea.style.background = '';
-        bannerArea.innerHTML = `
-            <img src="${escapeHtml(event.bannerUrl)}" class="event-detail-banner-img" alt="Banner">
-            <div class="event-detail-banner-overlay"></div>`;
-        bannerArea.querySelector('img').addEventListener('error', function () {
-            this.style.display = 'none';
-            bannerArea.style.background = event.accentColor
-                ? `linear-gradient(135deg, ${escapeHtml(event.accentColor)}99 0%, ${escapeHtml(event.accentColor)} 100%)`
-                : getEventGradient(event.id);
-        });
-    } else {
-        bannerArea.innerHTML = '';
-        bannerArea.style.background = event.accentColor
-            ? `linear-gradient(135deg, ${escapeHtml(event.accentColor)}99 0%, ${escapeHtml(event.accentColor)} 100%)`
-            : getEventGradient(event.id);
-    }
-}
 
 export function setSidebarRow(rowId, icon, label, value, isHtml = false) {
     const el = document.getElementById(rowId);
@@ -155,6 +123,7 @@ function renderDeadlineRow(rowId, icon, label, value) {
 
 // Disabled status button of the action area per state
 const STATUS_ACTIONS = {
+    offered: { html: '<i class="bi bi-hourglass-split me-2"></i>Platz angeboten', cls: 'btn-outline-warning' },
     registered: { html: '<i class="bi bi-check-circle me-2"></i>Angemeldet', cls: 'btn-outline-success' },
     noaccess: { html: '<i class="bi bi-lock me-2"></i>Kein Zugang', cls: 'btn-outline-danger' }
 };
@@ -228,6 +197,7 @@ export async function loadDetailParticipants(eventId) {
         if (!section || !avatarsEl) return;
 
         section.style.display = 'block';
+        showElement(document.getElementById('detail-link-people'));
         renderBench(data);
         const rosterEl = document.getElementById('detail-roster');
         const titleEl = document.getElementById('detail-participants-title');
@@ -260,6 +230,7 @@ export async function loadDetailParticipants(eventId) {
 // Clears what the previously opened event left on the page; the early returns
 // below (no access, not logged in) never reach the code that refills it
 export function resetEventDetailAreas() {
+    resetEventTools();
     ['detail-register-area', 'detail-registered', 'detail-offer', 'detail-tentative', 'tentative-btn', 'detail-bench', 'detail-no-access', 'detail-waitlist', 'detail-ended', 'detail-registration-closed',
         'detail-participants-section', 'comments-section', 'checkin-section'].forEach(id => {
         const el = document.getElementById(id);
@@ -273,6 +244,101 @@ export function resetEventDetailAreas() {
     renderSidebarAction('none');
 }
 
+function showRegistration(eventId, event, regData) {
+    const registeredArea = document.getElementById('detail-registered');
+    // A waitlist offer (B-15) or the bench (B-17) replaces the registered area with its answers
+    if (regData.registered && !regData.asGuest && (renderOfferCard(regData) || renderTentativeCard(event, regData))) {
+        registeredArea.style.display = 'none';
+        renderSidebarAction(regData.status === 'offered' ? 'offered' : 'registered');
+        return;
+    }
+
+    if (regData.registered) {
+        registeredArea.style.display = 'block';
+        const statusEl = document.getElementById('detail-reg-status');
+        const statusTexts = { pending: 'Ausstehend', accepted: 'Angenommen', rejected: 'Abgelehnt', waitlisted: 'Warteliste', offered: 'Platz angeboten' };
+        const statusColors = { pending: 'warning', accepted: 'success', rejected: 'danger', waitlisted: 'info' };
+        const place = regData.status === 'waitlisted' && regData.waitlistPosition;
+        // A guest sees the real status of the registration that invited them (#110)
+        statusEl.textContent = regData.asGuest
+            ? `${statusTexts[regData.status] || regData.status} (Gast)`
+            : place
+                // Own place on the waitlist (W-05)
+                ? `Platz ${place.position} von ${place.total} auf der Warteliste`
+                : (statusTexts[regData.status] || regData.status);
+        statusEl.className = 'fw-bold text-' + (statusColors[regData.status] || 'secondary');
+        renderOwnSlot(event, regData);
+        // After the unregister deadline only an admin takes the registration back (W-03)
+        const unregisterClosed = isUnregisterClosed(event);
+        toggleElement(document.getElementById('unregister-btn'), !unregisterClosed);
+        toggleElement(document.getElementById('detail-unregister-closed'), unregisterClosed);
+
+        renderSidebarAction('registered');
+        // The check-in box exists after this call: the success moment of a check-in springs it
+        renderCheckinSection(eventId, event, regData);
+        return;
+    }
+}
+
+function showInputs(eventId, event) {
+    const registerArea = document.getElementById('detail-register-area');
+    const waitlistArea = document.getElementById('detail-waitlist');
+    // Check capacity — show waitlist if full
+    // Slot events always show the form -> the server picks slot, fallback or waitlist
+    const isFull = !eventHasSlots(event) && event.maxParticipants > 0 && event.currentParticipants >= event.maxParticipants;
+
+    if (isFull) {
+        waitlistArea.style.display = 'block';
+        const waitCountEl = document.getElementById('detail-waitlist-count');
+        waitCountEl.textContent = event.waitlistCount > 0 ? `(${event.waitlistCount} auf der Warteliste)` : '';
+
+        renderFormFields(event.formFields || [], 'waitlist-form-fields');
+
+        const waitForm = document.getElementById('waitlist-form');
+
+        // Reset button state
+        const waitBtn = document.getElementById('waitlist-btn');
+        if (waitBtn) {
+            waitBtn.disabled = false;
+            waitBtn.innerHTML = '<i class="bi bi-list-nested me-2"></i>Auf Warteliste setzen';
+        }
+
+        waitForm.onsubmit = async (e) => {
+            e.preventDefault();
+            await submitRegistration(eventId, event, 'waitlist-btn', 'waitlist-form-fields');
+        };
+        renderSidebarAction('waitlist');
+        renderTentativeAction(event);
+    } else {
+        // Show registration form
+        // Without fields, roles or guests the action button alone registers (D-05)
+        registerArea.style.display = hasRegistrationInputs(event) ? 'block' : 'none';
+        renderFormFields(event.formFields || []);
+        renderSlotPicker(event);
+
+        const guestArea = document.getElementById('guest-tickets-area');
+        if (guestArea) {
+            guestArea.style.display = event.allowGuests === false || eventHasSlots(event) ? 'none' : 'block';
+        }
+
+        const form = document.getElementById('registration-form');
+
+        // Reset button state ensures we don't show "Wird gesendet..." from a previous cancelled attempt
+        const regBtn = document.getElementById('register-btn');
+        if (regBtn) {
+            regBtn.disabled = false;
+            regBtn.innerHTML = '<i class="bi bi-check-circle me-2"></i>Teilnehmen';
+        }
+
+        form.onsubmit = async (e) => {
+            e.preventDefault();
+            await submitRegistration(eventId, event, 'register-btn', 'dynamic-form-fields');
+        };
+        renderSidebarAction('register');
+        renderTentativeAction(event);
+    }
+}
+
 /**
  * Show an event page.
  *
@@ -282,12 +348,17 @@ export function resetEventDetailAreas() {
  */
 export async function showEventDetail(eventId, { celebrate, fromTaken } = {}) {
     if (!eventId) return navigateTo('events');
+    stopLiveRefresh();
 
     // Reset guest selection for fresh start
     resetGuestSelection();
     resetEventDetailAreas();
     state.detailEventId = eventId;
-    onRouteLeave(unmountEventAssistant);
+    onRouteLeave(() => {
+        state.detailEventId = null;
+        unmountEventAssistant();
+        resetEventTools();
+    });
 
     const section = document.getElementById('event-detail-section');
     section.style.display = 'block';
@@ -298,6 +369,8 @@ export async function showEventDetail(eventId, { celebrate, fromTaken } = {}) {
         const event = await res.json();
         if (state.detailEventId !== eventId) return;
         mountEventAssistant(event);
+        prepareEventShare(event);
+        if (event.organizerNames?.length) setSidebarRow('sidebar-organizers-row', 'bi-people', 'Co-Organisation', event.organizerNames.join(', '));
 
         // Banner
         renderDetailBanner(event);
@@ -309,7 +382,7 @@ export async function showEventDetail(eventId, { celebrate, fromTaken } = {}) {
         const statusTag = document.getElementById('detail-status-tag');
         const statusMap = { active: 'Aktiv', draft: 'Entwurf', archived: 'Archiviert' };
         if (event.status && event.status !== 'active') {
-            statusTag.innerHTML = `<span class="event-status-badge event-status-${event.status}">${statusMap[event.status] || event.status}</span>`;
+            statusTag.innerHTML = `<span class="event-status-badge event-status-${escapeHtml(event.status)}">${escapeHtml(statusMap[event.status] || event.status)}</span>`;
         } else {
             statusTag.innerHTML = '';
         }
@@ -329,60 +402,11 @@ export async function showEventDetail(eventId, { celebrate, fromTaken } = {}) {
         // Sidebar details
         renderSidebarDetails(event);
 
-        // Render series dates section if this event belongs to a series
-        const seriesContainer = document.getElementById('detail-series-section');
-        if (event.seriesId) {
-            try {
-                const seriesRes = await fetch(`/api/events/series/${event.seriesId}`);
-                const seriesEvents = await seriesRes.json();
-                if (state.detailEventId !== eventId) return;
-                if (Array.isArray(seriesEvents) && seriesEvents.length > 1) {
-                    const maxVisible = 5;
-                    const visibleSeries = seriesEvents.slice(0, maxVisible);
-                    const hiddenSeries = seriesEvents.slice(maxVisible);
-                    const hiddenCount = hiddenSeries.length;
-
-                    const renderSeriesItem = (se) => {
-                        const isCurrent = se.id === eventId;
-                        const safeD = se.startDate ? se.startDate.replace(' ', 'T') : null;
-                        const dateStr = safeD ? new Date(safeD).toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
-                        return `
-                            <a class="series-date-item ${isCurrent ? 'active' : ''}" href="#" data-click="navigateTo" data-route="event/${escapeHtml(se.id)}">
-                                <span><i class="bi bi-calendar-event me-2"></i>${dateStr}</span>
-                                <span class="series-date-participants"><i class="bi bi-people me-1"></i>${se.currentParticipants || 0}${se.maxParticipants > 0 ? '/' + se.maxParticipants : ''}</span>
-                            </a>`;
-                    };
-
-                    seriesContainer.innerHTML = `
-                        <div class="series-detail-section mt-4">
-                            <h6 class="mb-3"><i class="bi bi-arrow-repeat me-2"></i>Termine der Serie</h6>
-                            <div class="series-dates-list">
-                                ${visibleSeries.map(renderSeriesItem).join('')}
-                                ${hiddenCount > 0 ? `
-                                    <div id="detail-series-hidden" class="is-hidden">
-                                        ${hiddenSeries.map(renderSeriesItem).join('')}
-                                    </div>
-                                    <a class="series-dates-toggle" href="#" data-click="toggleDetailSeriesDates">
-                                        <i class="bi bi-chevron-down me-1" id="detail-series-icon"></i>
-                                        <span id="detail-series-toggle-text">${hiddenCount} weitere Termine anzeigen</span>
-                                    </a>` : ''}
-                            </div>
-                        </div>`;
-                } else {
-                    seriesContainer.innerHTML = '';
-                }
-            } catch {
-                seriesContainer.innerHTML = '';
-            }
-        } else {
-            seriesContainer.innerHTML = '';
-        }
+        await renderDetailSeries(eventId, event);
+        if (state.detailEventId !== eventId) return;
 
         // Check areas
-        const registerArea = document.getElementById('detail-register-area');
-        const registeredArea = document.getElementById('detail-registered');
         const noAccessArea = document.getElementById('detail-no-access');
-        const waitlistArea = document.getElementById('detail-waitlist');
 
         if (!state.currentUser) {
             renderSidebarAction('none');
@@ -392,42 +416,13 @@ export async function showEventDetail(eventId, { celebrate, fromTaken } = {}) {
 
         // Check existing registration
         const regRes = await fetch(`/api/events/${eventId}/my-registration`);
+        if (!regRes.ok) throw new Error('registration unavailable');
         const regData = await regRes.json();
         if (state.detailEventId !== eventId) return;
 
-        // A waitlist offer (B-15) or the bench (B-17) replaces the registered area with its answers
-        if (regData.registered && !regData.asGuest && (renderOfferCard(regData) || renderTentativeCard(event, regData))) {
-            registeredArea.style.display = 'none';
-            renderSidebarAction('registered');
-            revealDetail(celebrate, { fromTaken });
-            loadDetailParticipants(eventId);
-            loadComments(eventId, event);
-            return;
-        }
-
+        watchDetail(eventId, event, regData, { showRegistration, showInputs });
         if (regData.registered) {
-            registeredArea.style.display = 'block';
-            const statusEl = document.getElementById('detail-reg-status');
-            const statusTexts = { pending: 'Ausstehend', accepted: 'Angenommen', rejected: 'Abgelehnt', waitlisted: 'Warteliste', offered: 'Platz angeboten' };
-            const statusColors = { pending: 'warning', accepted: 'success', rejected: 'danger', waitlisted: 'info' };
-            const place = regData.status === 'waitlisted' && regData.waitlistPosition;
-            // A guest sees the real status of the registration that invited them (#110)
-            statusEl.textContent = regData.asGuest
-                ? `${statusTexts[regData.status] || regData.status} (Gast)`
-                : place
-                    // Own place on the waitlist (W-05)
-                    ? `Platz ${place.position} von ${place.total} auf der Warteliste`
-                    : (statusTexts[regData.status] || regData.status);
-            statusEl.className = 'fw-bold text-' + (statusColors[regData.status] || 'secondary');
-            renderOwnSlot(event, regData);
-            // After the unregister deadline only an admin takes the registration back (W-03)
-            const unregisterClosed = isUnregisterClosed(event);
-            toggleElement(document.getElementById('unregister-btn'), !unregisterClosed);
-            toggleElement(document.getElementById('detail-unregister-closed'), unregisterClosed);
-
-            renderSidebarAction('registered');
-            // The check-in box exists after this call: the success moment of a check-in springs it
-            renderCheckinSection(eventId, event, regData);
+            showRegistration(eventId, event, regData);
             revealDetail(celebrate, { fromTaken });
             loadDetailParticipants(eventId);
             loadComments(eventId, event);
@@ -452,75 +447,17 @@ export async function showEventDetail(eventId, { celebrate, fromTaken } = {}) {
             return;
         }
 
-        // Check role requirement
-        if (event.accessMode === 'role-required' && event.requiredRoles && event.requiredRoles.length > 0) {
-            // Safety check: ensure currentUser.roles is an array
-            const userRoles = Array.isArray(state.currentUser.roles) ? state.currentUser.roles : [];
-            const hasRole = event.requiredRoles.some(r => userRoles.includes(r));
-            if (!hasRole) {
-                noAccessArea.style.display = 'block';
-                document.getElementById('no-access-text').textContent = 'Du hast nicht die erforderliche Rolle für dieses Event.';
-                renderSidebarAction('noaccess');
-                revealDetail();
-                return;
-            }
+        const userRoles = Array.isArray(state.currentUser.roles) ? state.currentUser.roles : [];
+        if (event.eligibilityError || (event.accessMode === 'role-required' && event.requiredRoles?.length
+            && !event.requiredRoles.some(role => userRoles.includes(role)))) {
+            noAccessArea.style.display = 'block';
+            document.getElementById('no-access-text').textContent = event.eligibilityError || 'Du hast nicht die erforderliche Rolle für dieses Event.';
+            renderSidebarAction('noaccess');
+            revealDetail();
+            return;
         }
 
-        // Check capacity — show waitlist if full
-        // Slot events always show the form -> the server picks slot, fallback or waitlist
-        const isFull = !eventHasSlots(event) && event.maxParticipants > 0 && event.currentParticipants >= event.maxParticipants;
-
-        if (isFull) {
-            waitlistArea.style.display = 'block';
-            const waitCountEl = document.getElementById('detail-waitlist-count');
-            waitCountEl.textContent = event.waitlistCount > 0 ? `(${event.waitlistCount} auf der Warteliste)` : '';
-
-            renderFormFields(event.formFields || [], 'waitlist-form-fields');
-
-            const waitForm = document.getElementById('waitlist-form');
-
-            // Reset button state
-            const waitBtn = document.getElementById('waitlist-btn');
-            if (waitBtn) {
-                waitBtn.disabled = false;
-                waitBtn.innerHTML = '<i class="bi bi-list-nested me-2"></i>Auf Warteliste setzen';
-            }
-
-            waitForm.onsubmit = async (e) => {
-                e.preventDefault();
-                await submitRegistration(eventId, event, 'waitlist-btn', 'waitlist-form-fields');
-            };
-            renderSidebarAction('waitlist');
-            renderTentativeAction(event);
-        } else {
-            // Show registration form
-            // Without fields, roles or guests the action button alone registers (D-05)
-            registerArea.style.display = hasRegistrationInputs(event) ? 'block' : 'none';
-            renderFormFields(event.formFields || []);
-            renderSlotPicker(event);
-
-            const guestArea = document.getElementById('guest-tickets-area');
-            if (guestArea) {
-                guestArea.style.display = event.allowGuests === false || eventHasSlots(event) ? 'none' : 'block';
-            }
-
-            const form = document.getElementById('registration-form');
-
-            // Reset button state ensures we don't show "Wird gesendet..." from a previous cancelled attempt
-            const regBtn = document.getElementById('register-btn');
-            if (regBtn) {
-                regBtn.disabled = false;
-                regBtn.innerHTML = '<i class="bi bi-check-circle me-2"></i>Teilnehmen';
-            }
-
-            form.onsubmit = async (e) => {
-                e.preventDefault();
-                await submitRegistration(eventId, event, 'register-btn', 'dynamic-form-fields');
-            };
-            renderSidebarAction('register');
-            renderTentativeAction(event);
-        }
-
+        showInputs(eventId, event);
         revealDetail();
 
         // Load comments section
@@ -533,17 +470,3 @@ export async function showEventDetail(eventId, { celebrate, fromTaken } = {}) {
         navigateTo('events');
     }
 }
-
-export function toggleDetailSeriesDates() {
-    const hidden = document.getElementById('detail-series-hidden');
-    const icon = document.getElementById('detail-series-icon');
-    const text = document.getElementById('detail-series-toggle-text');
-    if (!hidden) return;
-    const isOpen = !hidden.classList.contains('is-hidden');
-    hidden.classList.toggle('is-hidden', isOpen);
-    icon.className = isOpen ? 'bi bi-chevron-down me-1' : 'bi bi-chevron-up me-1';
-    const count = hidden.querySelectorAll('.series-date-item').length;
-    text.textContent = isOpen ? `${count} weitere Termine anzeigen` : 'Weniger anzeigen';
-}
-
-registerActions({ toggleDetailSeriesDates: () => toggleDetailSeriesDates() });

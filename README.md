@@ -144,6 +144,8 @@ DEMS legt dann eine eingebaute Datenbank (SQLite) im Volume `dems-data` an. Auf 
 
 ### Aktualisieren
 
+Die [Übersicht zu DEMS 4.0](docs/wiki/overview/dems-4.md) führt zu den neuen Funktionen und den [Neuigkeiten](updates.json). Für den Wechsel von 3.10 auf 4.0 gibt es eine [Anleitung zu Sicherung, MiniPage, Plugins und Rückweg](docs/releases/4.0.0-betrieb.de.md). Der [Prüfbericht](docs/releases/4.0.0-abnahme.de.md) dokumentiert den Stand der Freigabevorbereitung.
+
 ```bash
 docker compose pull && docker compose up -d
 ```

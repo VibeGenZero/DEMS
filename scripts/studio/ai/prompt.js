@@ -153,7 +153,8 @@ function buildPrompt({ knowledge, files = [], history = [], message = '', errors
   const system = [
     RULES,
     String(knowledge.guide),
-    `# Typbeschreibung (plugin-sdk/types/dems-plugin.d.ts)\n\n${fenced(knowledge.types, 'ts')}`
+    // Keep declarations and permission annotations intact, omit indentation from the prompt budget.
+    `# Typbeschreibung (plugin-sdk/types/dems-plugin.d.ts)\n\n${fenced(knowledge.types.replace(/^[ \t]+/gm, ''), 'ts')}`
   ].join('\n\n');
   const budget = Number(contextTokens) - Number(maxTokens);
   const systemTokens = estimateTokens(system);

@@ -8,8 +8,17 @@ import { state } from '../core/state.js';
 
 const EXPIRED_HTML = '<span class="countdown-expired"><i class="bi bi-clock-history me-1"></i>Event hat bereits begonnen</span>';
 const UNITS = ['Tage', 'Std', 'Min', 'Sek'];
+const dayLabel = days => days === 1 ? 'Tag' : UNITS[0];
 // The running timer per countdown element: a page drawn again in place starts one, not a second
 const runningTimers = new WeakMap();
+
+export function stopCountdown(element) {
+    if (!runningTimers.has(element)) return;
+    const timer = runningTimers.get(element);
+    clearInterval(timer);
+    runningTimers.delete(element);
+    state.countdownTimers = state.countdownTimers.filter(id => id !== timer);
+}
 
 /**
  * Time left until a date.
@@ -40,7 +49,7 @@ const digitCells = (text) => [...text].map(char => `<span class="countdown-digit
  */
 export function renderCountdownHTML(cd) {
     if (!cd) return EXPIRED_HTML;
-    return unitTexts(cd).map((text, i) => `<div class="countdown-item"><span class="countdown-value">${digitCells(text)}</span><span class="countdown-label">${UNITS[i]}</span></div>`).join('');
+    return unitTexts(cd).map((text, i) => `<div class="countdown-item"><span class="countdown-value">${digitCells(text)}</span><span class="countdown-label">${i === 0 ? dayLabel(cd.days) : UNITS[i]}</span></div>`).join('');
 }
 
 /**
@@ -94,8 +103,7 @@ function flipDigit(cell, char) {
  * @returns {number|undefined} -> The interval id while it runs.
  */
 export function startCountdown(element, targetDate) {
-    if (runningTimers.has(element)) clearInterval(runningTimers.get(element));
-    runningTimers.delete(element);
+    stopCountdown(element);
     let timer; // Declare first to avoid TDZ
     let shown = null;
     const update = () => {
@@ -111,6 +119,9 @@ export function startCountdown(element, targetDate) {
             element.innerHTML = renderCountdownHTML(cd);
         } else {
             const values = element.querySelectorAll('.countdown-value');
+            if (shown[0] !== texts[0] && values[0]?.nextElementSibling) {
+                values[0].nextElementSibling.textContent = dayLabel(cd.days);
+            }
             texts.forEach((text, unit) => {
                 const change = changedDigits(shown[unit], text);
                 if (change === 'rebuild') {

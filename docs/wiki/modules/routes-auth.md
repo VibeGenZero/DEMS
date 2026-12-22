@@ -18,7 +18,7 @@ see_also: [auth-session, dev-mock-mode, maintenance-mode]
 |---|---|---|
 | GET | `/auth/discord` | 302 to `https://discord.com/api/oauth2/authorize?...` with `redirect_uri = ${BASE_URL}/auth/discord/callback` and `state` (32 random bytes hex, stored as `req.session.oauthState`) |
 | GET | `/auth/discord/callback?code=&state=` | 302 to `/#events` on success, else `/?error=<code>` |
-| GET | `/auth/me` | session user JSON plus `privacyRequired` and `privacyVersion` (#138, [auth-session](../concepts/auth-session.md#privacy-consent-138); `privacyAcceptedVersion` stays in the session), or `null` (status 200) when logged out; clears `isNewUser` after the first read |
+| GET | `/auth/me` | session user JSON plus `startPage`, `widgetOrder`, `hiddenWidgets` from the saved [dashboard settings](routes-user.md) and the caller's [effective permissions](../concepts/auth-session.md#guards) in `permissions` (string array), `privacyRequired` and `privacyVersion` (#138, [auth-session](../concepts/auth-session.md#privacy-consent-138)). `privacyAcceptedVersion` stays in the session. Returns `null` (status 200) when logged out. Clears `isNewUser` after the first read. |
 | POST | `/auth/logout` | CSRF token required (server.js); destroys the session → `{ success: true }` |
 
 ## Callback steps

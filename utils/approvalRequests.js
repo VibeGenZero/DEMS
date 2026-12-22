@@ -5,6 +5,7 @@
  */
 const { db, doc, getDoc, updateDoc } = require('../firebaseAdmin');
 const { loadBotSettings } = require('./botSettings');
+const withRequestLock = require('./keyedLock').createKeyedLock();
 
 /**
  * Result line of a closed request.
@@ -37,9 +38,10 @@ async function loadApprovalRequest(registrationId) {
     const regSnap = await getDoc(doc(db, 'registrations', registrationId));
     if (!regSnap.exists()) return null;
     const registration = { id: registrationId, ...regSnap.data() };
-    if (registration.status !== 'pending') return null;
+    if (registration.status !== 'pending' || (storedApprovalMessage(registration) &&
+        (registration.approvalMessage.revision || 0) === (registration.statusRevision || 0))) return null;
     const eventSnap = await getDoc(doc(db, 'events', registration.eventId));
-    if (!eventSnap.exists()) return null;
+    if (!eventSnap.exists() || eventSnap.data().status !== 'active') return null;
     return { channelId: approvalChannel, registration, event: eventSnap.data() };
 }
 
@@ -50,10 +52,32 @@ async function loadApprovalRequest(registrationId) {
  * @param {{ channelId: string, messageId: string }} sent -> The posted message.
  * @returns {Promise<Object>} -> The stored `approvalMessage`.
  */
-async function storeApprovalMessage(registrationId, sent) {
-    const approvalMessage = { channelId: sent.channelId, messageId: sent.messageId };
+async function storeApprovalMessage(registrationId, sent, revision = 0) {
+    const approvalMessage = { channelId: sent.channelId, messageId: sent.messageId, revision };
     await updateDoc(doc(db, 'registrations', registrationId), { approvalMessage });
     return approvalMessage;
+}
+
+/** Serialize first sends independently from the event lock held during promotions.
+ * @param {string} registrationId -> Pending record.
+ * @param {Function} publish -> Transport for the selected channel.
+ * @returns {Promise<object|null>} -> Stored receipt or no publication.
+ */
+function sendApprovalOnce(registrationId, publish) {
+    return withRequestLock(registrationId, async () => {
+        const request = await loadApprovalRequest(registrationId);
+        if (!request) return null;
+        const sent = await publish(request);
+        if (!sent) return null;
+        const revision = request.registration.statusRevision || 0;
+        const stored = await storeApprovalMessage(registrationId, sent, revision);
+        const current = (await getDoc(doc(db, 'registrations', registrationId))).data();
+        if (current?.status !== 'pending' || (current.statusRevision || 0) !== revision) {
+            await require('../bot').closeApprovalRequest({ ...request.registration, approvalMessage: stored },
+                { status: current?.status || 'withdrawn' }, request.event);
+        }
+        return stored;
+    });
 }
 
 /**
@@ -111,5 +135,5 @@ function actorName(user) {
 
 module.exports = {
     formatOutcome, loadApprovalRequest, storeApprovalMessage, eventForClosing, storedApprovalMessage,
-    closePendingRequests, actorName
+    closePendingRequests, actorName, sendApprovalOnce
 };

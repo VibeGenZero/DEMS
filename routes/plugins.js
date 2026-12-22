@@ -6,7 +6,7 @@
  * Mounted after the session, CSRF, setup and privacy middleware, so plugin
  * routes run behind the same chain as every core route. A handler gets plain
  * copies (`{ user, params, query, body }`), never `req` or `res`; its result
- * is sent as JSON. The on/off switch is checked on every request because
+ * is sent as JSON except for the official gallery's WebP routes. The on/off switch is checked on every request because
  * `routesOf` returns the routes regardless of it. A handler that has not
  * answered after `handlerTimeoutMs` gets 504 and is reported; it cannot be
  * stopped, but its late result is dropped.
@@ -14,6 +14,7 @@
 const express = require('express');
 const { requireAuth, requireAdmin, safeEqual } = require('../middleware/auth');
 const { PluginHttpError } = require('../plugin-sdk/errors');
+const { uploadBody } = require('../middleware/mediaUpload');
 const { studio: studioEvents, pluginFrame } = require('../plugin-sdk/studio');
 
 const DEFAULT_HANDLER_TIMEOUT_MS = 30000;
@@ -26,12 +27,14 @@ function bodyText(value) {
 
 /** Report this request to the studio when it finishes; only wraps `res.send` while the studio listens. */
 function watchRequest(studio, req, res, pluginId) {
+    // Keep application answers, moderation notes and private image content out of the studio.
+    const privateData = ['event-gallery', 'applications', 'support-tickets'].includes(pluginId);
     const started = process.hrtime.bigint();
-    const requestPath = req.path;
+    const requestPath = pluginId === 'support-tickets' ? '/private' : req.path;
     let responseBody = '';
     const send = res.send;
     res.send = function (body) {
-        if (!responseBody) responseBody = bodyText(Buffer.isBuffer(body) ? '' : body);
+        if (!privateData && !responseBody) responseBody = bodyText(Buffer.isBuffer(body) ? '' : body);
         return send.call(this, body);
     };
     res.once('finish', () => {
@@ -40,7 +43,7 @@ function watchRequest(studio, req, res, pluginId) {
             path: requestPath,
             status: res.statusCode,
             ms: Math.round(Number(process.hrtime.bigint() - started) / 1e4) / 100,
-            requestBody: bodyText(req.body),
+            requestBody: privateData ? '' : bodyText(req.body),
             responseBody
         });
     });
@@ -125,8 +128,27 @@ function wrapHandler(host, pluginId, route, timeoutMs) {
                 query: structuredClone(req.query),
                 body: structuredClone(req.body)
             };
+            if (route.image && route.method === 'POST') {
+                let alt;
+                try { alt = decodeURIComponent(req.get('X-Media-Alt') || ''); }
+                catch { return res.status(400).json({ error: 'Ungültiger Alternativtext.' }); }
+                input.body = { bytes: input.body, alt, audience: req.get('X-Media-Audience') || 'participants' };
+            }
+            if (pluginId === 'spielesuche' && host.officialIds?.().has(pluginId)) {
+                const permissions = await require('../utils/permissions').getEffectivePermissions(req.session.user);
+                input.user.canModerateGames = permissions.includes('games.manage');
+                input.user.canCreateEvents = permissions.includes('events.manage');
+                input.user.canSubmitEvents = host.isEnabled('event-submissions') && host.officialIds().has('event-submissions');
+            }
             const result = await answerInTime(Promise.resolve().then(() => handler(input)), timeoutMs,
                 `Route ${route.method} ${route.path} hat nicht innerhalb von ${seconds(timeoutMs)} s geantwortet.`);
+            if (route.image && route.method === 'GET') {
+                if (!host.isEnabled(pluginId)) return res.status(404).json({ error: MESSAGES.pluginNotFound });
+                if (typeof result !== 'string') throw new Error('Das Bild ist ungültig.');
+                const bytes = Buffer.from(result, 'base64');
+                if (require('../utils/bannerStore').detectImageType(bytes) !== 'webp') throw new Error('Kein WebP-Bild.');
+                return res.type('image/webp').send(bytes);
+            }
             // structuredClone refuses functions and symbols anywhere, JSON.stringify refuses BigInt
             const json = JSON.stringify(structuredClone(result === undefined ? { success: true } : result));
             if (json === undefined) throw new Error('Das Ergebnis lässt sich nicht als JSON senden.');
@@ -139,8 +161,9 @@ function wrapHandler(host, pluginId, route, timeoutMs) {
                 host.reportError(pluginId, err.message);
                 return res.status(504).json({ error: MESSAGES.pluginTimeout });
             }
-            const message = err && err.message ? err.message : String(err);
-            console.error(`[plugin:${pluginId}] Route ${req.method} ${req.path} failed: ${message}`);
+            const privateRequest = pluginId === 'support-tickets';
+            const message = privateRequest ? MESSAGES.pluginFailed : err && err.message ? err.message : String(err);
+            console.error(`[plugin:${pluginId}] Route ${req.method} ${privateRequest ? '/private' : req.path} failed: ${message}`);
             studioRouteError(host, pluginId, err, message);
             host.reportError(pluginId, message);
             res.status(500).json({ error: MESSAGES.pluginFailed });
@@ -154,7 +177,7 @@ function sameRoutes(a, b) {
         const other = b[index];
         return route.method === other.method && route.path === other.path
             && route.access === other.access && Boolean(route.password) === Boolean(other.password)
-            && route.handler === other.handler;
+            && route.handler === other.handler && route.image === other.image;
     });
 }
 
@@ -177,7 +200,8 @@ function buildPluginRouter(host, pluginId, routes, handlerTimeoutMs) {
         try {
             const guards = GUARDS[route.access];
             if (!guards || !['get', 'post', 'put', 'delete'].includes(method)) throw new Error('unsupported method or access');
-            const chain = route.password ? [...guards, requireResetPassword] : guards;
+            const chain = route.password ? [...guards, requireResetPassword] : [...guards];
+            if (route.image && method === 'post') chain.push(uploadBody);
             router[method](route.path, ...chain, wrapHandler(host, pluginId, route, handlerTimeoutMs));
         } catch (err) {
             console.error(`[plugin:${pluginId}] Route ${route.method} ${route.path} skipped: ${err.message}`);
@@ -216,13 +240,16 @@ function createPluginRouter(getHost, { handlerTimeoutMs = DEFAULT_HANDLER_TIMEOU
         try {
             const host = readyHost(getHost);
             if (!host) return res.json([]);
+            const targets = host.surfaces?.('navigation', req.session.user) || [];
             res.json(host.clients().map(client => {
                 const version = encodeURIComponent(client.version);
+                const navigation = targets.find(row => row.pluginId === client.id);
                 return {
                     id: client.id,
                     name: client.name,
                     version: client.version,
                     official: client.official,
+                    ...(navigation ? { navigation } : {}),
                     permissions: client.permissions,
                     client: `/plugins/${client.id}/client.js?v=${version}`,
                     css: client.hasCss ? `/plugins/${client.id}/client.css?v=${version}` : ''
@@ -237,6 +264,7 @@ function createPluginRouter(getHost, { handlerTimeoutMs = DEFAULT_HANDLER_TIMEOU
     router.use('/:pluginId', (req, res) => {
         try {
             const { pluginId } = req.params;
+            if (['event-gallery', 'applications', 'support-tickets'].includes(pluginId)) res.set('Cache-Control', 'private, no-store');
             const host = readyHost(getHost);
             if (!host || !host.isEnabled(pluginId)) return res.status(404).json({ error: MESSAGES.pluginNotFound });
             const studio = studioEvents();

@@ -57,12 +57,13 @@ describe('custom-design rules', () => {
                 assert.equal(val, blocks[scheme][cssVar], `${scheme} ${cssVar}`);
             }
         }
-        assert.deepEqual(CORNERS.standard, [
-            blocks.root['--radius-sm'],
-            blocks.root['--radius'],
-            blocks.root['--radius-lg'],
-        ]);
-        assert.equal( blocks.root['--font-body'].startsWith("'Inter'"), true);
+        assert.deepEqual(CORNERS.standard, ['-sm', '', '-lg'].map(suffix => {
+            const base = '--radius-base' + suffix;
+            assert.equal(blocks.root['--radius' + suffix], 'var(' + base + ')');
+            return blocks.root[base];
+        }));
+        assert.equal(blocks.root['--font-body'], 'var(--font-inter)');
+        assert.equal(blocks.root['--font-inter'].startsWith("'Inter'"), true);
         assert.equal(FONTS.inter, null);
         assert.equal(typeof FONTS.system, 'string');
     });
@@ -130,7 +131,8 @@ describe('custom-design rules', () => {
             tokens: { dark: { accent: '#123456' } },
         });
         const css = compileCss(source);
-        assert.equal(css.includes(':root:not([data-bs-theme="light"]), [data-bs-theme="dark"] {'), true);
+        // A later user :root rule can override the generated palette in either scheme.
+        assert.equal(css.includes(':root:where(:not([data-bs-theme="light"])), [data-bs-theme="dark"] {'), true);
         assert.equal(css.includes('[data-bs-theme="light"] {'), false);
     });
 

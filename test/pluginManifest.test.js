@@ -49,19 +49,34 @@ function assertInvalid(result, reason) {
 
 test('exports SDK_VERSION, PERMISSIONS and SETTING_TYPES', () => {
     assert.equal(SDK_VERSION, 1);
-    assert.equal(SDK_MINOR, 3);
-    assert.deepEqual(SDK_VERSIONS, [1, 1.1, 1.2, 1.3]);
+    assert.equal(SDK_MINOR, 4);
+    assert.deepEqual(SDK_VERSIONS, [1, 1.1, 1.2, 1.3, 1.4]);
     assert.deepEqual(PERMISSIONS, {
         'events:read': 'Events lesen',
         'events:draft': 'Events für das Team vorbereiten',
         'members:read': 'Mitgliedernamen und Avatare lesen',
+        'contacts:read': 'Bestätigte Kontakte lesen',
+        'games:draft': 'Eigene Spielrunden als Event vorbereiten',
+        'events:teams': 'Bestätigte Eventteams übernehmen',
+        'game-status:read': 'Status freigegebener Spielserver lesen',
+        'streams:read': 'Live-Status freigegebener Twitch-Kanäle lesen',
+        'clock:tick': 'Regelmäßig im Hintergrund ausführen',
+        'discord:support': 'Private Supportanfragen und geschützte Teamhinweise verarbeiten',
         'discord:dm': 'Direktnachrichten über den Bot senden',
         'discord:channel': 'Nachrichten in Discord-Kanäle posten',
         network: 'Verbindungen ins Internet aufbauen',
         theme: 'Aussehen der ganzen Seite ändern',
         'registrations:read': 'Anmeldungen lesen',
         'discord:groups': 'Gruppensuchen und private Discord-Kanäle verwalten',
-    'discord:roles': 'Discord-Rollen vergeben und entziehen'
+        'discord:roles': 'Discord-Rollen vergeben und entziehen',
+        'ui:extend': 'Startseite, Profil und Navigation ergänzen',
+        'site:publish': 'Öffentliche MiniPage-Bausteine bereitstellen',
+        'notifications:send': 'Persönliche Benachrichtigungen erzeugen',
+        'actions:register': 'Aktionen für Regeln bereitstellen',
+        'media:read': 'Öffentliche Banner und Galeriebilder lesen',
+        'media:upload': 'Bilder für die moderierte Eventgalerie prüfen und bereitstellen',
+        'roles:read': 'Discord-Rollen für die Auswahl lesen',
+        'forms:validate': 'Formularfelder und Antworten prüfen'
     });
     assert.deepEqual(SETTING_TYPES, ['text', 'textarea', 'number', 'boolean', 'select', 'channel', 'category', 'role', 'secret']);
 });
@@ -149,8 +164,15 @@ test('sdk 1.1 is accepted, other numbers stay incompatible', () => {
     const result = validate({ sdk: 1.1 });
     assert.equal(result.ok, true);
     assert.equal(result.manifest.sdk, 1.1);
-    for (const sdk of [1.4, 1.5, 0]) {
+    for (const sdk of [1.6, 1.5, 0]) {
         assert.deepEqual(validate({ sdk }), { ok: false, status: 'incompatible', reason: `Inkompatibel (SDK ${sdk})` });
+    }
+});
+
+test('surface permissions require SDK 1.4', () => {
+    for (const permission of ['ui:extend', 'site:publish', 'notifications:send', 'actions:register', 'media:read']) {
+        assert.equal(validate({ sdk: 1.4, permissions: [permission] }).ok, true);
+        assert.equal(validate({ sdk: 1.3, permissions: [permission] }).ok, false);
     }
 });
 

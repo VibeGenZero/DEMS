@@ -78,15 +78,19 @@ async function closeWelcomeDialog(page) {
  * Open the navigation (folded on the phone viewport) if needed.
  *
  * @param {import('@playwright/test').Page} page -> Page.
+ * @param {'more' | 'account'} [group] -> Optional desktop destination group.
  * @returns {Promise<void>}
  */
-async function openMenu(page) {
+async function openMenu(page, group) {
     const toggler = page.locator('.navbar-toggler');
     if (await toggler.isVisible() && !(await page.locator('#navContent').isVisible())) {
         await toggler.click();
         // "show" comes after the animation; Bootstrap ignores toggles while it runs
         await expect(page.locator('#navContent')).toHaveClass(/\bshow\b/);
     }
+    if (!group) return;
+    const trigger = page.locator(`#nav-${group}-toggle`);
+    if (await trigger.isVisible() && await trigger.getAttribute('aria-expanded') !== 'true') await trigger.click();
 }
 
 /**
@@ -98,8 +102,11 @@ async function openMenu(page) {
 async function closeMenu(page) {
     const toggler = page.locator('.navbar-toggler');
     if (await toggler.isVisible() && await page.locator('#navContent').isVisible()) {
-        await expect(page.locator('#navContent')).toHaveClass(/\bshow\b/);
-        await toggler.click();
+        // A destination can already have started the closing transition.
+        if (await toggler.getAttribute('aria-expanded') === 'true') {
+            await expect(page.locator('#navContent')).toHaveClass(/\bshow\b/);
+            await toggler.click();
+        }
         await expect(page.locator('#navContent')).toBeHidden();
     }
 }
@@ -118,12 +125,15 @@ async function navigate(page, route) {
         if (!(await page.locator('#admin-section').isVisible())) {
             await navigate(page, 'admin');
         }
+        if (route === 'bot-control') await page.locator('#admin-tools-toggle').click();
         await page.locator(`#admin-section .admin-toolbar a[href="#${route}"]`).click();
         await expect(page.locator(`#${route}-section`)).toBeVisible();
         return;
     }
+    const link = page.locator(`#navContent a.nav-link[href="#${route}"]`);
     await openMenu(page);
-    await page.locator(`#navContent a.nav-link[href="#${route}"]`).click();
+    if (!(await link.isVisible())) await openMenu(page, route === 'profile' ? 'account' : 'more');
+    await link.click();
     await expect(page.locator(`#${route}-section`)).toBeVisible();
     await closeMenu(page);
 }
@@ -151,4 +161,10 @@ async function closeEditor(page) {
     await expect(section).toBeHidden();
 }
 
-module.exports = { watchErrors, loginAs, openMenu, closeMenu, navigate, waitForDialog, closeEditor };
+/** macOS WebKit includes links and buttons in the native tab loop with Option held. */
+function tabKey(browserName, reverse = false) {
+    const option = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+' : '';
+    return option + (reverse ? 'Shift+Tab' : 'Tab');
+}
+
+module.exports = { watchErrors, loginAs, openMenu, closeMenu, navigate, waitForDialog, closeEditor, tabKey };

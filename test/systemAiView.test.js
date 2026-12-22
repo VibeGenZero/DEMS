@@ -18,6 +18,7 @@ const SETTINGS = [
 ];
 const LOCKED = SETTINGS.map(entry => (entry.key === 'AI_PROVIDER' ? { ...entry, value: 'mock', source: 'env', locked: true } : entry));
 const AI_SETTINGS = {
+    communityAssistant: false,
     memberWeb: true, memberDiscord: true, adminAssistant: true, teaserEnabled: true, teaserText: 'Fragen zum Event? Frag mich einfach.',
     assistantName: 'Event-Assistent', extraInstructions: '', memberQuestionsPerHour: 20, dailyQuestionLimit: 500
 };

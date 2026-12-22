@@ -56,7 +56,17 @@ test('a page with a tab adds a navbar link to #p/<id> before the admin links', a
     assert.ok(tab, 'no tab element');
     assert.match(tab.innerHTML, /href="#p\/test"/);
     assert.match(tab.innerHTML, /data-section="p-test-section"/);
-    assert.match(tab.innerHTML, /<i class="bi bi-star me-1"><\/i>Test/);
+    assert.match(tab.innerHTML, /<i class="bi bi-star" aria-hidden="true"><\/i>Test/);
+});
+
+test('a declared SDK navigation target supplies its tab to a matching client page', async () => {
+    const harness = await openApp();
+    const navigation = { pluginId: 'test', id: 'dest', title: 'Spielideen', icon: 'bi-dice-4', access: 'member' };
+    mount(harness, ui => ui.addPage(recordingPage([], { tab: undefined })), { ...ENTRY, navigation, permissions: ['ui:extend'] });
+    assert.match(harness.element('nav-p-test').innerHTML, /Spielideen/);
+    assert.ok(harness.app.pluginTabVisible('test'));
+    harness.app.setPluginPageEnabled('test', false);
+    assert.ok(!harness.app.pluginTabVisible('test'));
 });
 
 test('the tab label is escaped and the icon must be a Bootstrap icon', async () => {
@@ -172,6 +182,26 @@ test('ui.api sends JSON with the CSRF token below /api/plugins/<id>', async () =
     assert.equal(request.method, 'POST');
     assert.equal(request.headers['X-CSRF-TOKEN'], 'test-token');
     assert.equal(request.headers['Content-Type'], 'application/json');
+});
+
+test('ui.api requires the official gallery and its grant for image transfers', async () => {
+    const harness = await openApp({ '/api/plugins/event-gallery/albums/e': { id: 'key' } });
+    const gallery = { ...ENTRY, id: 'event-gallery', permissions: ['media:upload'] };
+    const file = { type: 'image/png' };
+    const options = { audience: 'participants', alt: 'Hügel' };
+    for (const patch of [{ official: false }, { id: 'other' }, { permissions: [] }]) {
+        const { api } = mount(harness, () => {}, { ...gallery, ...patch });
+        assert.throws(() => api.upload('/albums/e', file, options), /Galerie/);
+        assert.throws(() => api.imageUrl('/images/key'), /Galerie/);
+    }
+    const { api } = mount(harness, () => {}, gallery);
+    assert.throws(() => api.imageUrl('/images/../key'), /Bildpfad/);
+    assert.equal(api.imageUrl('/images/key/preview'), '/api/plugins/event-gallery/images/key/preview');
+    await api.upload('/albums/e', file, options);
+    const request = harness.requests.find(entry => entry.url === '/api/plugins/event-gallery/albums/e');
+    assert.equal(request.headers['X-CSRF-TOKEN'], 'test-token');
+    assert.equal(request.headers['X-Media-Alt'], encodeURIComponent(options.alt));
+    assert.equal(request.headers['Content-Type'], 'image/png');
 });
 
 test('ui.api rejects with the German error of the answer', async () => {
@@ -299,7 +329,12 @@ test('a broken plugin is only reported to admins', async () => {
 });
 
 test('a client outside its own plugin folder is not imported', async () => {
-    const entries = [{ ...ENTRY, client: '/js/main.js' }];
+    const entries = [
+        { ...ENTRY, client: '/js/main.js' },
+        { ...ENTRY, client: '/plugins/test/../other/client.js' },
+        { ...ENTRY, client: '/plugins/test/%2e%2e/other/client.js' },
+        { ...ENTRY, css: '/plugins/test/../other/client.css' }
+    ];
     const harness = await openApp({ '/api/plugins': entries });
     const imported = [];
     const original = console.error;
@@ -342,22 +377,32 @@ test('setTabBadge shows a count and 0 hides it', async () => {
 
 test('the logout removes the plugin tabs', async () => {
     const harness = await openApp();
-    mount(harness, (ui) => ui.addPage(recordingPage([])));
+    mount(harness, ui => {
+        ui.actions.register({ open: () => {} });
+        ui.addPage(recordingPage([]));
+    });
     assert.ok(harness.element('nav-p-test'));
+    assert.ok(harness.app.actionNames().includes('p:test:open'));
+    harness.app.setPluginPageEnabled('test', false);
+    assert.ok(!harness.app.actionNames().includes('p:test:open'));
+    harness.app.setPluginPageEnabled('test', true);
+    assert.ok(harness.app.actionNames().includes('p:test:open'));
     harness.app.showLoggedOut();
+    assert.ok(!harness.app.actionNames().includes('p:test:open'));
     assert.equal(harness.element('nav-p-test'), null);
 });
 
-test('two or more plugin tabs bundle into the Plugins dropdown and sum their badges', async () => {
+test('plugin destinations share one flat group and sum their badges', async () => {
     const harness = await openApp({ '/api/events': [] });
     const ui1 = mount(harness, (ui) => ui.addPage(recordingPage([], { tab: { label: 'Erstes', icon: 'bi-star' } })));
-    assert.equal(harness.element('nav-plugins-dropdown'), null, 'one tab stands directly in the navbar');
+    assert.ok(harness.element('nav-plugins-group'), 'one plugin belongs to the same group as several');
 
     const ui2 = mount(harness, (ui) => ui.addPage(recordingPage([], { tab: { label: 'Zweites', icon: 'bi-puzzle' } })), { ...ENTRY, id: 'second', name: 'Second' });
-    const dropdown = harness.element('nav-plugins-dropdown');
-    assert.ok(dropdown, 'two tabs bundle into the dropdown');
-    assert.match(dropdown.innerHTML, /Erstes/);
-    assert.match(dropdown.innerHTML, /Zweites/);
+    const group = harness.element('nav-plugins-group');
+    assert.ok(group);
+    assert.match(group.innerHTML, /Erstes/);
+    assert.match(group.innerHTML, /Zweites/);
+    assert.doesNotMatch(group.innerHTML, /data-bs-toggle/);
 
     ui1.setTabBadge(2);
     ui2.setTabBadge(3);
@@ -368,13 +413,13 @@ test('two or more plugin tabs bundle into the Plugins dropdown and sum their bad
 
     await go(harness, 'p/second');
     assert.ok(harness.element('nav-p-second-link').classList.contains('active'));
-    assert.ok(harness.element('nav-plugins-toggle').classList.contains('active'));
+    assert.equal(harness.element('nav-p-second-link').getAttribute('aria-current'), 'page');
 
     await go(harness, 'info');
     assert.ok(!harness.element('nav-p-second-link').classList.contains('active'));
 
     harness.app.showLoggedOut();
-    assert.equal(harness.element('nav-plugins-dropdown'), null);
+    assert.equal(harness.element('nav-plugins-group'), null);
 });
 
 const POLICY = { markdown: '# Datenschutz', version: 3, updatedAt: '2026-11-09T10:00:00.000Z' };
@@ -448,4 +493,38 @@ test('a broken plugin after a slow one is no unhandled rejection', async () => {
     assert.deepEqual(unhandled, []);
     assert.ok(harness.element('nav-p-test'));
     assert.ok(harness.toasts.includes('Plugin „Fremd“ konnte nicht geladen werden.'));
+});
+
+test('a late plugin cannot replace a single visible link with a closed menu during initial loading', async () => {
+    const second = { ...ENTRY, id: 'later', client: '/plugins/later/client.js' };
+    const harness = await openApp({ '/api/plugins': [ENTRY, second] });
+    let finish;
+    const slow = new Promise(resolve => { finish = resolve; });
+    const module = { register: ui => ui.addPage(recordingPage([])) };
+    const loading = harness.app.loadPlugins({ importModule: url => url === second.client ? slow : module });
+    await new Promise(resolve => setImmediate(resolve));
+    const partial = harness.element('nav-p-test-link');
+    finish(module);
+    await loading;
+    assert.equal(partial, null);
+    assert.ok(harness.element('nav-plugins-group'));
+});
+
+test('an import interrupted by offline mode retries only the missing client on reconnect', async () => {
+    const harness = await openApp({ '/api/plugins': [ENTRY] });
+    let reconnect;
+    let attempts = 0;
+    harness.window.navigator = { onLine: false };
+    harness.window.addEventListener = (name, fn) => { if (name === 'online') reconnect = fn; };
+    const importModule = async () => {
+        if (!attempts++) throw new TypeError('Network error');
+        return { register: ui => ui.addPage(recordingPage([])) };
+    };
+    await harness.app.loadPlugins({ importModule });
+    assert.equal(typeof reconnect, 'function');
+    assert.deepEqual(harness.toasts, []);
+    harness.window.navigator.onLine = true;
+    await reconnect();
+    assert.equal(attempts, 2);
+    assert.ok(harness.element('nav-p-test'));
 });

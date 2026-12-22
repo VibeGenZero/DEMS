@@ -10,6 +10,7 @@ const {
     escapeMarkdown
 } = require('discord.js');
 const { buildEventUrl } = require('../utils/eventUrl');
+const { loadMemberEvent } = require('./memberEvents');
 const { answerEventQuestion, AskRefusal } = require('../ai/memberAssistant');
 const { isFeatureOn, getAiSettings } = require('../ai/settings');
 const { ASK_MODAL_PREFIX, ASK_QUESTION_FIELD_ID, MODAL_TITLE_MAX_LENGTH } = require('./constants');
@@ -22,32 +23,9 @@ const QUOTE_MAX = 200;
 const ANSWER_MAX = 2000;
 const SWITCHED_OFF = 'Der Event-Assistent ist gerade ausgeschaltet.';
 const FAILED = '❌ Die Frage konnte nicht verarbeitet werden.';
-// Heading of an announcement (bot/messages.js): the modal takes the title from it
-const HEADING_PREFIX = '## 🎉 ';
 
 /** A fresh "nobody is mentioned" setting for every reply. */
 const noMentions = () => ({ parse: [] });
-
-/**
- * Event title from the heading of the message a button sits on, so the
- * modal opens without a database read.
- *
- * @param {Object} [message] -> The clicked message (discord.js components or their JSON).
- * @returns {string} -> Title, '' when the message has no announcement heading.
- */
-function titleFromMessage(message) {
-    const pending = [...(message?.components || [])];
-    while (pending.length > 0) {
-        const component = pending.shift();
-        const content = component?.content ?? component?.data?.content;
-        if (typeof content === 'string' && content.startsWith(HEADING_PREFIX)) {
-            // escapeMarkdown put a backslash before every Markdown character
-            return content.slice(HEADING_PREFIX.length).split('\n')[0].replace(/\\(.)/g, '$1');
-        }
-        if (Array.isArray(component?.components)) pending.push(...component.components);
-    }
-    return '';
-}
 
 /**
  * Modal of „Frage stellen“: one paragraph input.
@@ -161,7 +139,7 @@ async function handleAskCommand(interaction, { client } = {}) {
 }
 
 /**
- * Click on „Frage stellen“: opens the modal at once.
+ * Click on „Frage stellen“: check the latest visibility before showing the title.
  *
  * @param {Object} interaction -> Button interaction.
  * @param {string} eventId -> The event document ID from the custom ID.
@@ -173,7 +151,12 @@ async function handleAskButton(interaction, eventId) {
             await replySwitchedOff(interaction);
             return;
         }
-        await interaction.showModal(buildAskModal({ title: titleFromMessage(interaction.message) }, eventId));
+        const event = await loadMemberEvent(eventId);
+        if (event?.status !== 'active') {
+            await interaction.reply({ content: 'Event nicht gefunden.', flags: MessageFlags.Ephemeral, allowedMentions: noMentions() });
+            return;
+        }
+        await interaction.showModal(buildAskModal(event, eventId));
     } catch (err) {
         await failPrivately(interaction, err);
     }

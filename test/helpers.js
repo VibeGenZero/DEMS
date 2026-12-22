@@ -11,7 +11,7 @@ const vm = require('vm');
 const REPO_ROOT = path.join(__dirname, '..');
 
 // Variables that would leak the developer's own setup into a test process
-const LEAKING_PREFIXES = ['DISCORD_', 'DEV_', 'PG', 'PLUGINS_'];
+const LEAKING_PREFIXES = ['TWITCH_', 'GAME_STATUS_', 'DISCORD_', 'DEV_', 'PG', 'PLUGINS_', 'WEB_PUSH_'];
 const LEAKING_KEYS = ['NODE_ENV', 'DATABASE_URL', 'SQLITE_PATH', 'UPLOAD_DIR', 'SESSION_SECRET', 'ADMIN_RESET_PASSWORD', 'PORT', 'BASE_URL', 'DEBUG_MODE', 'SETUP_PIN', 'SERVER_NAME', 'TIMEZONE'];
 
 const SERVER_START_TIMEOUT_MS = 20000;
@@ -110,10 +110,16 @@ function getFreePort() {
  * @returns {Promise<Object>} -> `{ baseUrl, output(), waitForOutput(text), stop() }`.
  */
 async function startServer(entry, env = {}) {
-    const port = await getFreePort();
+    // Older checkouts used during the 3.10 upgrade rehearsal predate the IPC handshake.
+    const legacy = entry.startsWith('..' + path.sep);
+    let port = legacy ? await getFreePort() : 0;
     const child = spawn(process.execPath, [path.join(REPO_ROOT, entry)], {
         cwd: createTempDir('server'),
-        env: cleanEnv({ PORT: String(port), ...env })
+        env: cleanEnv({ ...env, PORT: String(port) }),
+        stdio: ['ignore', 'pipe', 'pipe', 'ipc']
+    });
+    child.on('message', data => {
+        if (data?.type === 'dems-listening' && Number.isInteger(data.port)) port = data.port;
     });
 
     let output = '';
@@ -122,7 +128,7 @@ async function startServer(entry, env = {}) {
     child.stderr.on('data', chunk => { output += chunk; });
     child.on('exit', code => { exitCode = code; });
 
-    const baseUrl = `http://127.0.0.1:${port}`;
+    let baseUrl;
     const deadline = Date.now() + SERVER_START_TIMEOUT_MS;
     for (;;) {
         if (exitCode !== null) {
@@ -133,7 +139,10 @@ async function startServer(entry, env = {}) {
             throw new Error(`Server nicht erreichbar:\n${output}`);
         }
         try {
-            if ((await fetch(`${baseUrl}/healthz`)).ok) break;
+            if (port) {
+                baseUrl = `http://127.0.0.1:${port}`;
+                if ((await fetch(`${baseUrl}/healthz`)).ok) break;
+            }
         } catch {
             // not listening yet
         }

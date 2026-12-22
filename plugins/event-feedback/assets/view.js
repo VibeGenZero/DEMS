@@ -140,13 +140,15 @@ export function renderSummary(summary, helpers, { openId, detail } = {}) {
         .map(entry => `<span class="chip chip-sm">${escapeHtml(entry.category)} ${STAR_ICON} ${decimal(entry.average)}</span>`).join('')}</div>`;
     const rows = summary.events.map(entry => {
         const isOpen = openId === entry.event.id;
+        const id = escapeHtml(entry.event.id);
         return `<li class="glass-card ef-row ef-summary-row">
-            <button type="button" class="ef-summary-head" data-click="p:event-feedback:openEvent" data-id="${escapeHtml(entry.event.id)}" aria-expanded="${isOpen}" id="ef-open-${escapeHtml(entry.event.id)}">
-                <span class="ef-row-main">${eventLine(entry.event, escapeHtml)}</span>
-                ${averageMarkup(entry.average)}
-                <span class="ef-rate text-secondary">${rateText(entry)}</span>
+            <button type="button" class="ef-summary-head disclosure-toggle" data-click="p:event-feedback:openEvent" data-id="${id}" aria-expanded="${isOpen}" aria-controls="ef-detail-${id}" id="ef-open-${id}">
+                <span class="ef-summary-body">
+                    <span class="ef-row-main">${eventLine(entry.event, escapeHtml)}</span>
+                    <span class="ef-score">${averageMarkup(entry.average)}<span class="ef-rate text-secondary">${rateText(entry)}</span></span>
+                </span>
             </button>
-            ${isOpen && detail ? renderDetail(detail, escapeHtml) : ''}
+            <div id="ef-detail-${id}"${isOpen ? '' : ' hidden'}>${isOpen && detail ? renderDetail(detail, escapeHtml) : ''}</div>
         </li>`;
     }).join('');
     return `${categories}<ul class="ef-list">${rows}</ul>`;

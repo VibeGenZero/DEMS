@@ -8,7 +8,9 @@
  */
 const { db, collection, doc, getDoc, addDoc, updateDoc } = require('../firebaseAdmin');
 const { addAuditLog, loadEventRoster } = require('./eventUtils');
+const { isHiddenEvent } = require('./eventListing');
 const { mergeReminderHours } = require('./reminders');
+const { normalizeSitePreview } = require('./siteLive');
 const { sumCapacity } = require('./slotService');
 const { loadBotSettings, announceTarget } = require('./botSettings');
 const { notifyRegistrationsChanged } = require('./announcementRefresh');
@@ -24,7 +26,7 @@ const OWN_CHANNEL_FAILED = 'Der Ankündigungskanal des Events ist nicht erreichb
 
 const bot = () => require('../bot');
 /** Audit detail suffix for actions done through the Discord commands. */
-const viaNote = (via) => (via === 'discord' ? ' in Discord' : '');
+const viaNote = (via) => via === 'schedule' ? ' on schedule' : (via === 'discord' ? ' in Discord' : '');
 
 /**
  * The document of a new event from wizard or modal input. Slots must be
@@ -54,6 +56,11 @@ function buildNewEvent(input, createdBy) {
         // Set by the scheduler once the announcement lost its buttons at the deadline (W-03)
         registrationClosedRefreshed: false,
         bannerUrl: input.bannerUrl || '',
+        sitePreview: normalizeSitePreview(input.sitePreview),
+        coOrganizers: Array.isArray(input.coOrganizers) ? input.coOrganizers : [],
+        program: input.program || [],
+        requirements: input.requirements || {},
+        publication: input.publication?.state === 'scheduled' ? input.publication : null,
         category: input.category || '',
         status: input.status || 'active',
         reminderHours: mergeReminderHours(input.reminderHours, null, startDate),
@@ -104,7 +111,11 @@ async function createEventChannelsAllowed(event) {
  * @param {string} [options.via] -> 'discord' marks the audit detail.
  * @returns {Promise<{ ok: true, event: Object } | { ok: false, code: 'missing'|'not_draft'|'no_start' }>}
  */
-async function publishDraft(eventId, adminId, { via } = {}) {
+async function publishDraft(eventId, adminId, options) {
+    return require('./eventLock').withEventLock(eventId, () => publishDraftLocked(eventId, adminId, options));
+}
+
+async function publishDraftLocked(eventId, adminId, { via, plan } = {}) {
     const snap = await getDoc(doc(db, 'events', eventId));
     if (!snap.exists()) return { ok: false, code: 'missing' };
     const event = snap.data();
@@ -113,6 +124,13 @@ async function publishDraft(eventId, adminId, { via } = {}) {
     if (!event.startDate) return { ok: false, code: 'no_start' };
 
     const updates = { status: 'active', updatedAt: new Date().toISOString() };
+    if (plan) {
+        if (event.publication?.id !== plan.id || event.publication.state !== 'scheduled') return { ok: false, code: 'not_draft' };
+        updates.publication = { ...plan, state: 'published' };
+        updates.releaseDelivery = { planId: plan.id, state: plan.announce ? 'sending' : 'none', attemptedAt: updates.updatedAt };
+    } else if (event.publication?.state === 'scheduled') {
+        updates.publication = { ...event.publication, state: 'cancelled' };
+    }
     await updateDoc(doc(db, 'events', eventId), updates);
     safeStatusChange({ eventId, before: event, after: { ...event, ...updates } });
     await addAuditLog('UPDATE_EVENT_STATUS', adminId, `Changed status to active${viaNote(via)}`, eventId);
@@ -134,16 +152,22 @@ async function publishDraft(eventId, adminId, { via } = {}) {
  * @param {string} [options.via] -> 'discord' marks the audit detail.
  * @returns {Promise<{ ok: true, sent: Object, event: Object } | { ok: false, status: number, error: string }>}
  */
-async function announceEvent(eventId, adminId, { pings = {}, via } = {}) {
+async function announceEvent(eventId, adminId, { pings = {}, via, channelId } = {}) {
     const snap = await getDoc(doc(db, 'events', eventId));
     if (!snap.exists()) return { ok: false, status: 404, error: 'Event nicht gefunden' };
     const event = snap.data();
+    if (isHiddenEvent(event)) return { ok: false, status: 409, error: 'Ein privates Event kann nicht angekündigt werden.' };
 
     const settings = await loadBotSettings();
     // The event's own channel (B-11), else the bot center choice, else DISCORD_ANNOUNCE_CHANNEL_ID (B-02)
-    const ownChannel = event.announceChannelId || '';
+    const ownChannel = channelId || event.announceChannelId || '';
     const target = ownChannel ? { channelId: ownChannel } : announceTarget(settings);
-    if (target.error) return { ok: false, status: 400, error: target.error };
+    async function failed(status, error) {
+        await updateDoc(doc(db, 'events', eventId), { announcementFailedAt: new Date().toISOString() });
+        await addAuditLog('ANNOUNCE_EVENT_FAILED', adminId, 'Announcement failed', eventId);
+        return { ok: false, status, error };
+    }
+    if (target.error) return failed(400, target.error);
 
     const { buildAnnouncementIntro, buildEventAnnouncement, sendChannelMessage, ensureAnnouncementThread } = bot();
     const ping = {
@@ -155,13 +179,13 @@ async function announceEvent(eventId, adminId, { pings = {}, via } = {}) {
     const intro = buildAnnouncementIntro(ping);
     const roster = await loadEventRoster(eventId, event);
     const sent = await sendChannelMessage(target.channelId, buildEventAnnouncement(event, eventId, roster, intro), ping);
-    if (!sent) return { ok: false, status: 500, error: ownChannel ? OWN_CHANNEL_FAILED : SEND_FAILED };
+    if (!sent) return failed(500, ownChannel ? OWN_CHANNEL_FAILED : SEND_FAILED);
 
     const announcements = [
         ...(Array.isArray(event.announcements) ? event.announcements : []),
         { channelId: sent.channelId, messageId: sent.messageId, intro }
     ].slice(-MAX_TRACKED_ANNOUNCEMENTS);
-    const updates = { announcements };
+    const updates = { announcements, announcementFailedAt: null };
     // One discussion thread per event (B-14); a failed thread never fails the announcement
     if (settings.announcementThreads) {
         const thread = await ensureAnnouncementThread(sent, event.title, event.discordThread || null);
@@ -243,6 +267,7 @@ module.exports = {
     buildNewEvent,
     createEventChannelsAllowed,
     publishDraft,
+    publishDraftLocked,
     announceEvent,
     createPoll,
     announcePoll

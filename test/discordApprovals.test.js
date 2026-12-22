@@ -138,9 +138,9 @@ test('a request names event, member, wish, guests and answers and offers the dec
     assert.match(text, /\*\*Charakter:\*\* Thrall/);
     assert.match(text, /\*\*Erfahrung:\*\* 2 Jahre/);
     assert.deepEqual(buttons, [
-        { label: 'Annehmen', id: 'approval_accept:req-1', url: null },
-        { label: 'Ablehnen', id: 'approval_reject:req-1', url: null },
-        { label: 'Warteliste', id: 'approval_waitlist:req-1', url: null },
+        { label: 'Annehmen', id: 'approval_accept:req-1:raid-1:0', url: null },
+        { label: 'Ablehnen', id: 'approval_reject:req-1:raid-1:0', url: null },
+        { label: 'Warteliste', id: 'approval_waitlist:req-1:raid-1:0', url: null },
         { label: 'Zum Event', id: null, url: buildEventUrl('raid-1') }
     ]);
 });
@@ -282,7 +282,7 @@ test('members without the admin role cannot decide', async () => {
 
     const { answer } = await click('approval_accept', 'btn-guard-reg', { userId: 'btn-other', roles: ['role-member'] });
 
-    assert.equal(answer, '⛔ Nur Admins können Anmeldungen freigeben.');
+    assert.match(answer, /Keine Berechtigung/);
     assert.equal(await statusOf('btn-guard-reg'), 'pending');
 });
 
@@ -333,4 +333,108 @@ test('a click on a decided request changes nothing and tells the current status'
 
     assert.equal(answer, 'ℹ️ Bereits entschieden: Angenommen.');
     assert.equal(await statusOf('btn-late-reg'), 'accepted');
+});
+
+test('the private team queue only shows assigned events and checks the grant at each click', async () => {
+    const { buildSlashCommands } = require('../bot/commands');
+    assert.ok(buildSlashCommands().some(command => command.name === 'approvals'));
+    const userId = 'team-organizer';
+    const coOrganizers = [{ userId, registrations: true, edit: false }];
+    await seedEvent('team-a', { coOrganizers });
+    await seedEvent('team-b');
+    await seedRegistration('team-one', 'team-a', 'Erstling', { formAnswers: { Secret: 'Antwort' } });
+    await seedRegistration('team-two', 'team-a', 'Zweiter', { createdAt: inHours(-2) });
+    await seedRegistration('team-three', 'team-b', 'Fremder');
+    const dispatch = async (customId, roles = []) => {
+        const interaction = createFakeInteraction({ kind: customId ? 'button' : 'command', commandName: 'approvals', customId, userId, roles });
+        await dispatchInteraction(bot.client, interaction);
+        if (!customId) assert.ok(interaction.calls[0][1].flags & MessageFlags.Ephemeral);
+        return interaction.calls.at(-1)[1];
+    };
+    const result = await dispatch();
+    assert.match(result.content, /Erstling/);
+    assert.doesNotMatch(result.content, /Fremder|Secret|Antwort/);
+    const buttons = result.components.flatMap(row => row.toJSON().components);
+    const next = await dispatch(buttons.find(button => button.label === 'Weiter').custom_id);
+    assert.match(next.content, /Zweiter/);
+    const back = next.components.flatMap(row => row.toJSON().components).find(button => button.label === 'Zurück');
+    assert.match((await dispatch(back.custom_id)).content, /Erstling/);
+    const accept = buttons.find(button => button.label === 'Annehmen').custom_id;
+    await dispatch(accept.replace('team-one', 'team-three'));
+    assert.equal(await statusOf('team-three'), 'pending');
+    await seedEvent('team-a');
+    const denied = await dispatch(accept);
+    assert.match(denied.content, /Berechtigung/);
+    assert.doesNotMatch(denied.content, /Erstling/);
+    assert.equal(await statusOf('team-one'), 'pending');
+});
+
+test('one decision refreshes the private panel and a concurrent moderator receives a private stale-status notice', async () => {
+    const users = ['reviewer-a', 'reviewer-b'];
+    const coOrganizers = users.map(userId => ({ userId, registrations: true, edit: false }));
+    await seedEvent('queue', { coOrganizers });
+    await seedRegistration('queue-first', 'queue', 'Anfrage');
+    const { buildSlashCommands } = require('../bot/commands');
+    assert.ok(buildSlashCommands().some(command => command.name === 'approvals'));
+    const interact = async (userId, customId) => {
+        const interaction = createFakeInteraction({ kind: customId ? 'button' : 'command', commandName: 'approvals', customId, userId, roles: [] });
+        await dispatchInteraction(bot.client, interaction);
+        return interaction.calls.at(-1)[1];
+    };
+    const page = await interact(users[0]);
+    const accept = page.components.flatMap(row => row.toJSON().components).find(button => button.label === 'Annehmen').custom_id;
+    const replies = await Promise.all(users.map(user => interact(user, accept)));
+    assert.equal(await statusOf('queue-first'), 'accepted');
+    assert.equal(replies.filter(item => /bereits entschieden/i.test(item.content)).length, 1);
+    assert.ok(replies.every(item => !item.components.length));
+    const logs = await auditLogsFor('queue-first');
+    assert.equal(logs.length, 1);
+    assert.ok(users.includes(logs[0].adminId));
+});
+
+test('a current role grant can decide a bound request and revocation immediately removes permission', async () => {
+    const ref = doc(db, 'permissionRoles', 'config');
+    const user = { userId: 'delegated', roles: ['team-role'] };
+    await seedEvent('role-a');
+    await seedRegistration('role-first', 'role-a', 'first');
+    await seedRegistration('role-second', 'role-a', 'second');
+    const buttonFor = id => partsOf(buildApprovalMessage({ ...REQUEST, id, eventId: 'role-a' }, RAID)).buttons[0].id;
+    const decide = id => {
+        const [action, ...identity] = buttonFor(id).split(':');
+        return click(action, identity.join(':'), user);
+    };
+    await setDoc(ref, { roles: [{ discordRoleIds: ['team-role'], permissions: ['registrations.manage'] }] });
+    await decide('role-first');
+    assert.equal(await statusOf('role-first'), 'accepted');
+    await setDoc(ref, { roles: [] });
+    await decide('role-second');
+    assert.equal(await statusOf('role-second'), 'pending');
+});
+
+test('simultaneous attempts to post one pending approval keep a single stored message', async () => {
+    await seedEvent('once');
+    await seedRegistration('once-reg', 'once', 'one');
+    const lines = await captureLog(() => withApprovalChannel(CHANNEL_ID.EVENTS, async () => {
+        await Promise.all([bot.sendApprovalRequest('once-reg'), bot.sendApprovalRequest('once-reg')]);
+    }));
+    assert.equal(lines.filter(item => item.includes('Freigabe-Anfrage in')).length, 1);
+    assert.ok((await getDoc(doc(db, 'registrations', 'once-reg'))).data().approvalMessage.messageId);
+});
+
+test('wrong guild, non-member, obsolete revision and a cancelled event never authorize panel decisions', async () => {
+    const userId = 'team-safe';
+    const coOrganizers = [{ userId, registrations: true }];
+    await seedEvent('safe', { coOrganizers });
+    await seedRegistration('safe-reg', 'safe', 'test', { statusRevision: 3 });
+    const run = async (revision, roles, guildId) => {
+        const interaction = createFakeInteraction({ kind: 'button', customId: 'qa:safe-reg:safe:0:' + revision, userId, roles });
+        interaction.guildId = guildId;
+        await dispatchInteraction(bot.client, interaction);
+        assert.equal(await statusOf('safe-reg'), 'pending');
+    };
+    await run(3, [], 'different');
+    await run(3, null, process.env.DISCORD_GUILD_ID);
+    await run(1, [], process.env.DISCORD_GUILD_ID);
+    await seedEvent('safe', { coOrganizers, status: 'cancelled' });
+    await run(3, [], process.env.DISCORD_GUILD_ID);
 });

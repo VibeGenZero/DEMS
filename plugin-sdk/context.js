@@ -110,6 +110,13 @@ function createContext({ entry, host }) {
         if (!isRegistering()) throw new Error(SEALED);
     }
 
+    function requireGallery(registering = false) {
+        requirePermission('media:upload');
+        if (!official || id !== 'event-gallery' || (!registering && !host.active?.())) {
+            throw new PluginHttpError(403, 'Diese Funktion ist der offiziellen Galerie vorbehalten.');
+        }
+    }
+
     /** Stored values of the manifest's setting keys, secrets included (server side only). */
     async function readSettings() {
         const stored = await state.readSettings(id);
@@ -137,7 +144,12 @@ function createContext({ entry, host }) {
         if (host.routes.some(route => route.method === method && route.path === path)) {
             throw new Error(`${label} ist bereits angemeldet.`);
         }
-        host.routes.push({ method, path, access, password: password === true, handler });
+        if (options.image === true) {
+            requireGallery(true);
+            if (password || !['GET', 'POST'].includes(method)) throw new Error('Bilder erfordern GET oder POST ohne Passwort.');
+        }
+        host.routes.push({ method, path, access, password: password === true, handler,
+            ...(options.image === true && { image: true }) });
     }
 
     const routes = {};
@@ -146,6 +158,21 @@ function createContext({ entry, host }) {
     }
 
     const events = {
+        async teams(user, eventId) {
+            requirePermission('events:teams');
+            if (!official || id !== 'tournaments' || !host.active?.()) {
+                throw new PluginHttpError(403, 'Diese Funktion ist dem Turnier-Plugin vorbehalten.');
+            }
+            if (eventId !== undefined && !isDocId(eventId)) return [];
+            return require('./teamSources').teamSources(user, eventId);
+        },
+        async fromGame(userId, ref) {
+            requirePermission('games:draft');
+            if (!official || !['spielesuche', 'event-submissions'].includes(id) || !host.active?.()) {
+                throw new PluginHttpError(403, 'Diese Funktion ist der Spielersuche und der Eventeinreichung vorbehalten.');
+            }
+            return require('./gameSources').gameDraft(userId, ref);
+        },
         /** @returns {Promise<object|null>} -> The event in the plugin shape, null when there is none. */
         async get(eventId) {
             requirePermission('events:read');
@@ -183,6 +210,7 @@ function createContext({ entry, host }) {
             if (!HOOK_NAMES.includes(name)) throw new Error(`Unbekannter Hook: ${name}`);
             if (EVENT_HOOKS.includes(name)) requirePermission('events:read');
             if (REGISTRATION_HOOKS.includes(name)) requirePermission('registrations:read');
+            if (name === 'clock.tick') requirePermission('clock:tick');
             if (typeof handler !== 'function') throw new Error(`Hook ${name}: Handler muss eine Funktion sein.`);
             onHook(id, name, handler);
         }
@@ -231,6 +259,36 @@ function createContext({ entry, host }) {
         data: createDataApi(id, { recordCollection: host.recordCollection }),
         theme: createThemeApi(id, { granted }),
         settings: Object.freeze({ get: readSettings }),
+        calendar: require('./calendar'),
+        support: require('./support').createSupportApi({ id, official, requirePermission, requireOpen, host, readSettings }),
+        sources: require('./sourceApi').createSourcesApi({ id, official, requirePermission, requireOpen, host }),
+        forms: Object.freeze({ validate(fields, answers) {
+            requirePermission('forms:validate');
+            return require('./forms').validate(fields, answers);
+        } }),
+        surfaces: require('./surfaces').createSurfaceApi({ id, manifest, requireOpen, requirePermission, register: host.registerSurface }),
+        actions: require('./actions').createActionsApi({ id, requireOpen, requirePermission, register: host.registerAction }),
+        notifications: require('./notifications').createNotificationsApi({
+            id, official, requirePermission, active: host.active, hasNavigation: host.hasNavigation
+        }),
+        media: Object.freeze({
+            list() {
+                requirePermission('media:read');
+                return require('../utils/siteMedia').publicArtwork();
+            },
+            async prepare(bytes) {
+                requireGallery();
+                if (!(bytes instanceof Uint8Array)) throw new PluginHttpError(400, 'Keine Bilddatei empfangen.');
+                const { SitePageError } = require('../utils/siteCommon');
+                try {
+                    const { data, preview, width, height } = await require('../utils/siteMedia').prepareImage(Buffer.from(bytes));
+                    return { data: data.toString('base64'), preview: preview.toString('base64'), width, height };
+                } catch (error) {
+                    if (error instanceof SitePageError) throw new PluginHttpError(error.status, error.message);
+                    throw error;
+                }
+            }
+        }),
         events: Object.freeze(events),
         registrations: createRegistrationsApi({ granted }),
         members: createMembersApi({ granted }),

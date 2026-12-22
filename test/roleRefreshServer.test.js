@@ -55,3 +55,31 @@ test('a stale admin right in a session is withdrawn once the roles are checked a
     assert.deepEqual(me.roles, member.roles);
     assert.ok(Date.now() - me.rolesCheckedAt < 60 * 1000);
 });
+
+test('confirmed departure ends the login before member, plugin or device data can be loaded', async t => {
+    const store = new PersistentSessionStore({ pruneIntervalMs: 0 });
+    const instance = await startServer('dev/start.js', { DEV_SQLITE_PATH: dbPath });
+    t.after(instance.stop);
+    const endpoints = ['/api/user/dashboard', '/api/plugins', '/api/user/offline-events', '/auth/session', '/auth/me', '/api/csrf-token'];
+    for (const [index, endpoint] of endpoints.entries()) {
+        const sid = 'old-community-login-' + index;
+        await promisify(store.set.bind(store))(sid, {
+            cookie: { originalMaxAge: 86400000, expires: new Date(Date.now() + 86400000), httpOnly: true, path: '/' },
+            user: { id: 'expired-member', roles: [ROLE_ID.ADMIN], isAdmin: true, isMember: true, rolesCheckedAt: 0 },
+            csrfToken: 'stale'
+        });
+        const headers = { cookie: sessionCookie(sid) };
+        const first = await fetch(instance.baseUrl + endpoint, { headers });
+        if (endpoint === '/api/csrf-token') {
+            assert.equal(first.status, 200);
+            const { token } = await first.json();
+            assert.ok(token && token !== 'stale');
+            assert.ok(first.headers.getSetCookie().some(value => value.startsWith('XSRF-TOKEN=' + token)));
+            assert.equal(first.headers.getSetCookie().some(value => value.startsWith('XSRF-TOKEN=stale')), false);
+        } else if (endpoint.startsWith('/api/')) assert.equal(first.status, 401, endpoint);
+        else assert.deepEqual(await first.json(), endpoint === '/auth/me' ? null : { active: false });
+        assert.ok(first.headers.getSetCookie().some(value => value.startsWith('dems-browser=;')));
+        const check = await fetch(instance.baseUrl + '/auth/session', { headers });
+        assert.deepEqual(await check.json(), { active: false });
+    }
+});

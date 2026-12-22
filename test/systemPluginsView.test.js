@@ -79,7 +79,12 @@ test('an official card shows its facts and switches on with one PUT without a pa
 
 test('switching off toasts „ausgeschaltet“; a server error toasts its message and keeps the card', async () => {
     const ok = await openPlugins([view({ status: 'on', statusText: 'An' })], { '/api/admin/plugins/event-submissions/enabled': { plugin: view() } });
+    ok.app.mountPluginModule({ id: 'event-submissions' }, {
+        register: ui => ui.addPage({ access: 'member', title: 'Vorschläge', tab: { label: 'Vorschläge', icon: 'bi-star' }, render() {} })
+    });
+    assert.ok(ok.element('nav-p-event-submissions'));
     await ok.app.runAction('togglePlugin', { checked: false, dataset: { pluginId: 'event-submissions' } });
+    assert.equal(ok.element('nav-p-event-submissions'), null);
     assert.deepEqual(JSON.parse(putsTo(ok.requests, '/api/admin/plugins/event-submissions/enabled')[0].body), { enabled: false });
     assert.deepEqual(ok.toasts, ['Plugin „Event einreichen“ ausgeschaltet.']);
     const bad = await openPlugins([view()], { '/api/admin/plugins/event-submissions/enabled': httpAnswer(409, { error: 'Geht gerade nicht.' }) });

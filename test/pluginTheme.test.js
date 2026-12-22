@@ -126,6 +126,16 @@ test('a stored sheet that fails the filter is never served', async () => {
     assert.ok(warnings.some(line => line.includes('[plugin:a] Stored theme refused:')));
 });
 
+test('an explicitly empty preview clears the previous theme for the admin tab only', async () => {
+    const api = createThemeApi('preview', { granted: new Set(['theme']) });
+    await api.publish('.minipage { color: red }');
+    await api.saveDraft('');
+    assert.equal(await readThemeSheets(['preview'], { preview: true }), '');
+    assert.match(await readThemeSheets(['preview']), /color: red/);
+    await api.discardDraft();
+    assert.match(await readThemeSheets(['preview'], { preview: true }), /color: red/);
+});
+
 test('ctx.data cannot reach pluginThemes', async () => {
     const api = data.createDataApi('a', { recordCollection: async () => {} });
     await api.set('pluginThemes', 'a', { css: '.evil{}' });

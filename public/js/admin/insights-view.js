@@ -1,6 +1,6 @@
 /**
  * Markup and table rules of the evaluations page (#insights, W-14). Pure
- * functions that turn GET /api/admin/insights into HTML; no DOM access. The
+ * functions that turn GET /api/management/insights into HTML; no DOM access. The
  * numbers are computed on the server (utils/insights.js); here they are only
  * formatted and sorted. Styles: DATA TABLE and CAPACITY in components.css,
  * STATS CARDS and INSIGHTS in style.css.

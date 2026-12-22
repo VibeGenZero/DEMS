@@ -1,0 +1,43 @@
+/* Used by the small standalone fallback and the read-only dialog. */
+.offline-page {
+  margin: 0;
+  background: var(--bg-primary);
+  font-family: var(--font-body);
+}
+
+.offline-panel {
+  box-sizing: border-box;
+  width: min(36rem, 100%);
+  max-width: 100%;
+  margin: auto;
+  padding: var(--space-24);
+  border: thin solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.offline-panel::backdrop {
+  background: var(--bg-scrim);
+}
+
+.offline-panel ul {
+  padding: 0;
+  list-style: none;
+}
+
+.offline-panel li {
+  padding-block: var(--space-16);
+  border-top: thin solid var(--border-strong);
+}
+
+.offline-panel li span {
+  display: block;
+  margin-top: var(--space-4);
+  color: var(--text-secondary);
+}
+
+.offline-panel a {
+  color: var(--text-primary);
+}

@@ -6,11 +6,27 @@
     gap: var(--space-16);
 }
 
+@media (max-width: 575px) {
+    .ef-page .ef-tabs {
+        flex-wrap: wrap;
+    }
+    .ef-tabs .nav-item {
+        min-width: 0;
+        flex: 1 1 max-content;
+    }
+    .ef-tabs .nav-link {
+        justify-content: center;
+        white-space: normal;
+        min-height: var(--density-control-height);
+        width: 100%;
+    }
+}
+
 .ef-card {
     display: flex;
     flex-direction: column;
     gap: var(--space-12);
-    padding: var(--space-24);
+    padding: var(--density-panel-padding);
 }
 
 .ef-section-title {
@@ -25,7 +41,6 @@
 }
 
 .ef-event-day {
-    margin-left: var(--space-8);
     font-size: var(--font-size-sm);
 }
 
@@ -92,7 +107,7 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-12);
-    padding: var(--space-16) var(--space-24);
+    padding: var(--density-panel-padding);
 }
 
 .ef-row-main {
@@ -109,7 +124,7 @@
 
 .ef-summary-head {
     display: flex;
-    flex-wrap: wrap;
+    min-height: var(--density-control-height);
     align-items: center;
     gap: var(--space-12);
     width: 100%;
@@ -121,11 +136,31 @@
     cursor: pointer;
 }
 
-.ef-summary-head .ef-row-main {
-    flex: 1 1 auto;
+.ef-summary-body {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-8) var(--space-16);
+    min-width: 0;
+}
+
+.ef-summary-body .ef-row-main {
+    flex: 1 1 14rem;
+}
+
+.ef-score {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-8);
+    font-variant-numeric: tabular-nums;
 }
 
 .ef-average {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
     color: var(--text-primary);
     font-weight: 600;
 }

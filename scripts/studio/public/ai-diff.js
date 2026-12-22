@@ -8,6 +8,13 @@ export const PERMISSION_TEXT = {
   'events:read': 'Events lesen',
   'events:draft': 'Events für das Team vorbereiten',
   'members:read': 'Mitgliedernamen und Avatare lesen',
+  'contacts:read': 'Bestätigte Kontakte für gemeinsame Spielzeiten lesen',
+  'games:draft': 'Eigene Spielrunden für Evententwürfe übernehmen',
+  'events:teams': 'Bestätigte Eventteams für Turniere lesen',
+  'game-status:read': 'Status freigegebener Spielserver lesen',
+  'streams:read': 'Live-Status freigegebener Twitch-Kanäle lesen',
+  'clock:tick': 'Regelmäßig im Hintergrund ausführen',
+  'discord:support': 'Private Supportanfragen und geschützte Teamhinweise verarbeiten',
   'discord:dm': 'Direktnachrichten über den Bot senden',
   'discord:channel': 'Nachrichten in Discord-Kanäle posten',
   network: 'ins Internet',
@@ -15,6 +22,14 @@ export const PERMISSION_TEXT = {
   'registrations:read': 'Anmeldungen lesen',
   'discord:groups': 'Gruppensuchen und private Discord-Kanäle verwalten',
   'discord:roles': 'Discord-Rollen vergeben und entziehen',
+  'ui:extend': 'Startseite, Profil und Navigation ergänzen',
+  'site:publish': 'Öffentliche MiniPage-Bausteine bereitstellen',
+  'notifications:send': 'Persönliche Benachrichtigungen erzeugen',
+  'actions:register': 'Aktionen für Regeln bereitstellen',
+  'media:read': 'Öffentliche Banner und Galeriebilder lesen',
+  'media:upload': 'Bilder für die moderierte Eventgalerie prüfen und bereitstellen',
+  'roles:read': 'Discord-Rollen für die Auswahl lesen',
+  'forms:validate': 'Formularfelder und Antworten prüfen',
 };
 const isRisky = (permission) => permission === 'network' || permission.startsWith('discord:');
 

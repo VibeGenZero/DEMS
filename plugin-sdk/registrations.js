@@ -6,7 +6,7 @@
  * status, source, dates, check-in and slot, never form answers, guests,
  * guest check-ins, waitlist offers or the check-in invitation time.
  */
-const { db, collection, getDocs } = require('../firebaseAdmin');
+const { db, collection, getDocs, query, where } = require('../firebaseAdmin');
 const { PluginPermissionError } = require('./errors');
 
 const PERMISSION = 'registrations:read';
@@ -53,7 +53,11 @@ function createRegistrationsApi({ granted }) {
             if (!granted.has(PERMISSION)) throw new PluginPermissionError(PERMISSION);
             if (eventId !== undefined && !isDocId(eventId)) return [];
             if (userId !== undefined && !isDocId(userId)) return [];
-            const snapshot = await getDocs(collection(db, 'registrations'));
+            // A single attendance hook must not reload the whole event history.
+            const rows = collection(db, 'registrations');
+            const scoped = eventId ? query(rows, where('eventId', '==', eventId))
+                : userId ? query(rows, where('userId', '==', userId)) : rows;
+            const snapshot = await getDocs(scoped);
             return snapshot.docs
                 .map(item => toPluginRegistration(item.id, item.data()))
                 .filter(item => (eventId === undefined || item.eventId === eventId)

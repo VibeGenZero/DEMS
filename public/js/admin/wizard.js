@@ -7,20 +7,24 @@
  * date pickers: wizard-dates.js; role choices: wizard-roles.js.
  */
 import { state } from '../core/state.js';
+import { ensureDescriptionEditor } from './wizard-description.js';
 import { glideTabs } from '../core/tab-glider.js';
 import { closeEventEditor, isWideEditor } from './editor-page.js';
 import { addFormField, getFormFieldsFromBuilder, getSlotsFromEditor, renderSlotEditor } from './wizard-builders.js';
 import { checkWizardStep } from './wizard-checks.js';
+import { programEditor, readProgram } from '../events/program.js';
+import { showRequirements, readRequirements } from './wizard-requirements.js';
 import { clearAllMarks, showStepErrors } from './wizard-marks.js';
 import { notifyRequested, rememberLoadedEvent, updateNotifySwitch } from './wizard-notify.js';
 import { rememberSeries, savedEventToast, seriesScope, storedRecurringUntil, updateSeriesScope } from './wizard-series.js';
 import { cancelWizardPreview, renderWizardPreview } from './wizard-preview.js';
 import { updateBannerPreview } from './wizard-banner.js';
-import { renderTemplateChooser, startTemplateChoice } from './wizard-templates.js';
+import { renderTemplateChooser, resetTemplateChoice, startTemplateChoice } from './wizard-templates.js';
 import { loadWizardBotSettings } from './wizard-bot.js';
 import { DEADLINE_PICKERS, deadlineValue, ensureDatePickers } from './wizard-dates.js';
 import { getSelectedRoles, loadRoles } from './wizard-roles.js';
 import { renderAnnounceChannelSelect } from './wizard-announce.js';
+import { fillPublication, readPublication } from './wizard-publication.js';
 import { registerActions } from '../core/actions.js';
 import { showElement, showToast, toggleElement } from '../core/ui.js';
 
@@ -75,6 +79,7 @@ export function wizardGoTo(step) {
     // Update step indicators
     for (let i = 1; i <= WIZARD_TOTAL_STEPS; i++) {
         const el = document.getElementById(`wstep-${i}`);
+        el.setAttribute('aria-current', i === step ? 'step' : 'false');
         el.classList.remove('active', 'completed');
         if (i === step) el.classList.add('active');
         else if (i < step) el.classList.add('completed');
@@ -132,28 +137,49 @@ export function reminderHoursOf(value) {
     return [...new Set(raw.map(hours => Number.parseFloat(hours)).filter(hours => Number.isFinite(hours) && hours > 0))];
 }
 
+// Categories in older events and imports can differ from today's preset list.
+// Retain one extra option for this draft. Set text through the DOM, never markup.
+function setWizardCategory(value) {
+    const field = document.getElementById('event-category');
+    field.querySelector('option[data-stored]')?.remove();
+    if (value && field.options && ![...field.options].some(option => option.value === value)) {
+        const option = document.createElement('option');
+        option.dataset.stored = '1';
+        option.value = value;
+        option.textContent = value;
+        field.appendChild(option);
+    }
+    field.value = value;
+}
+
 /**
  * Empty every field for a new event and show step 1.
  *
- * @returns {Promise<void>} -> Resolves when roles, templates and bot switches are loaded.
+ * @returns {Promise<Object|undefined>} -> Empty initial draft, before typing while optional resources load.
  */
-export async function resetWizard() {
+export async function resetWizard({ isWanted = () => true } = {}) {
+    resetTemplateChoice();
     state.pendingPollDecision = state.pendingPluginOrigin = null;
     rememberLoadedEvent(null);
     await rememberSeries(null);
+    if (!isWanted()) return;
     document.getElementById('event-edit-id').value = '';
     document.getElementById('event-title').value = '';
     ['event-description', 'event-ai-notes'].forEach(id => { document.getElementById(id).value = ''; });
     document.getElementById('event-banner-url').value = '';
+    document.getElementById('event-site-enabled').checked = false;
+    document.getElementById('event-site-banner').checked = false;
+    document.getElementById('event-site-text').value = '';
     document.getElementById('event-start-date').value = '';
     document.getElementById('event-end-date').value = '';
     document.getElementById('event-max').value = '0';
-    document.getElementById('event-category').value = '';
+    setWizardCategory('');
     document.getElementById('event-access').value = 'open';
     document.getElementById('event-approval').value = 'manual';
     document.getElementById('event-status').value = 'active';
     document.getElementById('event-reminder').value = '';
     document.getElementById('event-assign-role').value = '';
+    document.getElementById('wizard-program').innerHTML = programEditor('wizard');
     // Everything collectEventDraft() reads starts empty: nothing of the last event stays behind
     document.getElementById('event-checkin-message').value = '';
     document.getElementById('event-accent-color').value = DEFAULT_ACCENT_COLOR;
@@ -169,6 +195,7 @@ export async function resetWizard() {
     document.getElementById('event-text-name').value = '';
     // Default channel; loadWizardBotSettings fills the options (B-11)
     document.getElementById('event-announce-channel').value = '';
+    fillPublication();
     document.getElementById('event-allow-guests').checked = true;
     renderSlotEditor([]);
     document.getElementById('form-fields-builder').innerHTML = '';
@@ -181,8 +208,11 @@ export async function resetWizard() {
     document.getElementById('event-msg-accepted').value = '';
     document.getElementById('event-msg-rejected').value = '';
 
-    ensureDescriptionEditor();
-    state.descriptionEditor.value('');
+    // A previous instance is reset synchronously. A new one reads the live
+    // textarea, including input typed while its local script was loading.
+    state.descriptionEditor?.value('');
+    document.getElementById('role-checkboxes').innerHTML = '';
+    document.getElementById('wizard-requirements').innerHTML = '';
 
     if (state.startDatePicker) state.startDatePicker.clear();
     if (state.endDatePicker) state.endDatePicker.clear();
@@ -194,33 +224,23 @@ export async function resetWizard() {
     // Banner preview (typing runs it through data-input)
     updateBannerPreview();
 
-    await loadRoles();
-    await startTemplateChoice();
-    await loadWizardBotSettings();
-
+    // The form is already visible. Reset it before waiting for remote choices
+    // so their arrival never clears a new error or jumps back to step one.
     clearAllMarks();
     updateStartRequired();
-
-    // Reset wizard to step 1
     wizardGoTo(1);
 
     document.getElementById('event-access').onchange = function () {
         document.getElementById('role-requirement-area').style.display = this.value === 'role-required' ? 'block' : 'none';
     };
-}
 
-/** EasyMDE of the description, created on first use. */
-function ensureDescriptionEditor() {
-    if (state.descriptionEditor) return;
-    state.descriptionEditor = new EasyMDE({
-        element: document.getElementById('event-description'),
-        spellChecker: false,
-        status: false,
-        maxHeight: "200px",
-        autoDownloadFontAwesome: false,
-        // Without "fullscreen" and "side-by-side": both draw the editor under the fixed navbar of the page
-        toolbar: ['bold', 'italic', 'heading', '|', 'quote', 'unordered-list', 'ordered-list', '|', 'link', 'image', '|', 'preview', '|', 'guide'],
-    });
+    const blank = collectEventDraft();
+    await Promise.all([ensureDescriptionEditor(), loadRoles(isWanted)]);
+    if (!isWanted()) return;
+    showRequirements();
+    await startTemplateChoice();
+    if (isWanted()) await loadWizardBotSettings(isWanted);
+    return blank;
 }
 
 /**
@@ -228,15 +248,20 @@ function ensureDescriptionEditor() {
  * Dates, deadlines, status and series inputs stay as they are.
  *
  * @param {Object} fields -> Stored event or template settings.
+ * @param {Function} [isWanted] -> False after the original editor was closed or replaced.
  * @returns {Promise<void>}
  */
-export async function fillWizard(fields) {
+export async function fillWizard(fields, isWanted = () => true) {
     const event = fields || {};
     document.getElementById('event-title').value = event.title || '';
-    ensureDescriptionEditor();
+    await ensureDescriptionEditor();
+    if (!isWanted()) return;
     state.descriptionEditor.value(event.description || '');
     document.getElementById('event-ai-notes').value = event.aiNotes || '';
     document.getElementById('event-banner-url').value = event.bannerUrl || '';
+    document.getElementById('event-site-enabled').checked = event.sitePreview?.enabled === true;
+    document.getElementById('event-site-banner').checked = event.sitePreview?.includeBanner === true;
+    document.getElementById('event-site-text').value = event.sitePreview?.text || '';
     const accentEl = document.getElementById('event-accent-color');
     if (accentEl) accentEl.value = event.accentColor || DEFAULT_ACCENT_COLOR;
 
@@ -250,7 +275,7 @@ export async function fillWizard(fields) {
     // Banner preview (typing runs it through data-input)
     updateBannerPreview();
     document.getElementById('event-max').value = event.maxParticipants || 0;
-    document.getElementById('event-category').value = event.category || '';
+    setWizardCategory(event.category || '');
     document.getElementById('event-access').value = event.accessMode || 'open';
     document.getElementById('event-approval').value = event.approvalMode || 'manual';
     document.getElementById('event-reminder').value = reminderHoursOf(event.reminderHours).join(', ');
@@ -262,14 +287,19 @@ export async function fillWizard(fields) {
     document.getElementById('event-channel-type').value = cConfig.type || 'voice';
     document.getElementById('event-voice-name').value = cConfig.voiceName || '';
     document.getElementById('event-text-name').value = cConfig.textName || '';
-    await renderAnnounceChannelSelect(event.announceChannelId || '');
+    await renderAnnounceChannelSelect(event.announceChannelId || '', isWanted);
+    if (!isWanted()) return;
+    fillPublication(event);
 
     document.getElementById('event-allow-guests').checked = event.allowGuests !== false;
     document.getElementById('event-allow-tentative').checked = event.allowTentative === true;
     renderSlotEditor(event.slots || []);
 
-    await loadRoles();
+    await loadRoles(isWanted);
+    if (!isWanted()) return;
+    showRequirements(event.requirements);
     document.getElementById('event-assign-role').value = event.assignRoleId || '';
+    document.getElementById('wizard-program').innerHTML = programEditor('wizard', event.program);
 
     // Custom Messages
     const customMsgs = event.customBotMessages || {};
@@ -294,9 +324,10 @@ export async function fillWizard(fields) {
  * including dates, status and the repeat fields that fillWizard() leaves alone.
  *
  * @param {Object} draft -> Result of collectEventDraft() (e.g. kept by editor-draft.js).
+ * @param {Function} [isWanted] -> Whether the original editor is still open.
  * @returns {Promise<void>}
  */
-export async function applyDraft(draft) {
+export async function applyDraft(draft, isWanted = () => true) {
     ensureDatePickers();
     state.startDatePicker.setDate(draft.startDate || null);
     state.endDatePicker.setDate(draft.endDate || null);
@@ -308,8 +339,8 @@ export async function applyDraft(draft) {
     document.getElementById('event-recurring-until').value = draft.recurringUntil || '';
     if (draft.fromPoll) state.pendingPollDecision = draft.fromPoll;
     if (draft.pluginOrigin) state.pendingPluginOrigin = draft.pluginOrigin;
-    await fillWizard(draft);
-    updateStartRequired();
+    await fillWizard(draft, isWanted);
+    if (isWanted()) updateStartRequired();
 }
 
 /**
@@ -321,6 +352,7 @@ export async function applyDraft(draft) {
  * @returns {Promise<Object|null>} -> The loaded event; null when it does not exist, cannot be loaded or is no longer wanted (nothing is shown then).
  */
 export async function loadEventIntoWizard(eventId, { isWanted = () => true } = {}) {
+    resetTemplateChoice();
     state.pendingPollDecision = state.pendingPluginOrigin = null;
     try {
         const res = await fetch(`/api/events/${encodeURIComponent(eventId)}?status=all`);
@@ -344,11 +376,13 @@ export async function loadEventIntoWizard(eventId, { isWanted = () => true } = {
         toggleElement(document.getElementById('recurring-options'), event.recurring);
         document.getElementById('event-recurring-interval').value = event.recurringInterval || 'weekly';
         document.getElementById('event-recurring-until').value = event.recurringUntil || '';
-        await rememberSeries(event);
-
-        await fillWizard(event);
+        await rememberSeries(event, isWanted);
+        if (!isWanted()) return null;
+        await fillWizard(event, isWanted);
+        if (!isWanted()) return null;
         renderTemplateChooser({ editing: true });
-        await loadWizardBotSettings();
+        await loadWizardBotSettings(isWanted);
+        if (!isWanted()) return null;
 
         document.getElementById('event-access').onchange = function () {
             document.getElementById('role-requirement-area').style.display = this.value === 'role-required' ? 'block' : 'none';
@@ -376,6 +410,11 @@ export function collectEventDraft() {
         description: state.descriptionEditor ? state.descriptionEditor.value() : document.getElementById('event-description').value,
         aiNotes: document.getElementById('event-ai-notes').value,
         bannerUrl: document.getElementById('event-banner-url').value,
+        sitePreview: {
+            enabled: document.getElementById('event-site-enabled').checked,
+            includeBanner: document.getElementById('event-site-banner').checked,
+            text: document.getElementById('event-site-text').value
+        },
         startDate: state.startDatePicker && state.startDatePicker.selectedDates[0] ? state.startDatePicker.selectedDates[0].toISOString() : '',
         endDate: state.endDatePicker && state.endDatePicker.selectedDates[0] ? state.endDatePicker.selectedDates[0].toISOString() : '',
         registrationDeadline: deadlineValue('registrationDeadlinePicker'),
@@ -388,6 +427,7 @@ export function collectEventDraft() {
         reminderHours: document.getElementById('event-reminder').value,
         assignRoleId: document.getElementById('event-assign-role').value,
         requiredRoles: getSelectedRoles(),
+        requirements: readRequirements(),
         formFields: getFormFieldsFromBuilder(),
         recurring: document.getElementById('event-recurring').checked,
         recurringInterval: document.getElementById('event-recurring-interval').value,
@@ -403,9 +443,11 @@ export function collectEventDraft() {
         },
         // Own announcement channel, '' = default (B-11)
         announceChannelId: document.getElementById('event-announce-channel')?.value || '',
+        publication: readPublication(),
         allowGuests: document.getElementById('event-allow-guests').checked,
         allowTentative: document.getElementById('event-allow-tentative').checked,
         slots: getSlotsFromEditor(),
+        program: readProgram('wizard'),
         fromPoll: state.pendingPollDecision || undefined,
         pluginOrigin: state.pendingPluginOrigin || undefined, // ui.openEventEditor; never null (the server refuses it)
         customBotMessages: {

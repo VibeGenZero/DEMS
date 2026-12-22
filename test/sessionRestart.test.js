@@ -74,3 +74,27 @@ test('the placeholder SESSION_SECRET still stops the start', async () => {
         return true;
     });
 });
+
+test('a remote revocation survives a restart and leaves the other device valid', async () => {
+    const env = { DEV_SQLITE_PATH: path.join(createTempDir('remote-revoke'), 'dev.sqlite') };
+    let server = await startServer('dev/start.js', env);
+    let primary, secondary;
+    try {
+        const a = createClient(server.baseUrl);
+        const b = createClient(server.baseUrl);
+        await a.request('/auth/dev-login/member');
+        await b.request('/auth/dev-login/member');
+        primary = a.cookie('connect.sid');
+        secondary = b.cookie('connect.sid');
+        const { reference } = await (await b.request('/auth/session')).json();
+        assert.equal((await a.send('DELETE', '/api/user/sessions/' + reference)).status, 200);
+    } finally { await server.stop(); }
+    server = await startServer('dev/start.js', env);
+    try {
+        const status = async cookie => (await (await fetch(server.baseUrl + '/auth/session', {
+            headers: { cookie: 'connect.sid=' + cookie }
+        })).json()).active;
+        assert.equal(await status(primary), true);
+        assert.equal(await status(secondary), false);
+    } finally { await server.stop(); }
+});

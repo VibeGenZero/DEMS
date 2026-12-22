@@ -4,6 +4,7 @@
  * dot turns red (.has-error). The rules live in wizard-checks.js.
  */
 import { STEP_FIELDS } from './wizard-checks.js';
+import { markFieldError } from '../core/components.js';
 
 // Field key of checkWizardStep -> id of its input; the sentence goes into "<id>-feedback"
 const FIELD_INPUTS = {
@@ -45,11 +46,11 @@ function targetOf(field) {
 function clearField(key) {
     const group = GROUPS[key];
     if (!group) {
-        document.getElementById(FIELD_INPUTS[key])?.classList.remove('is-invalid');
+        markFieldError(document.getElementById(FIELD_INPUTS[key]), `${FIELD_INPUTS[key]}-feedback`, false);
         hideFeedback(document.getElementById(`${FIELD_INPUTS[key]}-feedback`));
         return;
     }
-    document.querySelectorAll(`#${group.list} .is-invalid`).forEach(input => input.classList.remove('is-invalid'));
+    document.querySelectorAll(`#${group.list} .is-invalid`).forEach(input => markFieldError(input, group.feedback, false));
     hideFeedback(document.getElementById(group.feedback));
 }
 
@@ -65,7 +66,7 @@ export function showStepErrors(step, errors) {
     let first = null;
     for (const { field, message } of errors) {
         const { input, feedback } = targetOf(field);
-        if (input) input.classList.add('is-invalid');
+        if (input && feedback) markFieldError(input, feedback.id, true);
         // One sentence per feedback: the first problem wins
         if (feedback && !feedback.textContent) {
             feedback.textContent = message;
@@ -81,8 +82,8 @@ export function showStepErrors(step, errors) {
 function clearMarkOf(target) {
     const marked = typeof target?.closest === 'function' ? target.closest('.is-invalid') : null;
     if (!marked) return;
-    marked.classList.remove('is-invalid');
     const group = Object.values(GROUPS).find(entry => marked.closest(`#${entry.list}`));
+    markFieldError(marked, group ? group.feedback : `${marked.id}-feedback`, false);
     if (!group) hideFeedback(document.getElementById(`${marked.id}-feedback`));
     else if (!document.getElementById(group.list)?.querySelector('.is-invalid')) hideFeedback(document.getElementById(group.feedback));
 }

@@ -137,6 +137,25 @@ test('an empty state escapes its texts and ignores an odd icon name', async () =
     assert.equal(emptyState({ title: undefined }), '<div class="empty-state"><div class="empty-state-icon"><i class="bi bi-inbox"></i></div><h3 class="empty-state-title"></h3></div>');
 });
 
+test('shared feedback and dialog components use plain text and literal action markup', async () => {
+    const { fieldHint, statusChip, tableSkeleton, loadError, dialogFooter } = await loadComponents();
+    const text = '<svg> & "';
+    const retry = '<button type="button" data-click="reloadAdminEvents">Wiederholen</button>';
+    const error = loadError({ title: text, text, action: retry });
+    const skeleton = tableSkeleton({ label: text, rows: 2 });
+    const footer = dialogFooter({ cancelLabel: text, action: retry });
+    for (const html of [fieldHint('hint', text), statusChip(text, { tone: 'x"><svg>', icon: 'x"><svg>' }), error, skeleton, footer]) {
+        assert.doesNotMatch(html, /<svg>|chip-x|bi-x/);
+        assert.match(html, /&lt;svg&gt; &amp; &quot;/);
+    }
+    assert.match(error, /role="alert"/);
+    assert.ok(error.includes(retry) && footer.includes(retry));
+    assert.match(footer, /data-bs-dismiss="modal"/);
+    assert.match(skeleton, /aria-hidden="true"/);
+    assert.equal(skeleton.match(/<tr>/g).length, 2);
+    assert.match(statusChip('Aktiv', { tone: 'success', icon: 'check' }), /chip-success.*bi-check.*Aktiv/);
+});
+
 test('the confirm dialog shows a red button unless told otherwise', async () => {
     const { app, dialogs } = await loadFrontendApp({});
     assert.equal(await app.showConfirmDialog('Eintragen?', 'Eintragen', { danger: false }), true);

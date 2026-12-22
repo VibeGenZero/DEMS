@@ -5,17 +5,26 @@ const { db, collection, doc, getDoc, getDocs, addDoc, deleteDoc, updateDoc, quer
 const { requireAuth } = require('../middleware/auth');
 const { checkRegistrationAllowed } = require('../middleware/maintenance');
 const { getGuildRoles, getPublicGuildChannels, mirrorCommentToThread, deleteMirroredMessage } = require('../bot');
-const { loadEventRoster, loadEventRegistrations, toPublicEvent, isEventVisibleTo, findUserRegistration } = require('../utils/eventUtils');
+const { getEffectivePermissions } = require('../utils/permissions');
+const { addAuditLog, loadEventRegistrations, toPublicEvent, isEventVisibleTo, findUserRegistration } = require('../utils/eventUtils');
 const { confirmOffer, declineOffer } = require('../utils/waitlistOffers');
 const { confirmTentativeRegistration } = require('../utils/tentativeRegistration');
 const { isEventOver, pickSeriesRepresentative, myRegistrationStatus } = require('../utils/eventListing');
 const { registerUserForEvent, switchOwnSlot, unregisterUserFromEvent, REGISTRATION_SOURCE } = require('../utils/registrationService');
-const { hasSlots, withSlotSummary } = require('../utils/slotService');
-const { describePlaces, waitlistPositions, byCreatedAt, TENTATIVE_STATUS } = require('../utils/capacity');
+const { hasSlots, withSlotSummary, buildRoster } = require('../utils/slotService');
+const { describePlaces, byCreatedAt, TENTATIVE_STATUS } = require('../utils/capacity');
 const { debugLog } = require('../utils/debugLog');
 const { avatarUrlOf, repairAvatarUrl } = require('../utils/avatar');
 const { checkInMember } = require('../utils/checkin');
-const { guestCheckinOf } = require('../utils/participations');
+const { memberRegistration, liveEvent } = require('../utils/liveEvents');
+const { createHash } = require('node:crypto');
+const { getTimezone } = require('../utils/timezone');
+const { bookingConflicts } = require('../utils/bookingConflicts');
+const { buildEventUrl } = require('../utils/eventUrl');
+const QRCode = require('qrcode');
+const { eventAccess, organizerNames } = require('../utils/eventAccess');
+const { programTimeline } = require('../utils/eventProgram');
+const { reportReady } = require('../utils/eventReports');
 
 /**
  * Event with its places: the numbers and the one sentence every view shows
@@ -36,7 +45,7 @@ function withPlaces(event, registrations) {
 router.use(requireAuth);
 
 /**
- * Every route with :id — draft and archived events answer 404 for non-admins,
+ * Every route with :id — draft, archived and hidden events answer 404 for non-admins,
  * as if they did not exist. Unknown ids are left to the route handler; the
  * event read here stays in res.locals.event (null for an unknown id).
  */
@@ -54,6 +63,59 @@ router.param('id', async (req, res, next, id) => {
     }
 });
 
+/** One read for all visible cards, including individual series dates. */
+async function groupedRegistrations(ids) {
+    const byId = new Map(ids.map(id => [id, []]));
+    if (byId.size) {
+        const snapshot = await getDocs(collection(db, 'registrations'));
+        snapshot.forEach(row => {
+            const data = row.data();
+            const group = byId.get(data.eventId);
+            if (group) group.push({ ...data, id: row.id });
+        });
+    }
+    return byId;
+}
+
+/** Authorize every request before comparing this viewer's private validator. */
+router.get('/live', async (req, res) => {
+    try {
+        const { id } = req.query;
+        const user = req.session.user;
+        let events;
+        if (id !== undefined) {
+            if (typeof id !== 'string' || !/^[\w-]{1,128}$/.test(id)) return res.status(400).json({ error: 'Ungültige Event-ID.' });
+            const event = (await getDoc(doc(db, 'events', id))).data();
+            if (!event || !isEventVisibleTo(user, event)) return res.status(404).json({ error: 'Event nicht gefunden.' });
+            if (event.seriesId) {
+                const dates = await getDocs(query(collection(db, 'events'), where('seriesId', '==', event.seriesId)));
+                const visible = dates.docs.filter(row => isEventVisibleTo(user, row.data()));
+                const groups = await groupedRegistrations(visible.map(row => row.id));
+                events = visible.map(row => liveEvent(row.id, row.data(), groups.get(row.id), user.id, row.id === id));
+            } else {
+                events = [liveEvent(id, event, await loadEventRegistrations(id), user.id, true)];
+            }
+        } else {
+            const now = new Date();
+            const snapshot = await getDocs(collection(db, 'events'));
+            const dates = snapshot.docs.filter(row => {
+                const event = row.data();
+                return (!event.status || event.status === 'active') && isEventVisibleTo(user, event) && !isEventOver(event, now);
+            });
+            const groups = await groupedRegistrations(dates.map(row => row.id));
+            events = dates.map(row => liveEvent(row.id, row.data(), groups.get(row.id), user.id));
+        }
+        const body = JSON.stringify({ events });
+        const version = '"' + createHash('sha256').update(user.id).update(body).digest('base64url') + '"';
+        res.set({ 'Cache-Control': 'private, no-store', ETag: version });
+        if (req.get('If-None-Match') === version) return res.status(304).end();
+        res.type('json').send(body);
+    } catch (error) {
+        console.error('Event refresh failed', error);
+        res.status(500).json({ error: 'Die Belegung konnte nicht aktualisiert werden.' });
+    }
+});
+
 /**
  * GET /api/events — List all events (paginated)
  * Query params: ?status=active&category=tournament&search=raid&page=1&limit=20
@@ -68,8 +130,13 @@ router.get('/', async (req, res) => {
         const q = query(collection(db, 'events'));
         const snapshot = await getDocs(q);
         let events = [];
+        let canManage = Boolean(req.session.user?.isAdmin || req.session.user?.permissions?.some(key =>
+            key === 'events.manage' || key === 'registrations.manage'));
         snapshot.forEach(docSnap => {
-            events.push(toPublicEvent(docSnap.id, docSnap.data()));
+            const event = docSnap.data();
+            if (event.coOrganizers?.some(grant => grant.userId === req.session.user?.id)) canManage = true;
+            if (!isEventVisibleTo(req.session.user, event)) return;
+            events.push(toPublicEvent(docSnap.id, event));
         });
         // Sort by startDate ascending (upcoming first), fallback to createdAt
         events.sort((a, b) => {
@@ -113,18 +180,12 @@ router.get('/', async (req, res) => {
             }
         }
 
-        // Get the registrations of all events in a single query
-        const regSnapshot = await getDocs(collection(db, 'registrations'));
-        const registrationsByEvent = {};
-        regSnapshot.forEach(regDoc => {
-            const data = regDoc.data();
-            (registrationsByEvent[data.eventId] ||= []).push(data);
-        });
+        const registrationsByEvent = await groupedRegistrations(events.map(event => event.id));
 
         // Attach the places and the member's own status to events
         const userId = req.session.user.id;
         events = events.map(e => {
-            const registrations = registrationsByEvent[e.id] || [];
+            const registrations = registrationsByEvent.get(e.id) || [];
             return withSlotSummary({ ...withPlaces(e, registrations), myStatus: myRegistrationStatus(registrations, userId) }, registrations);
         });
 
@@ -156,6 +217,18 @@ router.get('/', async (req, res) => {
                 id: e.id,
                 startDate: e.startDate,
                 endDate: e.endDate,
+                title: e.title,
+                // Keep per-date search and card overrides without repeating the common description.
+                ...(e.description !== representative.description ? { description: e.description || '' } : {}),
+                bannerUrl: e.bannerUrl || '',
+                accentColor: e.accentColor || '',
+                accessMode: e.accessMode || 'open',
+                category: e.category || '',
+                registrationDeadline: e.registrationDeadline || null,
+                maxParticipants: e.maxParticipants || 0,
+                slotSummary: e.slotSummary || [],
+                places: e.places,
+                myStatus: e.myStatus,
                 currentParticipants: e.currentParticipants
             }));
 
@@ -182,6 +255,8 @@ router.get('/', async (req, res) => {
         res.json({
             data: paginatedEvents,
             meta: {
+                timeZone: getTimezone(),
+                canManage,
                 total,
                 page,
                 limit,
@@ -216,15 +291,8 @@ router.get('/series/:seriesId', async (req, res) => {
         // Sort by startDate ascending
         seriesEvents.sort((a, b) => (a.startDate || '').localeCompare(b.startDate || ''));
 
-        // Get the registrations of the series' events
-        const regSnapshot = await getDocs(collection(db, 'registrations'));
-        const registrationsByEvent = {};
-        regSnapshot.forEach(regDoc => {
-            const data = regDoc.data();
-            (registrationsByEvent[data.eventId] ||= []).push(data);
-        });
-
-        const result = seriesEvents.map(e => withSlotSummary(withPlaces(e, registrationsByEvent[e.id] || []), registrationsByEvent[e.id] || []));
+        const groups = await groupedRegistrations(seriesEvents.map(event => event.id));
+        const result = seriesEvents.map(e => withSlotSummary(withPlaces(e, groups.get(e.id)), groups.get(e.id)));
 
         res.json(result);
     } catch (err) {
@@ -276,15 +344,15 @@ router.get('/form-options', requireAuth, async (req, res) => {
  */
 router.get('/:id', async (req, res) => {
     try {
-        const docSnap = await getDoc(doc(db, 'events', req.params.id));
-        if (!docSnap.exists()) {
+        const record = res.locals.event;
+        if (!record) {
             return res.status(404).json({ error: 'Event nicht gefunden' });
         }
         const registrations = await loadEventRegistrations(req.params.id);
 
         // Look up creator display name
         let createdByName = '';
-        const creatorId = docSnap.data().createdBy;
+        const creatorId = record.createdBy;
         if (creatorId) {
             try {
                 const userSnap = await getDoc(doc(db, 'users', creatorId));
@@ -295,9 +363,15 @@ router.get('/:id', async (req, res) => {
             } catch { /* non-fatal */ }
         }
 
-        const event = withPlaces(toPublicEvent(docSnap.id, docSnap.data(), req.session.user), registrations);
+        const event = withPlaces(toPublicEvent(req.params.id, record, req.session.user), registrations);
         res.json(withSlotSummary({
             ...event,
+            shareUrl: event.status === 'active' ? buildEventUrl(req.params.id) : null,
+            timeline: programTimeline(event),
+            hasReport: reportReady(event) && Boolean((await getDoc(doc(db, 'eventReports', req.params.id))).data()?.published),
+            eligibilityError: await require('../utils/eventRequirements').eligibilityError(record, req.session.user),
+            organizerNames: await organizerNames(record),
+            management: await eventAccess(req.session.user, record),
             checkinEnabled: !!event.checkinEnabled,
             waitlistCount: event.places.waitlist,
             createdByName
@@ -305,6 +379,29 @@ router.get('/:id', async (req, res) => {
     } catch (err) {
         console.error('Error fetching event:', err);
         res.status(500).json({ error: 'Fehler beim Laden des Events' });
+    }
+});
+
+router.get('/:id/share-qr', requireAuth, async (req, res) => {
+    try {
+        if (res.locals.event?.status !== 'active') return res.status(404).json({ error: 'Event nicht gefunden.' });
+        const image = await QRCode.toBuffer(buildEventUrl(req.params.id));
+        res.set('Cache-Control', 'private, no-store').type('png').send(image);
+    } catch (error) {
+        console.error('Event QR generation failed:', error);
+        res.status(500).json({ error: 'QR-Code konnte nicht erstellt werden.' });
+    }
+});
+
+router.get('/:id/conflicts', requireAuth, async (req, res) => {
+    try {
+        const event = res.locals.event;
+        if (!event) return res.status(404).json({ error: 'Event nicht gefunden.' });
+        const conflicts = await bookingConflicts(req.params.id, event, req.session.user.id);
+        res.json({ conflicts });
+    } catch (err) {
+        console.error('Error checking overlapping registrations:', err);
+        res.status(500).json({ error: 'Zeitliche Überschneidungen konnten nicht geprüft werden.' });
     }
 });
 
@@ -368,7 +465,7 @@ router.put('/:id/register/slot', requireAuth, checkRegistrationAllowed, async (r
  */
 router.post('/:id/register/confirm', requireAuth, checkRegistrationAllowed, async (req, res) => {
     try {
-        const result = await confirmTentativeRegistration({ eventId: req.params.id, userId: req.session.user.id });
+        const result = await confirmTentativeRegistration({ eventId: req.params.id, userId: req.session.user.id, roles: req.session.user.roles });
         if (!result.ok) {
             return res.status(result.httpStatus).json({ error: result.error });
         }
@@ -392,9 +489,10 @@ for (const answer of ['confirm', 'decline']) {
             const own = await findUserRegistration(req.params.id, userId);
             if (!own) return res.status(404).json({ error: 'Keine Anmeldung gefunden.' });
             const result = answer === 'confirm'
-                ? await confirmOffer({ registrationId: own.id, userId })
+                ? await confirmOffer({ registrationId: own.id, userId, roles: req.session.user.roles })
                 : await declineOffer({ registrationId: own.id, userId });
             if (!result.ok) {
+                if (result.code === 'ineligible') return res.status(403).json({ error: result.error });
                 return result.code === 'missing'
                     ? res.status(404).json({ error: 'Keine Anmeldung gefunden.' })
                     : res.status(409).json({ error: 'Das Angebot ist nicht mehr gültig.' });
@@ -426,49 +524,8 @@ router.delete('/:id/register', requireAuth, async (req, res) => {
  */
 router.get('/:id/my-registration', requireAuth, async (req, res) => {
     try {
-        const user = req.session.user;
-
-        // Check if user is the primary registrant
-        const regQ = query(
-            collection(db, 'registrations'),
-            where('eventId', '==', req.params.id),
-            where('userId', '==', user.id)
-        );
-        const regSnap = await getDocs(regQ);
-
-        if (!regSnap.empty) {
-            const regDoc = regSnap.docs[0];
-            const registration = regDoc.data();
-            // Only the own place on the waitlist leaves the server, never the others' times (W-05)
-            const waitlistPosition = registration.status === 'waitlisted'
-                ? waitlistPositions(await loadEventRegistrations(req.params.id)).get(regDoc.id) || null
-                : undefined;
-            return res.json({
-                registered: true,
-                id: regDoc.id,
-                ...registration,
-                ...(waitlistPosition !== undefined ? { waitlistPosition } : {})
-            });
-        }
-
-        // Check if user is an accepted guest in someone else's registration
-        const guestQ = query(
-            collection(db, 'registrations'),
-            where('eventId', '==', req.params.id),
-            where('guests', 'array-contains', user.id)
-        );
-        const guestSnap = await getDocs(guestQ);
-
-        // The document belongs to the inviting member (form answers, guest list) -> only status, id
-        // and the guest's own check-in (#110)
-        if (!guestSnap.empty) {
-            // Guest of two registrations: the accepted place counts, as for check-in and the numbers
-            const regDoc = guestSnap.docs.find(candidate => candidate.data().status === 'accepted') || guestSnap.docs[0];
-            const { checkedIn, checkedInAt } = guestCheckinOf(regDoc.data(), user.id);
-            return res.json({ registered: true, asGuest: true, id: regDoc.id, status: regDoc.data().status, checkedIn, checkedInAt });
-        }
-
-        res.json({ registered: false });
+        const rows = await loadEventRegistrations(req.params.id);
+        res.json(memberRegistration(rows, req.session.user.id));
     } catch (err) {
         res.status(500).json({ error: 'Fehler' });
     }
@@ -479,29 +536,22 @@ router.get('/:id/my-registration', requireAuth, async (req, res) => {
  */
 router.get('/:id/participants', requireAuth, async (req, res) => {
     try {
-        const eventSnap = await getDoc(doc(db, 'events', req.params.id));
-        const event = eventSnap.exists() ? eventSnap.data() : null;
-        const regQ = query(
-            collection(db, 'registrations'),
-            where('eventId', '==', req.params.id),
-            where('status', '==', 'accepted')
-        );
-        const regSnap = await getDocs(regQ);
-
-        const userIds = [];
-        regSnap.forEach(d => {
-            if (d.data().userId) userIds.push(d.data().userId);
-        });
-
+        const event = res.locals.event;
+        const rows = await loadEventRegistrations(req.params.id);
+        const userIds = rows.filter(row => row.status === 'accepted' && row.userId).map(row => row.userId);
+        const profiles = {};
+        if (event && hasSlots(event)) {
+            const users = await getDocs(collection(db, 'users'));
+            users.forEach(user => { profiles[user.id] = user.data(); });
+        }
         const total = userIds.length;
         const limited = userIds.slice(0, 20);
 
         const participants = [];
         for (const uid of limited) {
             try {
-                const userSnap = await getDoc(doc(db, 'users', uid));
-                if (userSnap.exists()) {
-                    const u = userSnap.data();
+                const u = profiles[uid] || (await getDoc(doc(db, 'users', uid))).data();
+                if (u) {
                     participants.push({
                         displayName: u.displayName || u.username || 'Unbekannt',
                         avatar: u.avatar || ''
@@ -510,9 +560,9 @@ router.get('/:id/participants', requireAuth, async (req, res) => {
             } catch { /* skip missing users */ }
         }
 
-        const payload = { participants, total, bench: await loadBench(req.params.id, event) };
+        const payload = { participants, total, bench: await loadBench(rows, event, profiles) };
         if (event && hasSlots(event)) {
-            const roster = await loadEventRoster(req.params.id, event, { withProfiles: true });
+            const roster = buildRoster(event, rows, profiles);
             payload.slots = roster.slots;
             payload.waitlist = roster.waitlist;
         }
@@ -527,22 +577,22 @@ router.get('/:id/participants', requireAuth, async (req, res) => {
  * Members on the bench of an event (B-17), oldest „Vielleicht“ first: name and
  * avatar, on slot events the wanted role. No ids, times or form answers.
  *
- * @param {string} eventId -> The event document ID.
+ * @param {object[]} rows -> Registrations from this request.
+ * @param {object} profiles -> Previously fetched profiles.
  * @param {Object|null} event -> Event data.
  * @returns {Promise<Array<{ displayName: string, avatar: string, preferredSlotId?: string|null }>>} -> The bench.
  */
-async function loadBench(eventId, event) {
+async function loadBench(rows, event, profiles) {
     const withSlots = !!event && hasSlots(event);
     const answeredAt = (registration) => ({ createdAt: registration.tentativeAt || registration.createdAt });
-    const tentative = (await loadEventRegistrations(eventId))
+    const tentative = rows
         .filter(registration => registration.status === TENTATIVE_STATUS)
         .sort((a, b) => byCreatedAt(answeredAt(a), answeredAt(b)));
     const bench = [];
     for (const registration of tentative) {
         let profile = {};
         try {
-            const userSnap = await getDoc(doc(db, 'users', registration.userId));
-            if (userSnap.exists()) profile = userSnap.data();
+            profile = profiles[registration.userId] || (await getDoc(doc(db, 'users', registration.userId))).data() || {};
         } catch { /* fall back to the stored name */ }
         bench.push({
             displayName: profile.displayName || profile.username || registration.userName || 'Unbekannt',
@@ -566,6 +616,26 @@ const checkinLimiter = rateLimit({
     message: { error: 'Zu viele Check-in-Versuche. Bitte warte ein paar Minuten.' },
     standardHeaders: true,
     legacyHeaders: false
+});
+
+router.get('/:id/checkin/qr', requireAuth, (_req, res) => {
+    res.set('Allow', 'POST').status(405).json({ error: 'Bestätige deinen Check-in auf der Eventseite.' });
+});
+
+router.post('/:id/checkin/qr', requireAuth, checkinLimiter, async (req, res) => {
+    try {
+        if (Object.keys(req.body).length !== 1 || typeof req.body.token !== 'string') {
+            return res.status(400).json({ error: 'Ungültige Bestätigung.' });
+        }
+        const result = await checkInMember({ eventId: req.params.id, userId: req.session.user.id,
+            requireRunning: true, reference: req.body.token });
+        if (result.code === 'no_registration') return res.status(403).json({ error: 'Keine akzeptierte Anmeldung gefunden.' });
+        if (!result.ok) return res.status(410).json({ error: 'Der QR-Code ist nicht mehr gültig. Nutze den manuellen Check-in oder Discord.' });
+        res.json({ success: true, alreadyCheckedIn: result.alreadyCheckedIn });
+    } catch (error) {
+        console.error('Attendance confirmation failed:', error);
+        res.status(500).json({ error: 'Check-in konnte nicht bestätigt werden.' });
+    }
 });
 
 router.post('/:id/checkin', requireAuth, checkinLimiter, async (req, res) => {
@@ -669,6 +739,7 @@ router.post('/:id/comments', requireAuth, requireExistingEvent, async (req, res)
         };
 
         const ref = await addDoc(collection(db, 'comments'), comment);
+        await require('../utils/memberNotices').notifyReply(ref.id, comment);
         // Into the event's Discord discussion thread (B-16, only with DISCORD_THREAD_SYNC=true)
         mirrorCommentToThread(ref.id).catch(err => console.error('Comment mirror error:', err.message));
         res.json({ id: ref.id, ...comment });
@@ -692,12 +763,13 @@ router.delete('/:id/comments/:commentId', requireAuth, requireExistingEvent, asy
         }
 
         const comment = commentSnap.data();
-        // Allow deletion by comment owner or admin
-        if (comment.userId !== user.id && !user.isAdmin) {
+        const moderation = comment.userId !== user.id;
+        if (moderation && !(await getEffectivePermissions(user)).includes('comments.moderate')) {
             return res.status(403).json({ error: 'Nicht berechtigt.' });
         }
 
         await deleteDoc(doc(db, 'comments', req.params.commentId));
+        if (moderation) await addAuditLog('MODERATE_EVENT_COMMENT', user.id, { eventId: req.params.id }, req.params.commentId);
         // Its copy in the Discord discussion thread goes too (B-16)
         if (comment.discordMessageId) {
             getDoc(doc(db, 'events', comment.eventId))

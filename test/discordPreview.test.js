@@ -7,7 +7,8 @@ const { loadFrontendModules, REPO_ROOT } = require('./helpers');
 const FILE = path.join(REPO_ROOT, 'public', 'js', 'admin', 'discord-preview.js');
 const NOW = new Date(2026, 9, 14, 18, 5);
 // marked wraps the text in a paragraph; sanitizing is tested with ui.js
-const load = async () => (await loadFrontendModules(FILE, vm.createContext({
+const load = async (hostname) => (await loadFrontendModules(FILE, vm.createContext({
+    window: hostname ? { location: { hostname } } : undefined,
     marked: { parse: (text) => `<p>${text}</p>` },
     DOMPurify: { sanitize: (html) => html }
 }))).get('discord-preview.js');
@@ -43,6 +44,20 @@ test('the head shows the bot with its avatar, the APP tag and the time', async (
     const html = renderDiscordMessage(PREVIEW, NOW);
     assert.match(html, /^<div class="discord-message"><img class="avatar" src="https:\/\/cdn\.example\/bot\.png" alt="DEMS Bot"/);
     assert.ok(html.includes('<span class="discord-message-author">DEMS Bot</span><span class="discord-app-tag">APP</span><span class="discord-message-time">Heute um 18:05</span>'), html);
+});
+
+test('only built-in demo banners follow the local origin in Discord galleries', async () => {
+    const url = 'http://localhost:3123/dev-banners/spieleabend.svg';
+    const preview = structuredClone(PREVIEW);
+    const gallery = preview.message.components[0].components[0];
+    gallery.items.unshift({ media: { url } });
+    const local = await load('127.0.0.1');
+    const html = local.renderDiscordMessage(preview, NOW);
+    assert.ok(html.includes('src="/dev-banners/spieleabend.svg"'));
+    assert.ok(html.includes('src="https://example.com/raid.png"'));
+    assert.equal(gallery.items[0].media.url, url);
+    const external = await load('example.org');
+    assert.ok(external.renderDiscordMessage(preview, NOW).includes(`src="${url}"`));
 });
 
 test('the container carries the event colour, the banner, the texts and a separator', async () => {

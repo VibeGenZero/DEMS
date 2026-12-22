@@ -55,12 +55,17 @@ const startTime = (event) => {
 function evaluatedEvents(eventsById, range, now = new Date()) {
     const days = RANGES[range];
     const from = days === null || days === undefined ? null : now.getTime() - days * DAY_MS;
+    return eventWindow(eventsById, from, now.getTime(), now);
+}
+
+/** Half-open UTC intervals. An overnight event belongs only to its start. */
+function eventWindow(eventsById, from, to, now) {
     return [...eventsById]
         .filter(([, event]) => {
             if (!isOver(event, now)) return false;
             if (from === null) return true;
             const start = startTime(event);
-            return start !== null && start >= from && start <= now.getTime();
+            return start !== null && start >= from && start < to;
         })
         .sort(([, a], [, b]) => (startTime(b) ?? -Infinity) - (startTime(a) ?? -Infinity));
 }
@@ -159,10 +164,17 @@ function categoryList(rows, registrationsByEvent, tracked) {
  * The whole evaluation for one range.
  *
  * @param {Object} input -> `{ users, registrations, eventsById, range, now }`.
- * @returns {Object} -> `{ range, totals, members, categories, events }`; rates are whole percent or null.
+ * @returns {Object} -> Period totals, comparison, series and detail tables. Rates are whole percent or null.
  */
-function buildInsights({ users = [], registrations = [], eventsById, range = DEFAULT_RANGE, now = new Date() }) {
-    const tracked = trackedEventIds(eventsById, registrations);
+function buildInsights({ users = [], registrations = [], eventsById, range = DEFAULT_RANGE, now = new Date(), includeMembers = true, games }) {
+    // Choose both windows before expanding each registration into members and guests.
+    const end = now.getTime();
+    const length = RANGES[range] * DAY_MS;
+    const start = end - length;
+    const dates = eventWindow(eventsById, length ? start - length : null, end, now);
+    const selected = new Map(dates);
+    const relevant = registrations.filter(row => selected.has(row.eventId));
+    const tracked = trackedEventIds(selected, relevant);
     const groupByEvent = (entries) => {
         const groups = new Map();
         for (const entry of entries) {
@@ -171,13 +183,44 @@ function buildInsights({ users = [], registrations = [], eventsById, range = DEF
         }
         return groups;
     };
-    const registrationsByEvent = groupByEvent(registrations);
-    const peopleByEvent = groupByEvent(toParticipations(registrations));
-
-    const rows = evaluatedEvents(eventsById, range, now)
+    const registrationsByEvent = groupByEvent(relevant);
+    const peopleByEvent = groupByEvent(toParticipations(relevant));
+    const allRows = dates
         .map(([id, event]) => eventRow(id, event, registrationsByEvent.get(id) || [], peopleByEvent.get(id) || [], tracked.has(id)));
+    const rows = length ? allRows.filter(row => startTime(row) >= start) : allRows;
+    const totals = insightTotals(rows);
+    const series = [];
+    let comparison = null;
+    if (length) {
+        const previous = allRows.filter(row => startTime(row) < start);
+        const baseline = previous.length ? insightTotals(previous) : null;
+        const difference = !rows.length || !baseline ? null : Object.fromEntries(
+            Object.entries(totals).map(([key, value]) => [key, value === null || baseline[key] === null ? null : value - baseline[key]])
+        );
+        comparison = { ...period(start - length, start), totals: baseline, difference };
+        const days = { '30': 5, '90': 10, '365': 31 }[range];
+        for (let from = start; from < end; from += days * DAY_MS) {
+            const to = Math.min(end, from + days * DAY_MS);
+            const bucket = rows.filter(row => startTime(row) >= from && startTime(row) < to);
+            series.push({ ...period(from, to), totals: insightTotals(bucket) });
+        }
+    }
+    return {
+        range, totals, period: length ? period(start, end) : null, comparison, series,
+        ...(games && { activities: activityCounts(rows, eventsById, games, length ? start : -Infinity, end) }),
+        ...(includeMembers && { members: topMembers(rows, peopleByEvent, users) }),
+        categories: categoryList(rows, registrationsByEvent, tracked),
+        events: rows
+    };
+}
 
-    const trackedRows = rows.filter(row => tracked.has(row.id));
+function period(from, to) {
+    return { from: new Date(from).toISOString(), to: new Date(to).toISOString() };
+}
+
+/** The same populations and denominators for both periods and every time-series point. */
+function insightTotals(rows) {
+    const trackedRows = rows.filter(row => row.noShows !== null);
     const trackedAccepted = trackedRows.reduce((sum, row) => sum + row.accepted, 0);
     const trackedCheckedIn = trackedRows.reduce((sum, row) => sum + row.checkedIn, 0);
     const limited = rows.filter(row => row.placesOffered > 0);
@@ -186,22 +229,29 @@ function buildInsights({ users = [], registrations = [], eventsById, range = DEF
     const attendanceRate = rate(trackedCheckedIn, trackedAccepted);
 
     return {
-        range,
-        totals: {
-            events: rows.length,
-            trackedEvents: trackedRows.length,
-            accepted: rows.reduce((sum, row) => sum + row.accepted, 0),
-            checkedIn: rows.reduce((sum, row) => sum + row.checkedIn, 0),
-            attendanceRate,
-            noShowRate: attendanceRate === null ? null : 100 - attendanceRate,
-            placesTaken,
-            placesOffered,
-            occupancyRate: rate(placesTaken, placesOffered)
-        },
-        members: topMembers(rows, peopleByEvent, users),
-        categories: categoryList(rows, registrationsByEvent, tracked),
-        events: rows
+        events: rows.length,
+        trackedEvents: trackedRows.length,
+        accepted: rows.reduce((sum, row) => sum + row.accepted, 0),
+        checkedIn: rows.reduce((sum, row) => sum + row.checkedIn, 0),
+        attendanceRate,
+        noShowRate: attendanceRate === null ? null : 100 - attendanceRate,
+        placesTaken,
+        placesOffered,
+        occupancyRate: rate(placesTaken, placesOffered)
     };
 }
 
-module.exports = { RANGES, DEFAULT_RANGE, isValidRange, evaluatedEvents, buildInsights };
+function gameSourceId(origin) {
+    if (typeof origin?.ref !== 'string') return null;
+    if (origin.plugin === 'spielesuche') return origin.ref;
+    if (origin.plugin === 'event-submissions' && origin.ref.startsWith('game-')) return origin.ref.slice(5);
+    return null;
+}
+
+function activityCounts(rows, eventsById, games, start, end) {
+    const ids = new Set(games.filter(game => Date.parse(game.start) >= start && Date.parse(game.start) < end).map(game => game.id));
+    const linked = new Set(rows.map(row => gameSourceId(eventsById.get(row.id).origin)).filter(ref => ids.has(ref))).size;
+    return { events: rows.length, rounds: ids.size, linked, total: rows.length + ids.size - linked };
+}
+
+module.exports = { RANGES, DEFAULT_RANGE, isValidRange, evaluatedEvents, buildInsights, gameSourceId };

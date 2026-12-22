@@ -24,9 +24,9 @@ after(async () => {
 });
 
 const EXPORTS = [
-    'syncGroups', 'setupGroupChannels', 'checkDiscordPermissions',
+    'syncGroups', 'refreshSupportCommands', 'sendSupportSignal', 'setupGroupChannels', 'checkDiscordPermissions',
     'client', 'startBot', 'restartBot', 'whenBotSettled', 'stopBot', 'sendDM', 'sendChannelMessage',
-    'refreshEventAnnouncements', 'isGoneDiscordError', 'buildPollMessage',
+    'publishChannelText', 'refreshEventAnnouncements', 'isGoneDiscordError', 'buildPollMessage',
     'buildPollVoteReply', 'refreshPollMessages', 'markPollMessagesDeleted', 'buildSlotModal',
     'buildRegisteredSlotReply', 'buildEventAnnouncement', 'assignRole', 'removeRole', 'getUserRoles',
     'fetchMemberRoleIds', 'isGuildMember', 'searchGuildMembers', 'fetchGuildMember', 'getGuildName',

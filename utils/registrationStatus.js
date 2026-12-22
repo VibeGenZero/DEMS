@@ -12,6 +12,7 @@ const { notifyRegistrationsChanged } = require('./announcementRefresh');
 const { debugLog } = require('./debugLog');
 const { hasAnyCheckin, clearedCheckins } = require('./participations');
 const { actorName } = require('./approvalRequests');
+const { emitRegistrationCorrected } = require('../plugin-sdk/coreHooks');
 
 /**
  * Change the status of a registration.
@@ -23,7 +24,7 @@ const { actorName } = require('./approvalRequests');
  * @param {string} [params.expectStatus] -> Change only while the registration still has this status (Discord buttons pass 'pending').
  * @returns {Promise<Object>} -> `{ ok: true, registration, event, status, slotId, warning }`, `{ ok: false, code: 'already_decided', registration, event }` or `{ ok: false, code: 'not_found', error }`.
  */
-async function changeRegistrationStatus({ registrationId, status, actor, expectStatus = null }) {
+async function changeRegistrationStatus({ registrationId, status, actor, expectStatus = null, expectedEventId = null, expectedRevision, requireActive = false }) {
     const { loadEventRegistrations, promoteFromWaitlist, addAuditLog } = require('./eventUtils');
     const { notifyStatusChange } = require('./registrationService');
 
@@ -32,21 +33,41 @@ async function changeRegistrationStatus({ registrationId, status, actor, expectS
         return { ok: false, code: 'not_found', error: 'Anmeldung nicht gefunden' };
     }
 
-    const reg = { id: registrationId, ...regSnap.data() };
+    let reg = { ...regSnap.data(), id: registrationId };
+    if (expectedEventId && expectedEventId !== reg.eventId) return { ok: false, code: 'not_found' };
     const eventSnap = await getDoc(doc(db, 'events', reg.eventId));
-    const event = eventSnap.exists() ? eventSnap.data() : {};
-    const slots = getSlots(event);
+    let event = eventSnap.exists() ? eventSnap.data() : {};
 
     // Status and slot change under the event lock -> no race with new registrations
     const outcome = await withEventLock(reg.eventId, async () => {
+        if (expectedEventId) {
+            const current = await getDoc(doc(db, 'events', expectedEventId));
+            const { eventAccess } = require('./eventAccess');
+            if (!current.exists() || !(await eventAccess(actor, current.data())).registrations) return { forbidden: true };
+            event = current.data();
+            if (requireActive && (event.status !== 'active' || require('./eventListing').isEventOver(event))) return { forbidden: true };
+        }
         // Two admins may click the same request -> the second one finds it decided
         if (expectStatus) {
             const current = await getDoc(doc(db, 'registrations', registrationId));
-            if (!current.exists() || current.data().status !== expectStatus) {
+            if (current.exists() && current.data().eventId !== reg.eventId) return { forbidden: true };
+            if (!current.exists() || current.data().status !== expectStatus ||
+                (expectedRevision !== undefined && (current.data().statusRevision || 0) !== expectedRevision)) {
                 return { decided: current.exists() ? { id: registrationId, ...current.data() } : reg };
+            }
+            reg = { ...current.data(), id: registrationId };
+        }
+        const slots = getSlots(event);
+        if (status === 'accepted' && reg.status !== 'accepted') {
+            const { hasRequirements, eligibilityError } = require('./eventRequirements');
+            const currentEvent = (await getDoc(doc(db, 'events', reg.eventId))).data();
+            if (hasRequirements(currentEvent)) {
+                const error = await eligibilityError(currentEvent, { id: reg.userId });
+                if (error) return { ineligible: error };
             }
         }
         const update = { status };
+        if (reg.status !== status) update.statusRevision = (reg.statusRevision || 0) + 1;
         // An admin decision ends a waitlist offer (B-15)
         if (reg.status === 'offered') update.offer = null;
         // Leaving the bench counts as registered now, for the waitlist order (B-17)
@@ -69,8 +90,11 @@ async function changeRegistrationStatus({ registrationId, status, actor, expectS
             }
         }
         await updateDoc(doc(db, 'registrations', registrationId), update);
+        if (reg.status !== status) emitRegistrationCorrected(registrationId, { ...reg, ...update });
         return { slotId: 'slotId' in update ? update.slotId : reg.slotId, warning: overbookedWarning };
     });
+    if (outcome.forbidden) return { ok: false, code: 'forbidden' };
+    if (outcome.ineligible) return { ok: false, code: 'ineligible', error: outcome.ineligible };
     if (outcome.decided) {
         return { ok: false, code: 'already_decided', registration: outcome.decided, event };
     }
@@ -80,6 +104,10 @@ async function changeRegistrationStatus({ registrationId, status, actor, expectS
     // The single action tells only accepted and rejected members (no waitlist DM here)
     if (status === 'accepted' || status === 'rejected') {
         await notifyStatusChange({ registration: reg, eventId: reg.eventId, event, status, slotId });
+    } else if (status === 'waitlisted' && status !== reg.status) {
+        await require('./memberNotices').registrationNotice({
+            userId: reg.userId, registrationId, eventId: reg.eventId, event, status, discord: false, transition: 'decision:' + (reg.statusRevision || 0)
+        });
     }
     if (status === 'rejected') {
         await promoteFromWaitlist(reg.eventId, event);

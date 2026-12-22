@@ -134,6 +134,16 @@ function createPostgresStorage(config, { schema = 'public', retryTimeoutMs = DEF
         `SELECT id, data FROM ${table} WHERE collection = $1 ORDER BY id COLLATE "C"`, [collection]);
       return rows.map((row) => ({ id: row.id, data: JSON.parse(row.data) }));
     },
+    async measureBytes() {
+      const { rows } = await pool.query('SELECT pg_total_relation_size($1::regclass) AS bytes', [table]);
+      return Number(rows[0].bytes);
+    },
+    async snapshot() {
+      // A single statement reads a consistent view, even while the application writes.
+      const { rows } = await pool.query(
+        `SELECT collection, id, data FROM ${table} ORDER BY collection COLLATE "C", id COLLATE "C"`);
+      return rows.map(row => ({ ...row, data: JSON.parse(row.data) }));
+    },
     async applyBatch(ops) {
       await withClient(async (client, markBroken) => {
         try {

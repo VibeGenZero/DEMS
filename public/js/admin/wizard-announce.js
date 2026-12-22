@@ -25,10 +25,11 @@ export function announceDefaultLabel(channels, defaultId) {
  * @param {string} selected -> Stored `announceChannelId`.
  * @returns {Promise<void>}
  */
-export async function renderAnnounceChannelSelect(selected) {
+export async function renderAnnounceChannelSelect(selected, isWanted = () => true) {
     const select = document.getElementById('event-announce-channel');
     if (!select) return;
     const channels = await loadChannelsForAutocomplete();
+    if (!isWanted()) return;
     select.innerHTML = textChannelOptions(channels, selected || '', announceDefaultLabel(channels, state.announceDefaultChannel || ''));
     select.value = selected || '';
 }

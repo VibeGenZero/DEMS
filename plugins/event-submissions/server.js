@@ -90,18 +90,33 @@ function register(ctx) {
         return statusFilter(own, '');
     });
 
+    async function ownGame(userId, ref) {
+        const draft = await ctx.events.fromGame(userId, ref);
+        if (!draft) throw ctx.httpError(403, 'Diese Spielrunde kannst du nicht mehr einreichen.');
+        return draft;
+    }
+
+    ctx.routes.get('/game/:id', { access: 'member' }, ({ user, params }) => ownGame(user.id, params.id));
+
     ctx.routes.post('/', { access: 'member' }, async ({ user, body }) => {
         const result = validateSubmission(body, nowIso().slice(0, 10));
         if (!result.ok) throw ctx.httpError(400, result.error);
 
         // Count and add in one link of the member's chain, so parallel submits cannot pass the limit
+        let reused = false;
         const created = await serializeByMember(user.id, async () => {
             const own = await ctx.data.where(COLLECTION, 'userId', '==', user.id);
+            const draft = body.gameRef === undefined ? null : await ownGame(user.id, body.gameRef);
+            const existing = draft && own.find(item => item.gameRef === draft.ref);
+            if (existing) {
+                reused = true;
+                return existing;
+            }
             if (own.filter(item => OPEN_STATUSES.includes(item.status)).length >= MAX_OPEN) {
                 throw ctx.httpError(409, MESSAGES.limit);
             }
             const now = nowIso();
-            return ctx.data.add(COLLECTION, {
+            const fields = {
                 userId: user.id,
                 userName: user.name,
                 userAvatar: user.avatar,
@@ -113,10 +128,15 @@ function register(ctx) {
                 updatedAt: now,
                 decidedBy: '',
                 decidedAt: ''
+            };
+            if (!draft) return ctx.data.add(COLLECTION, fields);
+            const { startDate, endDate, maxParticipants, bannerUrl } = draft.prefill;
+            return ctx.data.set(COLLECTION, 'game-' + draft.ref, {
+                ...fields, gameRef: draft.ref, gameFields: { startDate, endDate, maxParticipants, bannerUrl }
             });
         });
 
-        send('Kanalnachricht', postNewSubmission(user, created.title));
+        if (!reused) send('Kanalnachricht', postNewSubmission(user, created.title));
         return created;
     });
 

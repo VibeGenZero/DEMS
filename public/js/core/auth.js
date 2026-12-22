@@ -1,20 +1,35 @@
 /**
  * Login state: /auth/me, logged-in/logged-out views, logout.
  */
+import { clearManagement } from '../admin/management.js';
+import { clearDeviceData } from './session.js';
 import { state } from './state.js';
 import { registerActions } from './actions.js';
 import { showToast } from './ui.js';
 import { avatar } from './components.js';
 import { showFirstLoginModal } from '../pages/profile.js';
+import { clearDirectory } from '../pages/directory.js';
+import { clearGroups } from '../pages/groups.js';
+import { forgetCommunitySession } from '../pages/community.js';
 import { refreshPollBadge } from '../polls/polls.js';
 import { showNewsAfterLogin } from './updates.js';
 import { unloadPluginTabs } from './plugins.js';
+import { syncNavigation } from './navigation.js';
+import { syncCommands } from './commands.js';
+import { clearMiniPageSession, endMiniPageSession } from '../pages/minipage.js';
+import { confirmLeavingWebsite } from '../pages/site-editor.js';
+import { clearInbox } from '../pages/inbox.js';
 
 // POST with CSRF token: the server no longer logs out on a plain GET
 export async function logout() {
+    if (!await confirmLeavingWebsite()) return;
     try {
         const res = await fetch('/auth/logout', { method: 'POST', headers: { 'X-CSRF-TOKEN': state.csrfToken } });
         if (res.ok) {
+            clearDeviceData();
+            clearInbox();
+            syncCommands(null);
+            endMiniPageSession();
             window.location.href = '/';
             return;
         }
@@ -62,31 +77,31 @@ export function showLoginPopups(isNewUser) {
 }
 
 export function showLoggedIn() {
+    clearGroups();
+    forgetCommunitySession();
+    clearDirectory();
     const userInfo = document.getElementById('user-info');
     userInfo.style.display = 'flex';
 
     document.getElementById('user-avatar').innerHTML = avatar({ url: state.currentUser.avatar, name: state.currentUser.displayName });
     document.getElementById('user-name').textContent = state.currentUser.displayName;
-    document.getElementById('nav-events').style.display = 'block';
-    document.getElementById('nav-profile').style.display = 'block';
-    document.getElementById('nav-polls').style.display = 'block';
-    // Styleguide only in debug mode (DEBUG_MODE from /api/server-info)
-    if (window.DEBUG_MODE) document.getElementById('nav-debug').style.display = 'block';
+    syncNavigation(state.currentUser);
+    syncCommands(state.currentUser);
     refreshPollBadge();
-
-    if (state.currentUser.isAdmin) {
-        document.getElementById('nav-admin').style.display = 'block';
-    }
 }
 
 export function showLoggedOut() {
+    clearManagement();
+    clearDeviceData();
+    clearGroups();
+    forgetCommunitySession();
+    clearInbox();
+    clearDirectory();
+    clearMiniPageSession();
     document.getElementById('user-info').style.display = 'none';
-    document.getElementById('nav-admin').style.display = 'none';
-    document.getElementById('nav-events').style.display = 'none';
-    document.getElementById('nav-profile').style.display = 'none';
-    document.getElementById('nav-polls').style.display = 'none';
-    document.getElementById('nav-debug').style.display = 'none';
     unloadPluginTabs();
+    syncNavigation(null);
+    syncCommands(null);
 
     // Clear sensitive data from UI
     document.getElementById('user-avatar').innerHTML = '';

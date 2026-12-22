@@ -67,6 +67,14 @@ test('the deadline is the period, capped one hour before the start', () => {
 
 // ── Offer instead of moving up ──────────────────────────────────────────
 
+test('no new waitlist offers are generated after a private import', async () => {
+    rememberBotSettings(SETTINGS);
+    const { id, event } = await createEvent({ private: true });
+    await addRegistration(id, 'waitlisted', 30);
+    assert.deepEqual(await promoteFromWaitlist(id, event), []);
+    assert.deepEqual(offered, []);
+});
+
 test('a freed place is offered to the first waitlist entry and stays held', async () => {
     rememberBotSettings(SETTINGS);
     const { id, event } = await createEvent({});
@@ -176,6 +184,20 @@ test('confirming a manual event makes the request and posts it for approval', as
     }
     assert.equal((await registrationOf(reg)).status, 'pending');
     assert.deepEqual(requests, [reg]);
+});
+
+test('a private event or malformed deadline cannot redeem an old offer', async () => {
+    rememberBotSettings(SETTINGS);
+    for (const [fields, offer] of [[{ isPrivate: true }, offerUntil(HOUR)], [{}, { expiresAt: 'bad-date' }]]) {
+        const { id } = await createEvent(fields);
+        const reg = await addRegistration(id, 'offered', 10, { offer });
+        try {
+            assert.deepEqual(await confirmOffer({ registrationId: reg, userId: await userOf(reg) }), { ok: false, code: 'expired' });
+            assert.equal((await registrationOf(reg)).status, 'offered');
+        } finally {
+            await deleteDoc(doc(db, 'registrations', reg));
+        }
+    }
 });
 
 test('expired, not offered, foreign and missing offers are refused', async () => {

@@ -1,14 +1,20 @@
 /**
  * Markup helpers for the library components that need more than a class
- * name: avatar (image with initials fallback) and empty state. Styles:
+ * name: avatars, lists, forms and dialogs. Styles:
  * public/css/components.css; examples: styleguide (#debug).
  */
 import { escapeHtml } from './ui.js';
 
 const AVATAR_SIZES = ['sm', 'lg', 'xl'];
 const ICON_NAME = /^[a-z0-9-]+$/;
+const CHIP_TONES = ['success', 'warning', 'danger', 'info', 'accent'];
 // What can stand for a word: a letter, a digit or an emoji, never a bracket or dash
 const INITIAL = /[\p{L}\p{N}\p{Extended_Pictographic}]/u;
+
+/** A real hash link preserves Back, opening in a new tab and the router's editor guard. */
+export function backLink(route, label) {
+    return `<a class="btn btn-back" href="#${escapeHtml(route)}"><i class="bi bi-arrow-left" aria-hidden="true"></i>${escapeHtml(label)}</a>`;
+}
 
 /**
  * Initials of a display name.
@@ -59,4 +65,56 @@ export function emptyState({ icon = 'inbox', title, text = '', action = '' } = {
     const iconName = ICON_NAME.test(icon) ? icon : 'inbox';
     const textHtml = text ? `<p class="empty-state-text">${escapeHtml(String(text))}</p>` : '';
     return `<div class="empty-state"><div class="empty-state-icon"><i class="bi bi-${iconName}"></i></div><h3 class="empty-state-title">${escapeHtml(String(title ?? ''))}</h3>${textHtml}${action}</div>`;
+}
+
+/** Description or validation message, referenced by the field's aria-describedby. */
+export function fieldHint(id, text, { invalid = false } = {}) {
+    const classes = invalid ? 'invalid-feedback d-block' : 'form-text';
+    return `<div class="${classes}" id="${escapeHtml(id)}">${escapeHtml(text)}</div>`;
+}
+
+/** Link an error without replacing existing help or modifying the input value. */
+export function markFieldError(input, feedbackId, invalid) {
+    if (!input) return;
+    input.classList.toggle('is-invalid', invalid);
+    input.setAttribute('aria-invalid', String(invalid));
+    const ids = new Set((input.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean));
+    if (invalid) ids.add(feedbackId);
+    else ids.delete(feedbackId);
+    if (ids.size) input.setAttribute('aria-describedby', [...ids].join(' '));
+    else input.removeAttribute?.('aria-describedby');
+}
+
+/** Always include the status as text so the icon and colour are optional. */
+export function statusChip(text, { tone, icon } = {}) {
+    const variant = CHIP_TONES.includes(tone) ? ` chip-${tone}` : '';
+    const symbol = icon && ICON_NAME.test(icon) ? `<i class="bi bi-${icon}" aria-hidden="true"></i>` : '';
+    return `<span class="chip chip-sm${variant}">${symbol}${escapeHtml(text)}</span>`;
+}
+
+/** Announce loading once. The repeated placeholder cells carry no content. */
+export function tableSkeleton({ label, rows = 3, columns = 3 }) {
+    const cell = '<td><div class="skeleton skeleton-text"></div><div class="skeleton skeleton-text is-short"></div></td>';
+    const row = `<tr>${cell.repeat(columns)}<td class="data-table-actions"><div class="skeleton skeleton-chip"></div></td></tr>`;
+    return `<p class="text-secondary mb-0" role="status">${escapeHtml(label)}</p>
+        <table class="data-table" aria-hidden="true"><tbody>${row.repeat(rows)}</tbody></table>`;
+}
+
+/** Like emptyState, action is trusted button markup with a literal data-click. */
+export function loadError({ title, text = '', action }) {
+    return `<div class="load-error">
+        <div role="alert">
+            <h3><i class="bi bi-exclamation-triangle me-2" aria-hidden="true"></i>${escapeHtml(title)}</h3>
+            ${text ? `<p class="mb-0">${escapeHtml(text)}</p>` : ''}
+        </div>
+        ${action}
+    </div>`;
+}
+
+/** Bootstrap dismiss button first, followed by the caller's trusted action markup. */
+export function dialogFooter({ cancelLabel = 'Abbrechen', action }) {
+    return `<div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">${escapeHtml(cancelLabel)}</button>
+        ${action}
+    </div>`;
 }

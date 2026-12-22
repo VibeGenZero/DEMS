@@ -7,7 +7,9 @@
  * Everything a plugin gets is created here, so a later sandbox (an iframe
  * with a message bridge) can replace this file without touching plugins.
  */
+import { fetchPluginList, importClient } from './plugin-loader.js';
 import { registerActions } from './actions.js';
+import { setSurfacesEnabled } from './plugin-surfaces.js';
 import { avatar, emptyState } from './components.js';
 import { navigateTo, onRouteLeave } from './router.js';
 import { state } from './state.js';
@@ -17,6 +19,7 @@ import { showPasswordDialog } from './passwordDialog.js';
 import { createThemeUi, hideThemePreview } from './pluginTheme.js';
 import { openEventEditor } from '../admin/editor-page.js';
 import { relativeDay } from '../events/cards.js';
+import { watchLive } from './live-refresh.js';
 
 const PLUGIN_ID = /^[a-z][a-z0-9-]{2,31}$/;
 const ACTION_NAME = /^[A-Za-z][A-Za-z0-9]{0,39}$/;
@@ -36,7 +39,19 @@ const HELPERS = Object.freeze({
 const pages = new Map();
 /** @type {Map<string, { label: string, icon: string, access: string, badge: number }>} */
 const tabs = new Map();
-const stylesheets = new Set();
+const handlers = new Map();
+
+function bindPluginActions(id, enabled) {
+    for (const entry of handlers.get(id) || []) {
+        if (enabled && !entry.dispose) entry.dispose = registerActions(entry.map);
+        if (!enabled && entry.dispose) {
+            entry.dispose();
+            entry.dispose = null;
+        }
+    }
+}
+// A switch can be turned off in System while a client import is still pending.
+const disabledPages = new Set();
 let loading = null;
 // Plugin whose page is shown; its leave() runs when another plugin page or route replaces it
 let shownPluginId = null;
@@ -63,48 +78,33 @@ async function loadAll(importModule) {
         return;
     }
     const valid = entries.filter(entry => entry && PLUGIN_ID.test(entry.id));
-    // Imports run side by side and settle at once (a later one may fail while an earlier one
-    // is pending); mounting keeps the server's order (order of the tabs)
-    const imports = valid.map(entry => importClient(entry, importModule).then(module => ({ module }), error => ({ error })));
-    for (const [index, entry] of valid.entries()) {
-        const { module, error } = await imports[index];
-        if (error) reportFailure(entry, error);
-        else if (module) mountPluginModule(entry, module);
-    }
+    await mountClients(valid, importModule);
 }
 
-// The list of GET /api/plugins; null when it could not be fetched
-async function fetchPluginList() {
-    try {
-        const res = await fetch('/api/plugins');
-        if (!res.ok) return null;
-        const entries = await res.json();
-        return Array.isArray(entries) ? entries : null;
-    } catch (err) {
-        console.error('Plugins could not be listed:', err);
-        return null;
+async function mountClients(entries, importModule, attempt = 0) {
+    // Settle all parallel imports before mounting in one turn. A late import
+    // must not replace an already focused tab with a closed menu.
+    const user = state.currentUser;
+    const results = await Promise.allSettled(entries.map(entry => importClient(entry, importModule)));
+    if (user !== state.currentUser) return;
+    const interrupted = [];
+    for (const [index, entry] of entries.entries()) {
+        const { reason, status, value } = results[index];
+        if (disabledPages.has(entry.id)) continue;
+        if (status === 'rejected') {
+            if (window.navigator?.onLine === false && reason?.name === 'TypeError') interrupted.push(entry.id);
+            else reportFailure(entry, reason);
+        } else if (value) mountPluginModule(entry, value);
     }
-}
-
-// The client of a plugin, only from its own folder; null without one
-async function importClient(entry, importModule) {
-    const own = `/plugins/${entry.id}/`;
-    if (entry.css) {
-        if (!String(entry.css).startsWith(own)) throw new Error(`stylesheet outside ${own}`);
-        addStylesheet(entry.id, entry.css);
-    }
-    if (!entry.client) return null;
-    if (!String(entry.client).startsWith(own)) throw new Error(`client outside ${own}`);
-    return importModule(entry.client);
-}
-
-function addStylesheet(pluginId, href) {
-    if (stylesheets.has(pluginId)) return;
-    stylesheets.add(pluginId);
-    const link = document.createElement('link');
-    link.rel = 'stylesheet';
-    link.href = href;
-    document.querySelector('head').appendChild(link);
+    if (interrupted.length) window.addEventListener('online', async () => {
+        if (user !== state.currentUser) return;
+        // Re-check the current server allow-list. A failed module URL can be
+        // cached by the browser for the lifetime of the document.
+        const allowed = await fetchPluginList();
+        if (!allowed || user !== state.currentUser) return;
+        const retry = allowed.filter(item => interrupted.includes(item?.id) && !disabledPages.has(item.id));
+        await mountClients(retry, url => importModule(url + (url.includes('?') ? '&' : '?') + 'retry=' + (attempt + 1)), attempt + 1);
+    }, { once: true });
 }
 
 function reportFailure(entry, err) {
@@ -137,6 +137,8 @@ export function mountPluginModule(entry, module) {
 }
 
 function dropPlugin(pluginId) {
+    bindPluginActions(pluginId, false);
+    handlers.delete(pluginId);
     pages.delete(pluginId);
     if (removeTab(pluginId)) {
         placeNavMarker();
@@ -157,11 +159,34 @@ export function createPluginUi(entry) {
     const user = state.currentUser || {};
     const actionNames = new Set();
     const request = (method) => (path, body, options) => pluginRequest(id, method, path, body, options);
+    function requireGallery() {
+        if (!entry.official || id !== 'event-gallery' || !permissions.includes('media:upload')) {
+            throw new Error('Diese Funktion ist der offiziellen Galerie vorbehalten.');
+        }
+    }
+    const galleryApi = {
+        upload(path, file, { alt, audience }) {
+            requireGallery();
+            return pluginRequest(id, 'POST', path, file, {}, { alt, audience });
+        },
+        imageUrl(path) {
+            requireGallery();
+            if (typeof path !== 'string' || !/^\/images\/[A-Za-z0-9_-]+(?:\/preview)?$/.test(path)) {
+                throw new Error('Ungültiger Bildpfad.');
+            }
+            return '/api/plugins/' + id + path;
+        }
+    };
 
     return Object.freeze({
         plugin: Object.freeze({ id, name: String(entry.name || ''), version: String(entry.version || ''), official: entry.official === true }),
         user: Object.freeze({ id: user.id || '', name: user.displayName || user.username || '', avatar: user.avatar || '', isAdmin: user.isAdmin === true }),
-        addPage: (page) => addPage(id, page),
+        addPage(page) {
+            const nav = permissions.includes('ui:extend') && entry.navigation;
+            if (!nav) return addPage(id, page);
+            if (nav.pluginId !== id || nav.access !== page.access || page.tab) throw new Error('Das Navigationsziel passt nicht zur Plugin-Seite.');
+            return addPage(id, { ...page, tab: { label: nav.title, icon: nav.icon } });
+        },
         setTabBadge: (count) => setTabBadge(id, count),
         actions: Object.freeze({
             register(map) {
@@ -172,11 +197,22 @@ export function createPluginUi(entry) {
                     if (actionNames.has(name)) throw new Error(`Action "${name}" is registered twice`);
                     prefixed[`p:${id}:${name}`] = handler;
                 }
-                registerActions(prefixed);
+                if (!handlers.has(id)) handlers.set(id, []);
+                handlers.get(id).push({ map: prefixed, dispose: disabledPages.has(id) ? null : registerActions(prefixed) });
                 Object.keys(map).forEach(name => actionNames.add(name));
             }
         }),
-        api: Object.freeze({ get: request('GET'), post: request('POST'), put: request('PUT'), delete: request('DELETE') }),
+        api: Object.freeze({
+            get: request('GET'), post: request('POST'), put: request('PUT'), delete: request('DELETE'), ...galleryApi,
+            watch(path, { ready, revision, apply, status, denied }) {
+                if (typeof path !== 'string' || !path.startsWith('/') || UNSAFE_PATH.test(path)) throw new Error('Ungültiger Plugin-Pfad.');
+                if (shownPluginId !== id || !state.currentUser) throw new Error('Diese Seite ist nicht geöffnet.');
+                return watchLive('/api/plugins/' + id + path, {
+                    ready: () => shownPluginId === id && !disabledPages.has(id) && (!ready || ready()),
+                    revision, apply, status, denied
+                });
+            }
+        }),
         theme: createThemeUi(permissions),
         openEventEditor({ prefill = {}, ref } = {}) {
             if (!state.currentUser || !state.currentUser.isAdmin) throw new Error('openEventEditor is for admins only');
@@ -197,7 +233,7 @@ export function createPluginUi(entry) {
  *
  * @returns {Promise<*>} -> Parsed JSON; rejects with the German `error` of a failed answer.
  */
-function pluginRequest(id, method, path, body, reqOptions = {}) {
+function pluginRequest(id, method, path, body, reqOptions = {}, image = null) {
     if (typeof path !== 'string' || !path.startsWith('/') || UNSAFE_PATH.test(path)) throw new Error(`Invalid plugin path "${String(path)}"`);
     const needsPassword = Boolean(reqOptions && reqOptions.password === true);
     if (needsPassword && method === 'GET') throw new Error('password needs a mutating method');
@@ -211,7 +247,12 @@ function pluginRequest(id, method, path, body, reqOptions = {}) {
         }
         const headers = { 'X-CSRF-TOKEN': state.csrfToken };
         const options = { method, headers };
-        if (payload !== undefined && method !== 'GET') {
+        if (image) {
+            headers['Content-Type'] = payload.type;
+            headers['X-Media-Alt'] = encodeURIComponent(image.alt);
+            headers['X-Media-Audience'] = image.audience;
+            options.body = payload;
+        } else if (payload !== undefined && method !== 'GET') {
             headers['Content-Type'] = 'application/json';
             options.body = JSON.stringify(payload);
         }
@@ -235,12 +276,55 @@ function addPage(id, { access, title, render, leave, tab } = {}) {
         if (!tab || typeof tab.label !== 'string' || !tab.label.trim() || tab.label.length > TAB_LABEL_MAX) throw new Error(`tab.label needs 1 to ${TAB_LABEL_MAX} characters`);
         if (!TAB_ICON.test(tab.icon)) throw new Error('tab.icon must be a Bootstrap icon (bi-*)');
     }
-    pages.set(id, { access, title: title.trim(), render, leave: leave || null });
+    pages.set(id, { access, title: title.trim(), render, leave: leave || null, tab });
     const isAdmin = !!(state.currentUser && state.currentUser.isAdmin);
-    if (tab && (access === 'member' || isAdmin)) addTab(id, tab, access);
+    if (tab && state.currentUser && !disabledPages.has(id) && (access === 'member' || isAdmin)) addTab(id, tab, access);
 }
 
-// One plugin tab stands directly in the navbar; two or more bundle into the "Plugins" dropdown
+export function pluginTabVisible(id) {
+    const page = pages.get(id);
+    return Boolean(state.currentUser && page?.tab && tabs.has(id) && !disabledPages.has(id)
+        && (page.access === 'member' || state.currentUser.isAdmin));
+}
+
+async function loadNewNavigation(id) {
+    const user = state.currentUser;
+    if (!user || user.privacyRequired) return;
+    if (loading) await loading;
+    if (pages.has(id) || disabledPages.has(id)) return;
+    const entry = (await fetchPluginList())?.find(client => client.id === id && client.navigation);
+    if (!entry || state.currentUser !== user || disabledPages.has(id)) return;
+    try {
+        const module = await importClient(entry, url => import(url));
+        if (module && state.currentUser === user && !pages.has(id)) mountPluginModule(entry, module);
+    } catch (error) { reportFailure(entry, error); }
+}
+
+/** Reflect successful admin changes without registering a client twice. */
+export function setPluginPageEnabled(id, enabled, surfaces = []) {
+    setSurfacesEnabled(id, enabled);
+    bindPluginActions(id, enabled);
+    if (!enabled) {
+        disabledPages.add(id);
+        if (shownPluginId === id) {
+            leaveShownPage();
+            navigateTo('events');
+        }
+        if (removeTab(id)) {
+            placeNavMarker();
+            syncNavbarHeight();
+        }
+        return;
+    }
+    disabledPages.delete(id);
+    const page = pages.get(id);
+    if (!page && surfaces.some(row => row.kind === 'navigation')) void loadNewNavigation(id);
+    if (page?.tab && !tabs.has(id) && state.currentUser && (page.access === 'member' || state.currentUser.isAdmin)) {
+        addTab(id, page.tab, page.access);
+    }
+}
+
+// Plugin destinations join the shared navigation and command palette.
 function addTab(id, { label, icon }, access) {
     tabs.set(id, { label: label.trim(), icon, access, badge: 0 });
     renderPluginTabs();
@@ -254,45 +338,29 @@ function clearTabElements(ids) {
         document.getElementById(`nav-p-${id}-link`)?.remove();
         document.getElementById(`nav-p-${id}`)?.remove();
     }
-    document.getElementById('nav-plugins-badge')?.remove();
-    document.getElementById('nav-plugins-toggle')?.remove();
     document.getElementById('nav-plugins-menu')?.remove();
-    document.getElementById('nav-plugins-dropdown')?.remove();
+    document.getElementById('nav-plugins-group')?.remove();
+    applyBadgeValue(document.getElementById('nav-plugins-badge'), 0);
 }
 
-function renderSingleTab(id, { label, icon, access }) {
-    const before = document.getElementById(access === 'admin' ? 'nav-debug' : 'nav-admin');
-    if (!before) return;
-    const item = document.createElement('li');
-    item.className = 'nav-item';
-    item.id = `nav-p-${id}`;
-    const safeId = escapeHtml(id);
-    item.innerHTML = `<a class="nav-link" id="nav-p-${safeId}-link" href="#p/${safeId}" data-section="p-${safeId}-section">`
-        + `<i class="bi ${escapeHtml(icon)} me-1"></i>${escapeHtml(label)}`
-        + `<span class="badge rounded-pill text-bg-danger ms-1 is-hidden" id="nav-p-${safeId}-badge"></span></a>`;
-    before.insertAdjacentElement('beforebegin', item);
-}
-
-function renderDropdownTabs() {
-    const allAdmin = [...tabs.values()].every(tab => tab.access === 'admin');
-    const before = document.getElementById(allAdmin ? 'nav-debug' : 'nav-admin');
-    if (!before) return;
-    const itemsHtml = [...tabs.entries()].map(([id, { label, icon }]) => {
+// A flat group works in the desktop dropdown, the sidebar and the folded
+// phone header. Only the outer dropdown handles keyboard movement and Escape.
+function renderTabGroup() {
+    const destinations = document.getElementById('nav-destinations');
+    if (!destinations) return;
+    const items = [...tabs.entries()].map(([id, { label, icon }]) => {
         const safeId = escapeHtml(id);
-        const linkHtml = `<a class="dropdown-item" id="nav-p-${safeId}-link" href="#p/${safeId}" data-section="p-${safeId}-section">`
-            + `<i class="bi ${escapeHtml(icon)} me-2"></i>${escapeHtml(label)}`
-            + `<span class="badge rounded-pill text-bg-danger ms-2 is-hidden" id="nav-p-${safeId}-badge"></span></a>`;
+        const linkHtml = `<a class="nav-link dropdown-item" id="nav-p-${safeId}-link" href="#p/${safeId}" data-section="p-${safeId}-section">`
+            + `<i class="bi ${escapeHtml(icon)}" aria-hidden="true"></i>${escapeHtml(label)}`
+            + `<span class="badge rounded-pill text-bg-danger is-hidden" id="nav-p-${safeId}-badge"></span></a>`;
         return { id, linkHtml, liHtml: `<li id="nav-p-${safeId}">${linkHtml}</li>` };
     });
-    const dropdown = document.createElement('li');
-    dropdown.className = 'nav-item dropdown';
-    dropdown.id = 'nav-plugins-dropdown';
-    dropdown.innerHTML = `<a class="nav-link dropdown-toggle" id="nav-plugins-toggle" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">`
-        + `<i class="bi bi-puzzle me-1"></i>Plugins`
-        + `<span class="badge rounded-pill text-bg-danger ms-1 is-hidden" id="nav-plugins-badge"></span></a>`
-        + `<ul class="dropdown-menu" id="nav-plugins-menu">${itemsHtml.map(entry => entry.liHtml).join('')}</ul>`;
-    before.insertAdjacentElement('beforebegin', dropdown);
-    for (const { id, linkHtml } of itemsHtml) {
+    const group = document.createElement('li');
+    group.id = 'nav-plugins-group';
+    group.innerHTML = `<span class="nav-group-title">Erweiterungen</span>`
+        + `<ul class="list-unstyled mb-0" id="nav-plugins-menu">${items.map(entry => entry.liHtml).join('')}</ul>`;
+    destinations.insertAdjacentElement('afterend', group);
+    for (const { id, linkHtml } of items) {
         const li = document.getElementById(`nav-p-${id}`);
         if (li && !li.innerHTML) li.innerHTML = linkHtml;
     }
@@ -315,21 +383,22 @@ function syncTabBadges() {
 }
 
 function syncActivePluginTab() {
-    for (const id of tabs.keys()) {
-        document.getElementById(`nav-p-${id}-link`)?.classList.toggle('active', id === shownPluginId);
+    for (const [id, tab] of tabs) {
+        const link = document.getElementById(`nav-p-${id}-link`);
+        if (!link) continue;
+        link.title = tab.label;
+        link.querySelector('.bi')?.setAttribute('aria-hidden', 'true');
+        link.classList.toggle('active', id === shownPluginId);
+        if (id === shownPluginId) link.setAttribute('aria-current', 'page');
+        else link.removeAttribute?.('aria-current');
     }
-    const toggle = document.getElementById('nav-plugins-toggle');
-    if (toggle) toggle.classList.toggle('active', Boolean(shownPluginId && tabs.has(shownPluginId)));
 }
 
 function renderPluginTabs() {
+    const focused = document.activeElement?.closest?.('#nav-plugins-menu a')?.id;
     clearTabElements([...tabs.keys()]);
-    if (tabs.size === 1) {
-        const [[id, tab]] = [...tabs.entries()];
-        renderSingleTab(id, tab);
-    } else if (tabs.size >= 2) {
-        renderDropdownTabs();
-    }
+    if (tabs.size) renderTabGroup();
+    if (focused) (document.getElementById(focused) || document.getElementById('nav-more-toggle'))?.focus();
     syncTabBadges();
     syncActivePluginTab();
 }
@@ -346,8 +415,11 @@ function removeTab(id) {
 function setTabBadge(id, count) {
     const tab = tabs.get(id);
     if (!tab) return;
-    tab.badge = Math.max(0, Math.floor(Number(count) || 0));
+    const next = Math.max(0, Math.floor(Number(count) || 0));
+    if (tab.badge === next) return;
+    tab.badge = next;
     syncTabBadges();
+    placeNavMarker(false);
 }
 
 /**
@@ -356,6 +428,10 @@ function setTabBadge(id, count) {
  * @returns {void}
  */
 export function unloadPluginTabs() {
+    if (shownPluginId) leaveShownPage();
+    for (const id of handlers.keys()) bindPluginActions(id, false);
+    handlers.clear();
+    for (const item of document.querySelectorAll('[data-plugin-surface]')) item.remove();
     const ids = [...tabs.keys()];
     tabs.clear();
     clearTabElements(ids);
@@ -370,7 +446,6 @@ function leaveShownPage() {
     const page = pages.get(prevId);
     shownPluginId = null;
     if (prevId) document.getElementById(`nav-p-${prevId}-link`)?.classList.remove('active');
-    document.getElementById('nav-plugins-toggle')?.classList.remove('active');
     if (!page || !page.leave) return;
     try {
         page.leave();
@@ -396,7 +471,7 @@ export async function showPluginPage(pluginId, param = '') {
         if (!stillWanted(pluginId)) return;
     }
     const page = pages.get(pluginId);
-    if (!page || (page.access === 'admin' && !(state.currentUser && state.currentUser.isAdmin))) {
+    if (!page || disabledPages.has(pluginId) || (page.access === 'admin' && !(state.currentUser && state.currentUser.isAdmin))) {
         navigateTo('events');
         return;
     }

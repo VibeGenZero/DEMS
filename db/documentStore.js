@@ -12,6 +12,7 @@
  *   ready()                  create table/index if missing
  *   read(collection, id)     -> data object or undefined
  *   readAll(collection)      -> [{ id, data }] ordered by id (byte order)
+ *   snapshot()               -> all documents from one database snapshot, for offline recovery
  *   applyBatch(ops)          atomic; op = { type: 'set'|'update'|'delete', collection, id, data?, mustExist? }
  *   close()
  */
@@ -240,6 +241,14 @@ function createDocumentStore(storage) {
     where,
     orderBy,
     writeBatch,
+    async measureBytes() {
+      await ready();
+      return storage.measureBytes();
+    },
+    async readSnapshot() {
+      await ready();
+      return storage.snapshot();
+    },
     ready,
     close: () => storage.close(),
     storeName: storage.name

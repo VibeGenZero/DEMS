@@ -6,7 +6,7 @@
  * The lock is NOT reentrant -> code that already holds it must not call
  * withEventLock() for the same event again, it would wait for itself.
  */
-const chains = new Map();
+const { createKeyedLock } = require('./keyedLock');
 
 /**
  * Run `fn` once all earlier work for the same event has finished.
@@ -17,15 +17,6 @@ const chains = new Map();
  * @example
  * const result = await withEventLock(eventId, () => createRegistration(params));
  */
-function withEventLock(eventId, fn) {
-    const previous = chains.get(eventId) || Promise.resolve();
-    const result = previous.then(() => fn());
-    const tail = result.then(() => undefined, () => undefined);
-    chains.set(eventId, tail);
-    tail.then(() => {
-        if (chains.get(eventId) === tail) chains.delete(eventId);
-    });
-    return result;
-}
+const withEventLock = createKeyedLock();
 
 module.exports = { withEventLock };

@@ -204,7 +204,7 @@ test('routes: member 403; feature off 404; mock mode answers a patch with the ti
     const auditBefore = (await (await admin.request('/api/admin/audit-log?limit=500')).json()).data.length;
     const drafted = await admin.send('POST', '/api/admin/ai/event-draft', { message: 'Raidabend am Samstag', draft: { title: '', status: 'active' }, history: [] });
     assert.equal(drafted.status, 200);
-    assert.deepEqual(await drafted.json(), { patch: { title: 'Raidabend am Samstag' }, reply: 'Entwurf ist im Formular.', questions: [] });
+    assert.deepEqual(await drafted.json(), { patch: { title: 'Raidabend am Samstag' }, reply: 'Dein Vorschlag ist bereit.', questions: [] });
 
     const empty = await admin.send('POST', '/api/admin/ai/event-draft', { message: '' });
     assert.equal(empty.status, 400);

@@ -5,9 +5,15 @@
 .dev-panel-button {
   position: fixed;
   left: var(--space-16);
-  bottom: calc(var(--space-64) + var(--space-16));
+  bottom: calc(var(--space-64) + var(--space-16) + var(--mobile-nav-height));
   z-index: var(--z-sticky);
   box-shadow: var(--shadow-md);
+}
+
+@media (max-width: 575.98px) {
+  body:has(#event-assistant.is-open) .dev-panel-button {
+    display: none;
+  }
 }
 
 .dev-panel-dialog {

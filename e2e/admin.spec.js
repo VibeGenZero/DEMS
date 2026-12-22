@@ -65,7 +65,7 @@ test('the tabs sort the events by status', async ({ page }) => {
     expect(errors).toEqual([]);
 });
 
-test('search and sorting work on the loaded list', async ({ page }, testInfo) => {
+test('search and sorting work on the loaded list', async ({ page }) => {
     let listRequests = 0;
     page.on('request', request => { if (request.url().endsWith('/api/admin/all-events')) listRequests += 1; });
     await openAdmin(page);
@@ -80,15 +80,12 @@ test('search and sorting work on the loaded list', async ({ page }, testInfo) =>
     await expect(page.locator('#admin-events-search')).toHaveValue('');
     await expect(row(page, 'Community-Spieleabend')).toBeVisible();
 
-    // The heads are only reachable on the desktop; the phone keeps the default order
-    if (testInfo.project.name === 'desktop') {
-        const head = page.locator('#admin-events-table th', { hasText: 'Event' });
-        await head.locator('.data-table-sort').click();
-        await expect(head).toHaveAttribute('aria-sort', 'ascending');
-        await expect(rows(page).first()).toContainText('Community-Spieleabend');
-        await head.locator('.data-table-sort').click();
-        await expect(head).toHaveAttribute('aria-sort', 'descending');
-    }
+    const head = page.locator('#admin-events-table th', { hasText: 'Event' });
+    await head.locator('.data-table-sort').click();
+    await expect(head).toHaveAttribute('aria-sort', 'ascending');
+    await expect(rows(page).first()).toContainText('Community-Spieleabend');
+    await head.locator('.data-table-sort').click();
+    await expect(head).toHaveAttribute('aria-sort', 'descending');
     expect(listRequests).toBe(1);
 });
 
@@ -97,10 +94,13 @@ test('a series opens its dates', async ({ page }) => {
     const series = row(page, 'Wöchentliches Training');
     await expect(series).toContainText(/Serie · \d Termine/);
     await expect(page.locator('#admin-events-table tr.is-sub')).toHaveCount(0);
-    await series.locator('[data-click="toggleAdminSeries"]').click();
+    const button = series.locator('[data-click="toggleAdminSeries"]');
+    await button.press('Enter');
     await expect(page.locator('#admin-events-table tr.is-sub').first()).toContainText('Termin 1 von');
-    await page.locator('[data-click="toggleAdminSeries"]').click();
+    await expect(button).toBeFocused();
+    await page.keyboard.press('Space');
     await expect(page.locator('#admin-events-table tr.is-sub')).toHaveCount(0);
+    await expect(button).toBeFocused();
 });
 
 test('the menu opens above the rows and stays inside the window', async ({ page }) => {
@@ -505,8 +505,8 @@ test('the System page shows the configuration and the Discord guide', async ({ p
     await expect(page.locator('#system-panel-overview')).toBeVisible();
     await expect(page.locator('#system-panel-discord')).toBeHidden();
     await expect(page.locator('#system-status-list .system-status-row')).toHaveCount(3);
-    // Übersicht, Discord, Server, Sicherheit, KI, Plugins, Datenschutz
-    await expect(page.locator('#system-nav .settings-nav-item')).toHaveCount(7);
+    // Übersicht, Discord, Rollen, Server, Sicherheit, KI, Plugins, Datenschutz
+    await expect(page.locator('#system-nav .settings-nav-item')).toHaveCount(8);
 
     await page.click('#system-nav a[href="#system/discord"]');
     await expect(page).toHaveURL(/#system\/discord$/);

@@ -87,16 +87,33 @@ test('a taken port gives the German message and closes what was started', async 
 });
 
 test('a taken preview port closes the studio server again', async () => {
+  const { createStudioServer } = require('../scripts/studio/server');
   const blocker = net.createServer();
   await new Promise((r) => blocker.listen(0, '127.0.0.1', r));
   const previewTaken = blocker.address().port;
+  // Only the preview port should collide. Its neighbour may belong to a parallel test.
+  let studioServer, bound;
   try {
     await assert.rejects(
-      startStudio({ port: previewTaken - 1, repoRoot: REPO, env: {}, out: sink(), configDir: configDir(), openBrowser: () => {} }),
-      /ist belegt/,
+      startStudio({
+        port: previewTaken - 1, repoRoot: REPO, env: {}, out: sink(), configDir: configDir(), openBrowser: () => {},
+        _deps: {
+          createStudioServer(opts) {
+            studioServer = createStudioServer({ ...opts, port: 0 });
+            const listen = studioServer.listen;
+            studioServer.listen = async () => { await listen(); bound = studioServer.address(); };
+            return studioServer;
+          },
+        },
+      }),
+      { message: `Port ${previewTaken} ist belegt. Starte mit --port <anderer Port>.` },
     );
-    assert.equal(await canConnect(previewTaken - 1), false);
-  } finally { await new Promise((r) => blocker.close(r)); }
+    assert.ok(bound?.port, 'the studio was listening before the preview failed');
+    assert.equal(studioServer.address(), null);
+  } finally {
+    if (studioServer?.address()) await studioServer.close();
+    await new Promise((r) => blocker.close(r));
+  }
 });
 
 test('NODE_ENV=production is refused', async () => {

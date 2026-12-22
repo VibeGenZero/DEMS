@@ -27,6 +27,8 @@ const REQUIRED = [
     '--font-body', '--font-logo',
     '--font-size-xs', '--font-size-sm', '--font-size-md', '--font-size-lg', '--font-size-xl', '--font-size-2xl', '--font-size-3xl', '--font-size-4xl', '--font-size-display', '--font-size-logo',
     '--space-4', '--space-8', '--space-12', '--space-16', '--space-24', '--space-32', '--space-48', '--space-64',
+    '--density-panel-padding', '--density-row-padding', '--density-line-height', '--density-control-height',
+    '--density-field-padding', '--density-control-padding', '--focus-width', '--focus-offset',
     '--radius-sm', '--radius', '--radius-lg', '--radius-pill',
     '--z-dropdown', '--z-sticky', '--z-nav', '--z-banner', '--z-dialog', '--z-toast', '--z-overlay',
     '--shadow-sm', '--shadow-md', '--shadow-lg', '--shadow-glow', '--shadow-ring',

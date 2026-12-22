@@ -65,6 +65,20 @@ test('a member who left the server keeps no roles and no admin right', async () 
     assert.deepEqual(user.roles, []);
 });
 
+test('a session distinguishes a former member from a roleless member across outages and rejoining', async () => {
+    let membership = { isMember: false, roleIds: [] };
+    const { run } = setup(() => membership);
+    const user = await run({ ...admin(), isMember: true }, LOGIN + 6 * MINUTE);
+    assert.equal(user.isMember, false);
+    membership = null;
+    await run(user, LOGIN + 12 * MINUTE);
+    assert.equal(user.isMember, false);
+    membership = { isMember: true, roleIds: [] };
+    await run(user, LOGIN + 14 * MINUTE);
+    assert.equal(user.isMember, true);
+    assert.deepEqual(user.roles, []);
+});
+
 test('sessions from before this check are checked on their next request', async () => {
     const { run, calls } = setup(() => ({ isMember: true, roleIds: [MEMBER_ROLE] }));
     const { rolesCheckedAt, ...legacy } = admin();

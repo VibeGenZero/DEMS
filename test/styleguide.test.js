@@ -5,7 +5,7 @@ const path = require('path');
 const { loadFrontendApp, frontendSources, REPO_ROOT } = require('./helpers');
 
 const INDEX_HTML = fs.readFileSync(path.join(REPO_ROOT, 'public', 'index.html'), 'utf8');
-const BLOCKS = ['button', 'card', 'chip', 'tabs', 'dialog', 'toast', 'empty-state', 'skeleton', 'avatar', 'date-tile', 'capacity', 'data-table', 'menu', 'settings-nav', 'assistant', 'helpers'];
+const BLOCKS = ['density', 'button', 'card', 'chip', 'tabs', 'dialog', 'toast', 'empty-state', 'skeleton', 'feedback', 'avatar', 'date-tile', 'capacity', 'data-table', 'menu', 'settings-nav', 'assistant', 'helpers'];
 
 test('the styleguide renders one block per component, in the order of the library', async () => {
     const { app } = await loadFrontendApp({});
@@ -59,7 +59,7 @@ test('the styleguide lists the tokens of every rule in tokens.css once', async (
     const sheets = [
         { href: 'http://localhost/vendor/bootstrap/bootstrap.min.css', cssRules: [{ selectorText: ':root', style: ['--bs-body-bg'] }] },
         {
-            href: 'http://localhost/css/tokens.css?v=3',
+            href: 'http://localhost/css/tokens.css?v=4',
             cssRules: [
                 { selectorText: ':root', style: ['--font-body', '--discord'] },
                 { selectorText: ':root.is-theme-switching', style: ['--duration-fast'] },

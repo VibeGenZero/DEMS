@@ -8,6 +8,7 @@ import { loadAdminEvents, loadAdminStats, switchAdminTab } from './dashboard.js'
 import { registerActions } from '../core/actions.js';
 import { applyStyleData, escapeHtml, hexColor, showConfirmDialog, showToast } from '../core/ui.js';
 import { DISCORD_MODAL_MAX_FIELDS } from '../events/registration-form.js';
+import { editorialTools } from './editorial.js';
 
 // Toast after a status change, by the status the event has now
 const STATUS_TOASTS = {
@@ -152,6 +153,7 @@ export async function announceEvent(eventId) {
     // Open the announce modal instead of a simple confirm
     document.getElementById('announce-event-id').value = eventId;
     document.getElementById('announce-text').value = '';
+    document.getElementById('announce-assistant').innerHTML = editorialTools('announcement', eventId);
     document.getElementById('announce-everyone').checked = false;
 
     // Show which buttons Discord will get for this event

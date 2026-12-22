@@ -5,7 +5,7 @@
  */
 import { state } from '../core/state.js';
 import { registerActions } from '../core/actions.js';
-import { showToast, toggleElement } from '../core/ui.js';
+import { bannerSource, showToast, toggleElement } from '../core/ui.js';
 
 export const BANNER_MAX_BYTES = 5 * 1024 * 1024;
 export const BANNER_FILE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
@@ -30,7 +30,7 @@ export function bannerFileProblem(file) {
 export function updateBannerPreview() {
     const url = document.getElementById('event-banner-url').value.trim();
     const img = document.getElementById('banner-preview');
-    img.src = url;
+    img.src = bannerSource(url);
     toggleElement(document.getElementById('banner-preview-container'), Boolean(url));
     toggleElement(document.getElementById('event-banner-clear'), Boolean(url));
 }

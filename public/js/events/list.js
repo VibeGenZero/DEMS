@@ -7,10 +7,14 @@ import { registerActions } from '../core/actions.js';
 import { emptyState } from '../core/components.js';
 import { animateFromTo, growMeters } from '../core/motion.js';
 import { state } from '../core/state.js';
-import { escapeHtml, showElement } from '../core/ui.js';
+import { watchLive } from '../core/live-refresh.js';
+import { escapeHtml, showElement, toggleElement } from '../core/ui.js';
 import { forgetCalendarEvents, showCalendar } from './calendar.js';
-import { renderEventCard, renderEventCardSkeletons } from './cards.js';
+import { renderCardFacts, renderEventCard, renderEventCardSkeletons } from './cards.js';
+import { fetchEventPages } from './event-pages.js';
+import { EVENT_VIEWS, matchingEvents, readEventPreferences, rememberEventView, selectEventFilter, changeEventFilter } from './filters.js';
 import { filterOverview } from './overview-motion.js';
+import { clearMiniPage } from '../pages/minipage.js';
 
 export const UPCOMING_EVENTS_URL = '/api/events?upcoming=1&limit=100';
 
@@ -24,17 +28,25 @@ export let activeCategory = '';
 
 export let currentView = 'grid';
 
-/**
- * Events that match the chosen category and the search text.
- *
- * @param {Array<Object>} events -> Upcoming events.
- * @param {Object} [filter] -> `{ category, search }`; empty values match everything.
- * @returns {Array<Object>} -> Matching events in their order; the search looks at title, description and category, case-insensitive.
- */
-export function filterEvents(events, { category = '', search = '' } = {}) {
-    const needle = search.trim().toLowerCase();
-    return events.filter(event => (!category || event.category === category)
-        && (!needle || [event.title, event.description, event.category].some(text => String(text ?? '').toLowerCase().includes(needle))));
+let owner;
+let timeZone;
+let limited = false;
+let loadSequence = 0;
+const field = id => document.getElementById('events-' + id);
+
+export function filterEvents(events, filter, now) {
+    return matchingEvents(events, filter, now, timeZone);
+}
+
+function readFilters() {
+    return { search: field('search').value.trim(), category: activeCategory, from: field('from').value,
+        to: field('to').value, free: Boolean(field('free').checked), mine: Boolean(field('mine').checked) };
+}
+
+function fillFilters(filter) {
+    activeCategory = filter.category;
+    for (const id of ['from', 'to', 'search']) field(id).value = filter[id];
+    for (const id of ['free', 'mine']) field(id).checked = filter[id];
 }
 
 /**
@@ -46,19 +58,12 @@ export function filterEvents(events, { category = '', search = '' } = {}) {
 export function categoryCounts(events) {
     const counts = new Map();
     for (const event of events) {
-        if (event.category) counts.set(event.category, (counts.get(event.category) || 0) + 1);
+        const dates = event.seriesDates?.length ? event.seriesDates : [event];
+        for (const category of new Set(dates.map(date => date.category ?? event.category))) {
+            if (category) counts.set(category, (counts.get(category) || 0) + 1);
+        }
     }
     return [...counts].map(([name, count]) => ({ name, count })).sort((a, b) => a.name.localeCompare(b.name, 'de'));
-}
-
-function searchText() {
-    return document.getElementById('events-search')?.value?.trim() || '';
-}
-
-// Search and category for the calendar, which filters its own (all) events
-function currentFilter() {
-    const filter = { category: activeCategory, search: searchText() };
-    return (events) => filterEvents(events, filter);
 }
 
 function renderCategoryBar() {
@@ -70,7 +75,7 @@ function renderCategoryBar() {
         bar.innerHTML = '';
         return;
     }
-    const chip = (value, label, count) => `<button type="button" class="chip${activeCategory === value ? ' active' : ''}" data-click="filterByCategory" data-category="${escapeHtml(value)}">${escapeHtml(label)} <span class="chip-count">${count}</span></button>`;
+    const chip = (value, label, count) => `<button type="button" class="chip${activeCategory === value ? ' active' : ''}" data-click="filterByCategory" data-category="${escapeHtml(value)}" aria-pressed="${activeCategory === value}">${escapeHtml(label)} <span class="chip-count">${count}</span></button>`;
     bar.innerHTML = [chip('', 'Alle', upcomingEvents.length), ...counts.map(entry => chip(entry.name, entry.name, entry.count))].join('');
 }
 
@@ -95,17 +100,24 @@ export function renderOverview(now = new Date()) {
     const grid = document.getElementById('events-grid');
     const empty = document.getElementById('events-empty');
     renderCategoryBar();
+    const filter = readFilters();
+    const count = Object.values(filter).filter(Boolean).length;
+    const badge = document.getElementById('event-filter-count');
+    badge.textContent = String(count);
+    toggleElement(badge, count > 0);
+    toggleElement(document.getElementById('event-filter-limit'), limited);
+    rememberEventView(currentView, filter);
     if (currentView === 'calendar') {
         // The empty state belongs to the cards; the calendar shows an empty month instead
         empty.style.display = 'none';
-        return showCalendar(currentFilter());
+        return showCalendar(events => filterEvents(events, filter, now), filter.from || filter.to);
     }
-    const visible = filterEvents(upcomingEvents, { category: activeCategory, search: searchText() });
+    const visible = filterEvents(upcomingEvents, filter, now);
     if (visible.length === 0) {
         grid.innerHTML = '';
         empty.innerHTML = upcomingEvents.length === 0
             ? emptyState({ icon: 'calendar-x', title: 'Keine anstehenden Events', text: 'Sobald ein Event geplant ist, erscheint es hier.' })
-            : emptyState({ icon: 'search', title: 'Keine Treffer', text: 'Kein anstehendes Event passt zu Suche und Kategorie.', action: RESET_BUTTON });
+            : emptyState({ icon: 'search', title: 'Keine Treffer', text: 'Kein anstehendes Event passt zu diesen Filtern.', action: RESET_BUTTON });
         empty.style.display = 'block';
         return;
     }
@@ -142,7 +154,18 @@ function showLoadError(status) {
  */
 export async function showEventsSection() {
     document.getElementById('events-section').style.display = 'block';
+    const sequence = ++loadSequence;
+    const hash = window.location.hash;
+    const userId = state.currentUser?.id || null;
+    if (owner !== userId) {
+        owner = userId;
+        upcomingEvents = [];
+        const prefs = readEventPreferences(owner);
+        fillFilters(prefs.filter);
+        setView(prefs.view);
+    }
     forgetCalendarEvents();
+    toggleElement(field('manage'), false);
     document.getElementById('events-empty').style.display = 'none';
     // Coming back: the known cards at once, so a flying card can land; fresh data follows
     const cached = upcomingEvents.length > 0;
@@ -155,17 +178,17 @@ export async function showEventsSection() {
 
     let fresh;
     try {
-        const res = await fetch(UPCOMING_EVENTS_URL);
-        if (!res.ok) {
-            showLoadError(res.status);
-            return;
-        }
-        const result = await res.json();
-        if (!Array.isArray(result.data)) throw new Error('Ungültige API-Antwort');
+        const result = await fetchEventPages(UPCOMING_EVENTS_URL);
+        if (sequence !== loadSequence) return;
         fresh = result.data;
-    } catch (err) {
-        console.error('Error loading events:', err);
-        showLoadError(0);
+        timeZone = result.timeZone;
+        toggleElement(field('manage'), result.canManage);
+        limited = result.limited;
+        toggleElement(document.getElementById('event-filter-limit'), limited);
+    } catch (error) {
+        if (sequence !== loadSequence) return;
+        if (error.status === 401) clearMiniPage();
+        showLoadError(error.status || 0);
         return;
     }
 
@@ -173,6 +196,50 @@ export async function showEventsSection() {
     upcomingEvents = fresh;
     if (!cached || changed) await renderOverview();
     if (!cached) revealCards();
+    if (hash !== window.location.hash || sequence !== loadSequence || !userId) return;
+    field('live-notice').textContent = '';
+    watchLive('/api/events/live', {
+        revision: () => loadSequence,
+        ready: () => currentView !== 'calendar' && state.currentUser?.id === userId,
+        status: message => { field('live-notice').textContent = message; },
+        apply: refreshCardFacts
+    });
+}
+
+function refreshCardFacts({ events }) {
+    const rows = new Map(events.map(row => [row.id, row]));
+    const changed = new Set();
+    const update = event => {
+        const row = rows.get(event.id);
+        if (!row) return false;
+        const previous = JSON.stringify([event.places, event.slotSummary, event.myStatus, event.registrationClosed]);
+        Object.assign(event, row);
+        return previous !== JSON.stringify([row.places, row.slotSummary, row.myStatus, row.registrationClosed]);
+    };
+    for (const event of upcomingEvents) {
+        let dirty = update(event);
+        for (const date of event.seriesDates || []) if (update(date)) dirty = true;
+        // A filter can display any date as the representative, with a different series count.
+        if (dirty) changed.add(event.seriesId || event.id);
+    }
+    const now = new Date();
+    const filter = readFilters();
+    const visible = filterEvents(upcomingEvents, filter, now);
+    const cards = [...document.querySelectorAll('#events-grid .event-card[data-event-id]')];
+    if (visible.length !== cards.length || visible.some((row, i) => row.id !== cards[i].dataset.eventId)) {
+        const focusId = document.activeElement?.dataset.eventId;
+        renderOverview(now);
+        if (focusId) {
+            const links = [...document.querySelectorAll('#events-grid .event-card[data-event-id]')];
+            (links.find(el => el.dataset.eventId === focusId) || field('search')).focus({ preventScroll: true });
+        }
+        return;
+    }
+    visible.forEach((event, index) => {
+        if (changed.has(event.seriesId || event.id)) {
+            cards[index].querySelector('.event-card-facts').innerHTML = renderCardFacts(event, now);
+        }
+    });
 }
 
 /**
@@ -189,48 +256,31 @@ export function filterByCategory(category) {
 // A new filter in the card view lets the cards glide; the calendar just redraws
 function applyFilter() {
     const grid = document.getElementById('events-grid');
-    if (currentView !== 'grid' || !grid) return renderOverview();
-    const nextIds = filterEvents(upcomingEvents, { category: activeCategory, search: searchText() }).map(event => String(event.id ?? ''));
+    if (currentView === 'calendar' || !grid) return renderOverview();
+    const nextIds = filterEvents(upcomingEvents, readFilters()).map(event => String(event.id ?? ''));
     filterOverview(grid, nextIds, () => renderOverview());
 }
 
-/**
- * Clear search and category.
- *
- * @returns {Promise<void>|void} -> See renderOverview().
- */
 export function resetEventFilters() {
-    activeCategory = '';
-    const search = document.getElementById('events-search');
-    if (search) search.value = '';
+    fillFilters(selectEventFilter(''));
+    field('search').focus({ preventScroll: true });
     return applyFilter();
 }
 
-/**
- * Switch between cards and calendar.
- *
- * @param {string} view -> "grid" or "calendar".
- * @returns {Promise<void>} -> Resolves once the calendar is rendered.
- */
-export async function switchView(view) {
-    currentView = view;
-    const gridBtn = document.getElementById('view-grid-btn');
-    const calBtn = document.getElementById('view-calendar-btn');
-    const grid = document.getElementById('events-grid');
-    const calendar = document.getElementById('events-calendar');
-
-    if (view === 'grid') {
-        gridBtn.classList.add('active');
-        calBtn.classList.remove('active');
-        showElement(grid);
-        calendar.style.display = 'none';
-    } else {
-        gridBtn.classList.remove('active');
-        calBtn.classList.add('active');
-        grid.style.display = 'none';
-        showElement(calendar);
+function setView(view) {
+    currentView = EVENT_VIEWS.includes(view) ? view : 'grid';
+    for (const name of EVENT_VIEWS) {
+        const button = document.getElementById('view-' + name + '-btn');
+        button.classList.toggle('active', name === currentView);
+        button.setAttribute('aria-pressed', String(name === currentView));
     }
-    // Cards or calendar with the current search and category
+    field('grid').classList.toggle('is-list', currentView === 'list');
+    toggleElement(field('grid'), currentView !== 'calendar');
+    toggleElement(field('calendar'), currentView === 'calendar');
+}
+
+export async function switchView(view) {
+    setView(view);
     await renderOverview();
 }
 
@@ -238,6 +288,10 @@ registerActions({
     showEventsSection: () => showEventsSection(),
     filterByCategory: (el) => filterByCategory(el.dataset.category),
     searchEvents: () => applyFilter(),
+    chooseEventFilter: el => { fillFilters(selectEventFilter(el.value)); return applyFilter(); },
+    saveEventFilter: () => changeEventFilter('save', readFilters()),
+    renameEventFilter: () => changeEventFilter('rename', readFilters()),
+    deleteEventFilter: () => changeEventFilter('delete', readFilters()),
     resetEventFilters: () => resetEventFilters(),
     switchView: (el) => switchView(el.dataset.view)
 });

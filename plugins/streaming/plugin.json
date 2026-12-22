@@ -1,0 +1,11 @@
+{
+    "id": "streaming",
+    "name": "Livestreams",
+    "description": "Freigegebene Twitch-Kanäle mit Direktlink und freiwilligen Hinweisen zum Start einer Übertragung. Ohne eingebetteten Player.",
+    "version": "1.0.0",
+    "sdk": 1.4,
+    "author": "DEMS",
+    "server": "server.js",
+    "client": "client.js",
+    "permissions": ["network", "streams:read", "ui:extend", "notifications:send", "clock:tick"]
+}

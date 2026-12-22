@@ -3,7 +3,7 @@ id: event-lifecycle
 title: Event lifecycle — status, series, check-in
 type: concept
 tags: [events, status, draft, archive, auto-archive, ended, cancel, series, recurring, checkin, duplicate, plugin-hooks]
-sources: [routes/admin.js, plugin-sdk/coreHooks.js, plugin-sdk/hooks.js, bot/scheduledEvents.js, routes/events.js, public/js/admin/event-actions.js, public/js/admin/wizard.js, public/js/admin/wizard-notify.js, utils/eventArchive.js, utils/eventCleanup.js, utils/adminActions.js, bot/adminCommands.js, utils/eventListing.js, utils/eventChangeNotice.js, utils/checkin.js, bot/checkin.js]
+sources: [routes/admin.js, plugin-sdk/coreHooks.js, plugin-sdk/hooks.js, bot/scheduledEvents.js, routes/events.js, public/js/admin/event-actions.js, public/js/admin/wizard.js, public/js/admin/wizard-notify.js, utils/eventArchive.js, utils/eventCleanup.js, utils/adminActions.js, bot/adminCommands.js, utils/eventListing.js, utils/eventChangeNotice.js, utils/checkin.js, bot/checkin.js, utils/siteLive.js, utils/siteSignals.js]
 depends_on: [data-model]
 see_also: [routes-admin, reminders-presence, registration-flow]
 ---
@@ -33,6 +33,8 @@ The admin table names these actions by what they do (`admin/event-rows.js` decid
 Visibility: `GET /api/events` returns only `active` (admins may pass `?status=`); `GET /api/admin/all-events` returns everything.
 
 ## Plugin hooks
+
+For a Spielersuche handoff the creation routes validate the live source or a recent closed source and serialize saves on its reference. Taking over a submitted proposal uses the same reference lock. An existing event with either origin blocks a duplicate. Opening or dismissing an editor writes no registration or event.
 
 Each lifecycle write emits plugin hooks after the write (`plugin-sdk/coreHooks.js` wraps `emitHook` / `emitEventStatusChange` of `plugin-sdk/hooks.js`; errors are logged, never answered). Payload events have the public shape plus `origin` (`toPluginEvent`, never `checkinCode`).
 
@@ -84,6 +86,16 @@ A new event counts as coming from `draft`, a stored event without status as `act
 - Public list shows one card per series (next upcoming instance + `seriesDates[]`); detail page lists all dates via `GET /api/events/series/:seriesId`.
 - `DELETE /api/admin/events/series/:seriesId` removes all instances.
 
+## Scheduled draft release
+
+`utils/eventPublication.js` checks due plans after bot initialization and every 15 seconds. Each date is read again under its event lock. A draft can still go live after downtime if the start is in the future and all required fields pass validation. `publishDraftLocked` writes the active status and delivery marker together. A Discord failure leaves the event visible. An interrupted or uncertain send requires manual review and is never retried automatically. Manual activation or cancellation clears pending execution. A new series only schedules its first date.
+
+## Program and attendance
+
+The optional program is independent of the stored status. Only a dated active event enters the derived live phase. Before the start the phase is registration, then preparation from an earlier deadline. At each point boundary the next point takes over. The end is exclusive and uses the ordinary two-hour fallback. Both the browser and the Discord announcement use the dates in `programTimeline`. Cancelled, draft or archived events have a static phase.
+
+QR scans use the normal event link plus a temporary fragment. The two-minute reference expires at the event end at the latest. Replacement, revocation, a new manual code and restart invalidate it. It grants no attendance by itself. A signed-in member confirms a running, enabled event in a separate request. QR, code and Discord share the event lock for hosts and guests.
+
 ## Check-in
 
 1. Admin: `POST /api/admin/events/:id/generate-checkin` → `checkinCode` (6 digits) + `checkinEnabled: true`; `GET .../checkin-stats` shows `{ total, checkedIn, code }`.
@@ -99,3 +111,7 @@ Dates are stored as ISO strings; the wizard uses Flatpickr (German locale). Bot 
 ## Gotchas
 
 - `draft` and `archived` events do not exist for non-admins: every `/api/events/:id…` route answers 404, series answers leave them out (`isEventVisibleTo`); `cancelled` events stay readable by id — see [security](security.md).
+
+## MiniPage event promotion
+
+The wizard separately opts the occurrence into a public preview with `sitePreview.enabled`. New events, old records without this key and duplicates default to no promotion. The optional text has a 320-character limit. `includeBanner` only permits an uploaded local banner. The event's description, participants, Discord configuration, roles and check-in details are never copied. Group edits support the shared preview fields of future dates. Each occurrence still needs active status and a valid time. The [live blocks](../modules/site-editor.md#live-sources) respond to approval changes, status changes, deletion and expiry.

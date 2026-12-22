@@ -1,7 +1,7 @@
 /**
  * Small CSS reader for the stylesheet guard tests (designTokens.test.js,
  * cssRules.test.js). No parser dependency: the project stylesheets only use
- * plain rules, @media and @keyframes.
+ * plain rules, media and container queries, support checks and keyframes.
  */
 const fs = require('fs');
 const path = require('path');
@@ -9,7 +9,7 @@ const { REPO_ROOT } = require('./helpers');
 
 const CSS_DIR = path.join(REPO_ROOT, 'public', 'css');
 // At-rules that contain rules; everything else with a block is a rule itself
-const NESTING_AT_RULE = /^@(media|supports|keyframes|-webkit-keyframes)\b/;
+const NESTING_AT_RULE = /^@(media|container|supports|keyframes|-webkit-keyframes)\b/;
 
 /**
  * Read a project stylesheet.

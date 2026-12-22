@@ -28,6 +28,11 @@ function parseDate(value) {
     return Number.isNaN(date.getTime()) ? null : date;
 }
 
+/** Explicit privacy flags on legacy or imported events override discovery and preview settings. */
+function isHiddenEvent(event) {
+    return Boolean(event?.private || event?.isPrivate || event?.hidden || event?.visibility === 'private');
+}
+
 /**
  * End of an event.
  *
@@ -129,4 +134,17 @@ function keepThreadClosedFlag(oldEvent, times, now = new Date()) {
     return oldEvent.discordThreadClosed === true && isEventOver(times, now);
 }
 
-module.exports = { DEFAULT_DURATION_MS, parseDate, eventEndTime, isEventOver, isRegistrationClosed, isUnregisterClosed, keepDeadlineRefreshFlag, keepThreadClosedFlag, REGISTRATION_CLOSED_MESSAGE, UNREGISTER_CLOSED_MESSAGE, pickSeriesRepresentative, myRegistrationStatus };
+/** Half-open intervals: back-to-back bookings are fine. Never block registration. */
+function eventConflicts(target, entries) {
+    const start = parseDate(target.startDate);
+    const end = eventEndTime(target);
+    if (!start || end <= start) return [];
+    return entries.filter(entry => {
+        if (entry.id === target.id || entry.myStatus !== 'accepted') return false;
+        const other = parseDate(entry.startDate);
+        const until = eventEndTime(entry);
+        return other && until > other && other < end && until > start;
+    });
+}
+
+module.exports = { isHiddenEvent, eventConflicts, DEFAULT_DURATION_MS, parseDate, eventEndTime, isEventOver, isRegistrationClosed, isUnregisterClosed, keepDeadlineRefreshFlag, keepThreadClosedFlag, REGISTRATION_CLOSED_MESSAGE, UNREGISTER_CLOSED_MESSAGE, pickSeriesRepresentative, myRegistrationStatus };

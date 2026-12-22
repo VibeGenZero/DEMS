@@ -325,7 +325,8 @@ test('/register and /unregister carry German names for German clients', () => {
 
     // polls is B-12 (test/infoCommands.test.js), ask the event assistant (test/askCommand.test.js; on in mock mode),
     // event and poll the admin commands of B-13 (test/adminCommands.test.js)
-    assert.deepEqual(Object.keys(commands), ['events', 'register', 'unregister', 'my-events', 'polls', 'ask', 'event', 'poll']);
+    assert.deepEqual(Object.keys(commands), ['events', 'register', 'unregister', 'my-events', 'approvals', 'polls', 'ask', 'event', 'poll']);
+    assert.equal(commands.approvals.name_localizations.de, 'freigaben');
     assert.equal(commands['my-events'].name_localizations.de, 'meine-events');
     assert.equal(commands['my-events'].description_localizations.de, 'Zeigt deine kommenden Anmeldungen');
     assert.equal(commands.register.name_localizations.de, 'anmelden');
@@ -362,6 +363,21 @@ test('the /unregister autocomplete offers only events the user is registered for
     assert.deepEqual(interaction.calls, [['respond', [{ name: 'Abmelde-Abend', value: 'int-ac-mine' }]]]);
 });
 
+test('a guest who lost a compound requirement releases the reservation on confirmation', async () => {
+    await setDoc(doc(db, 'events', 'int-guest-gated'), {
+        title: 'Abend', status: 'active', requirements: { attended: ['missing-event'] }, maxParticipants: 2
+    });
+    await seedRegistration('int-gated-host', 'int-guest-gated', 'int-host', {
+        status: 'accepted', pendingGuests: [{ userId: 'int-guest', status: 'pending' }]
+    });
+    const interaction = createFakeInteraction({ kind: 'button', customId: 'guest_accept:int-gated-host:int-guest', userId: 'int-guest' });
+    await dispatchInteraction(bot.client, interaction);
+    assert.match(interaction.calls[0][1].content, /Teilnahme/);
+    const row = (await getDoc(doc(db, 'registrations', 'int-gated-host'))).data();
+    assert.deepEqual(row.guests, []);
+    assert.deepEqual(row.pendingGuests, []);
+});
+
 test('an accepted guest invitation adds the guest and answers in place', async () => {
     await setDoc(doc(db, 'events', 'int-guest-yes'), { title: 'Gast-Abend', status: 'active', approvalMode: 'instant', maxParticipants: 4 });
     await seedRegistration('int-guest-yes-host', 'int-guest-yes', 'int-host-2', {
@@ -378,6 +394,9 @@ test('an accepted guest invitation adds the guest and answers in place', async (
     const registration = (await getDoc(doc(db, 'registrations', 'int-guest-yes-host'))).data();
     assert.deepEqual(registration.guests, ['int-guest-2']);
     assert.equal(registration.pendingGuests[0].status, 'accepted');
+    const again = createFakeInteraction({ kind: 'button', customId: 'guest_accept:int-guest-yes-host:int-guest-2', userId: 'int-guest-2' });
+    await dispatchInteraction(bot.client, again);
+    assert.match(again.calls[0][1].content, /bereits bearbeitet/);
 });
 
 test('a guest button pressed by somebody else is refused', async () => {

@@ -73,7 +73,7 @@ function unsyncedLine(badge, escapeHtml) {
  * @param {object[]} badges -> `GET /badges` entries.
  * @param {{ roles: object[] }} meta -> `GET /meta`.
  * @param {object} helpers -> `ui.helpers`.
- * @param {Object<string, string>} [details] -> Extra HTML below a card by badge id (holders, award search).
+ * @param {Object<string, {kind: string, html: string}>} [details] -> Extra HTML below a card by badge id (holders, award search).
  * @returns {string}
  */
 export function renderBadgeCards(badges, meta, helpers, details = {}) {
@@ -84,7 +84,8 @@ export function renderBadgeCards(badges, meta, helpers, details = {}) {
     return badges.map(badge => {
         const id = escapeHtml(badge.id);
         const description = badge.description ? `<p class="bd-description text-secondary mb-0">${escapeHtml(badge.description)}</p>` : '';
-        const detail = details[badge.id] ? `<div class="bd-detail">${details[badge.id]}</div>` : '';
+        const detail = details[badge.id];
+        const disclosure = kind => `id="bd-${kind}-${id}" aria-controls="bd-detail-${id}" aria-expanded="${detail?.kind === kind}"`;
         return `<article class="glass-card bd-card">
             <div class="bd-card-main">
                 <span class="bd-icon"${colorAttr(badge.color, escapeHtml)}><i class="bi ${iconClass(badge.icon)}" aria-hidden="true"></i></span>
@@ -100,12 +101,12 @@ export function renderBadgeCards(badges, meta, helpers, details = {}) {
                 </div>
             </div>
             <div class="bd-actions">
-                <button type="button" class="btn btn-sm btn-outline-primary" data-click="p:badges:showAward" data-id="${id}"><i class="bi bi-person-plus me-1" aria-hidden="true"></i>Vergeben</button>
-                <button type="button" class="btn btn-sm btn-outline-secondary" data-click="p:badges:showHolders" data-id="${id}"><i class="bi bi-people me-1" aria-hidden="true"></i>Inhaber</button>
+                <button type="button" class="btn btn-sm btn-secondary disclosure-toggle" ${disclosure('award')} data-click="p:badges:showAward" data-id="${id}"><i class="bi bi-person-plus" aria-hidden="true"></i>Vergeben</button>
+                <button type="button" class="btn btn-sm btn-secondary disclosure-toggle" ${disclosure('holders')} data-click="p:badges:showHolders" data-id="${id}"><i class="bi bi-people" aria-hidden="true"></i>Inhaber</button>
                 <button type="button" class="btn btn-sm btn-outline-secondary" data-click="p:badges:editBadge" data-id="${id}"><i class="bi bi-pencil me-1" aria-hidden="true"></i>Bearbeiten</button>
                 <button type="button" class="btn btn-sm btn-outline-danger" data-click="p:badges:deleteBadge" data-id="${id}"><i class="bi bi-trash me-1" aria-hidden="true"></i>Löschen</button>
             </div>
-            ${detail}
+            <div class="bd-detail" id="bd-detail-${id}"${detail ? '' : ' hidden'}>${detail?.html || ''}</div>
         </article>`;
     }).join('');
 }

@@ -3,15 +3,18 @@
  */
 import { state } from '../core/state.js';
 import { registerActions } from '../core/actions.js';
+import { animateFromTo } from '../core/motion.js';
 import { applyStyleData, escapeHtml, showToast } from '../core/ui.js';
 import { avatar } from '../core/components.js';
 import { isRunning } from '../events/cards.js';
+import { loadDigests } from './discord-digests.js';
 
 
 export async function showBotControlSection() {
     const section = document.getElementById('bot-control-section');
     section.style.display = 'block';
 
+    loadDigests();
     await Promise.all([loadBotStatus(), loadBotRunningEvents(), loadBotSettings()]);
 
     // Auto-refresh bot status every 30 seconds
@@ -102,7 +105,7 @@ export async function loadBotStatus() {
             </div>
         `;
 
-        gsap.fromTo('.bot-stat-item',
+        animateFromTo('.bot-stat-item',
             { y: 10, opacity: 0 },
             { y: 0, opacity: 1, duration: 0.25, stagger: 0.05, ease: 'power3.out' }
         );
@@ -174,7 +177,7 @@ export async function loadBotRunningEvents() {
         }).join('');
         applyStyleData(container);
 
-        gsap.fromTo('.running-event-card',
+        animateFromTo('.running-event-card',
             { y: 15, opacity: 0 },
             { y: 0, opacity: 1, duration: 0.3, stagger: 0.06, ease: 'power3.out' }
         );

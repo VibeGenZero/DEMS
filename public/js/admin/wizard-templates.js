@@ -24,6 +24,7 @@ const quoted = (name) => `„${name}“`;
 const sameName = (a, b) => String(a).toLocaleLowerCase('de') === String(b).toLocaleLowerCase('de');
 
 let templates = [];
+let choiceVersion = 0;
 let editingEvent = false;
 // Name of the template the wizard was filled from; prefills the save field
 let appliedName = '';
@@ -42,14 +43,22 @@ export function pickTemplateDraft(draft) {
 
 /** Load the shared templates; an error leaves the list empty (the chooser then stays hidden). */
 export async function loadTemplates() {
+    const version = choiceVersion;
+    let rows = [];
     try {
         const res = await fetch(TEMPLATES_URL);
         const data = await res.json().catch(() => []);
-        templates = res.ok && Array.isArray(data) ? data : [];
-    } catch {
-        templates = [];
-    }
-    return templates;
+        if (res.ok && Array.isArray(data)) rows = data;
+    } catch { /* The chooser stays hidden when templates are unavailable. */ }
+    if (version === choiceVersion) templates = rows;
+    return rows;
+}
+
+export function resetTemplateChoice() {
+    choiceVersion++;
+    templates = [];
+    appliedName = '';
+    renderTemplateChooser({ editing: false });
 }
 
 /**
@@ -72,9 +81,9 @@ export function renderTemplateChooser({ editing }) {
 
 /** A new wizard: forget the last template, load the list and show the chooser. */
 export async function startTemplateChoice() {
-    appliedName = '';
+    const version = choiceVersion;
     await loadTemplates();
-    renderTemplateChooser({ editing: false });
+    if (version === choiceVersion) renderTemplateChooser({ editing: false });
 }
 
 const selectedTemplate = () => templates.find(template => template.id === byId('event-template-select').value) || null;

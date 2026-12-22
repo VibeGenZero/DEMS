@@ -1,5 +1,29 @@
 const { test, expect } = require('@playwright/test');
-const { loginAs } = require('./helpers');
+const { loginAs, watchErrors } = require('./helpers');
+
+test('open games from the dashboard, intersect criteria and reset from the keyboard', async ({ page, isMobile }) => {
+    const errors = watchErrors(page);
+    if (isMobile) await page.setViewportSize({ width: 375, height: 812 });
+    await page.emulateMedia({ colorScheme: isMobile ? 'light' : 'dark' });
+    await loginAs(page, 'member');
+    await page.goto('/#home');
+    await page.getByRole('link', { name: 'Offene Spielrunden öffnen' }).press('Enter');
+    await expect(page.locator('[data-scope=free]')).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('#sg-filter').fill('Minecraft');
+    await page.locator('.sg-filter-options summary').press('Enter');
+    await page.locator('#sg-filter-platform').fill('PC');
+    await expect(page.locator('#sg-games article[data-game="dev-game-minecraft"]')).toBeVisible();
+    await page.locator('#sg-filter-platform').fill('Xbox');
+    await expect(page.locator('#sg-games article')).toHaveCount(0);
+    await page.locator('#sg-filter-language').fill('Deutsch');
+    await page.locator('#sg-filter-style').selectOption('Casual');
+    await page.getByRole('button', { name: 'Filter zurücksetzen', exact: true }).press('Enter');
+    await expect(page.locator('#sg-filter')).toBeFocused();
+    for (const id of ['platform', 'language', 'style']) await expect(page.locator('#sg-filter-' + id)).toHaveValue('');
+    await expect(page.locator('#sg-games article[data-game^="dev-game-"]')).toHaveCount(6);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    expect(errors).toEqual([]);
+});
 
 test('permission guidance is available on the overview and in the plugin card', async ({ page }) => {
     await loginAs(page, 'admin');
@@ -16,27 +40,6 @@ test('permission guidance is available on the overview and in the plugin card', 
     await card.getByText(/erfolgreich geprüft/).click();
     await expect(card.getByText(/Spotlight/)).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-});
-
-test('the setup switch fills the required channels before activation', async ({ page, isMobile }) => {
-    if (isMobile) return;
-    await loginAs(page, 'admin');
-    await page.route('**/api/admin/plugins', async route => {
-        const response = await route.fetch();
-        const json = await response.json();
-        const game = json.plugins.find(p => p.id === 'spielesuche');
-        Object.assign(game, { status: 'off', enabled: false, settingsValues: {} });
-        await route.fulfill({ response, json });
-    });
-    await page.goto('/#system/plugins');
-    const toggle = page.locator('#plugin-spielesuche-enabled');
-    await expect(toggle).toBeDisabled();
-    await page.getByLabel('Fehlende Discord-Kanäle automatisch erstellen').check();
-    await page.locator('[data-click=savePluginSettings][data-plugin-id=spielesuche]').click();
-    await expect(toggle).toBeEnabled();
-    await expect(page.getByLabel('Kategorie für neue Kanäle').locator('option:checked')).toHaveText('Spielersuche');
-    await expect(page.getByLabel('Kanal für Spielersuchen').locator('option:checked')).toContainText('spielersuchen');
-    await expect(page.getByLabel('Kanal für die Schnellsuche').locator('option:checked')).toContainText('interface');
 });
 
 test('an admin can set the Spotlight cooldown in the plugin settings', async ({ page, isMobile }) => {
@@ -251,6 +254,7 @@ test('admins manage shared game presets independently of their round draft', asy
     await search.fill('mine');
     await list.getByRole('button', { name: 'Minecraft bearbeiten' }).click();
     await expect(editor.getByLabel('Spiel', { exact: true })).toHaveValue('Minecraft');
+    await expect(editor.getByRole('button', { name: 'Zurück zu den Vorlagen' })).toHaveClass(/btn-back/);
     await expect(editor.getByLabel('Werte')).toHaveValue(/Survival, Creative/);
     await editor.getByRole('button', { name: 'Abbrechen' }).click();
     await page.getByRole('button', { name: 'Neue Vorlage' }).click();
@@ -278,7 +282,7 @@ test('admins manage shared game presets independently of their round draft', asy
     await expect(page.locator('#sg-choices')).toContainText('Koop');
     await page.locator('[data-action=fromDraft]').click();
     await expect(editor.getByLabel('Werte')).toHaveValue('Solo, Koop');
-    await editor.getByRole('button', { name: 'Abbrechen' }).click();
+    await editor.getByRole('button', { name: 'Zurück zum Rundenentwurf' }).press('Enter');
     await expect(page.locator('#sg-game')).toHaveValue(name + ' II');
     await page.locator('#sg-nav [data-view=admin]').click();
     await page.getByRole('button', { name: 'Vorlagen verwalten' }).click();
@@ -366,29 +370,6 @@ test('preset errors identify each invalid field and clear when corrected', async
     await expect(editor.locator('[aria-invalid=true]')).toHaveCount(0);
 });
 
-test('server and connection errors stay visible in the preset editor until retry', async ({ page }) => {
-    await loginAs(page, 'admin');
-    await page.goto('/#p/spielesuche');
-    await page.locator('#sg-nav [data-view=admin]').click();
-    await page.getByRole('button', { name: 'Vorlagen verwalten' }).click();
-    await page.getByRole('button', { name: 'Minecraft bearbeiten' }).click();
-    const editor = page.locator('#sg-editor');
-    const save = editor.getByRole('button', { name: 'Vorlage speichern' });
-    let count = 0;
-    await page.route('**/api/plugins/spielesuche/play', route => ++count === 1
-        ? route.abort()
-        : route.fulfill({ status: 409, json: { error: 'Diese Vorlage wurde inzwischen geändert. Bitte öffne sie erneut.' } }));
-    await editor.getByLabel('Plätze').fill('12');
-    await save.click();
-    await expect(editor.getByRole('alert')).toContainText('Verbindung');
-    await save.click();
-    await expect(editor.getByRole('alert')).toContainText('Bitte öffne sie erneut.');
-    await expect(editor.getByLabel('Plätze')).toHaveValue('12');
-    await editor.getByRole('button', { name: 'Abbrechen' }).click();
-    await page.getByRole('button', { name: 'Neue Vorlage' }).click();
-    await expect(editor.getByRole('alert')).toHaveCount(0);
-});
-
 test('admins search Bootstrap icons, preview colours and reset the game appearance', async ({ page }, info) => {
     await loginAs(page, 'admin');
     await page.goto('/#p/spielesuche');
@@ -438,4 +419,53 @@ test('admins search Bootstrap icons, preview colours and reset the game appearan
     await editor.getByRole('button', { name: 'Vorlage speichern' }).click();
     await expect(edit).toBeVisible();
     await expect(page.locator('#sg-catalog-list .sg-person').filter({ hasText: game }).locator('.bi-rocket-takeoff')).toHaveCount(0);
+});
+
+test.describe('controlled plugin responses', () => {
+    // These two cases require Playwright to receive every mocked request.
+    test.use({ serviceWorkers: 'block' });
+
+    test('the setup switch fills the required channels before activation', async ({ page, isMobile }) => {
+        if (isMobile) return;
+        await page.route('**/api/admin/plugins', async route => {
+            const response = await route.fetch();
+            const json = await response.json();
+            const game = json.plugins.find(p => p.id === 'spielesuche');
+            Object.assign(game, { status: 'off', enabled: false, settingsValues: {} });
+            await route.fulfill({ response, json });
+        });
+        await loginAs(page, 'admin');
+        await page.goto('/#system/plugins');
+        const toggle = page.locator('#plugin-spielesuche-enabled');
+        await expect(toggle).toBeDisabled();
+        await page.getByLabel('Fehlende Discord-Kanäle automatisch erstellen').check();
+        await page.locator('[data-click=savePluginSettings][data-plugin-id=spielesuche]').click();
+        await expect(toggle).toBeEnabled();
+        await expect(page.getByLabel('Kategorie für neue Kanäle').locator('option:checked')).toHaveText('Spielersuche');
+        await expect(page.getByLabel('Kanal für Spielersuchen').locator('option:checked')).toContainText('spielersuchen');
+        await expect(page.getByLabel('Kanal für die Schnellsuche').locator('option:checked')).toContainText('interface');
+    });
+
+    test('server and connection errors stay visible in the preset editor until retry', async ({ page }) => {
+        await loginAs(page, 'admin');
+        await page.goto('/#p/spielesuche');
+        await page.locator('#sg-nav [data-view=admin]').click();
+        await page.getByRole('button', { name: 'Vorlagen verwalten' }).click();
+        await page.getByRole('button', { name: 'Minecraft bearbeiten' }).click();
+        const editor = page.locator('#sg-editor');
+        const save = editor.getByRole('button', { name: 'Vorlage speichern' });
+        let count = 0;
+        await page.route('**/api/plugins/spielesuche/play', route => ++count === 1
+            ? route.abort()
+            : route.fulfill({ status: 409, json: { error: 'Diese Vorlage wurde inzwischen geändert. Bitte öffne sie erneut.' } }));
+        await editor.getByLabel('Plätze').fill('12');
+        await save.click();
+        await expect(editor.getByRole('alert')).toContainText('Verbindung');
+        await save.click();
+        await expect(editor.getByRole('alert')).toContainText('Bitte öffne sie erneut.');
+        await expect(editor.getByLabel('Plätze')).toHaveValue('12');
+        await editor.getByRole('button', { name: 'Abbrechen' }).click();
+        await page.getByRole('button', { name: 'Neue Vorlage' }).click();
+        await expect(editor.getByRole('alert')).toHaveCount(0);
+    });
 });

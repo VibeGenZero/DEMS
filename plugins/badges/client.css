@@ -6,6 +6,10 @@
     gap: var(--space-16);
 }
 
+.bd-page > :empty {
+    display: none;
+}
+
 .bd-head {
     display: flex;
     flex-wrap: wrap;
@@ -14,7 +18,7 @@
     gap: var(--space-12);
 }
 
-.bd-list {
+.bd-page .bd-list {
     display: flex;
     flex-direction: column;
     gap: var(--space-12);
@@ -22,7 +26,7 @@
 
 .bd-card,
 .bd-editor {
-    padding: var(--space-16) var(--space-24);
+    padding: var(--density-panel-padding);
 }
 
 .bd-card-main {
@@ -86,11 +90,22 @@
     color: var(--warning);
 }
 
-.bd-actions {
+.bd-page .bd-actions {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-8);
     margin-top: var(--space-12);
+}
+
+.bd-page .bd-actions .btn {
+    min-height: var(--density-control-height);
+}
+
+@media (max-width: 575px) {
+    .bd-page .bd-actions {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+    }
 }
 
 .bd-detail {
@@ -181,6 +196,7 @@
 
 .bd-form-actions {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
     gap: var(--space-8);
 }

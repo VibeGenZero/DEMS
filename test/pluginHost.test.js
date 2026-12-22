@@ -330,6 +330,17 @@ test('mock mode switches an official plugin without state on and stores it', asy
     assert.equal(fs.existsSync(marker(customDir, 'custom-new')), false);
 });
 
+test('optional community plugins stay off on fresh mock servers and respect an explicit activation', async () => {
+    const { officialDir, customDir } = roots();
+    const ids = ['tournaments', 'giveaways', 'birthdays', 'community-levels', 'challenges',
+        'event-gallery', 'applications', 'game-status', 'streaming', 'support-tickets'];
+    for (const id of ids) writePlugin(officialDir, id);
+    await state.writeState('birthdays', { enabled: true });
+    const host = createPluginHost({ officialDir, customDir, mockMode: true });
+    await host.start();
+    for (const id of ids) assert.equal(host.isEnabled(id), id === 'birthdays', id);
+});
+
 test('outside mock mode a new official plugin starts off and gets no state', async () => {
     const { officialDir, customDir } = roots();
     writePlugin(officialDir, 'shipped');
@@ -578,6 +589,38 @@ test('purgeUser deletes a member\'s documents of every plugin; wipeAllData keeps
     assert.equal((await getDocs(collection(db, 'pluginSettings'))).docs.length, 0);
     assert.equal((await getDoc(doc(db, 'pluginState', 'writer'))).data().enabled, true);
     assert.equal((await getDoc(doc(db, 'pluginState', 'gone'))).exists(), true);
+});
+
+test('an inactive official game plugin leaves no legacy host, guest, squad or rating references on account deletion', async () => {
+    const { officialDir, customDir } = roots();
+    writePlugin(officialDir, 'spielesuche');
+    const id = 'spielesuche';
+    const seed = async (name, key, fields) => {
+        const collection = 'plugin:spielesuche:' + name;
+        usedCollections.push(collection);
+        await setDoc(doc(db, collection, key), fields);
+    };
+    const read = async (name, key) => (await getDoc(doc(db, 'plugin:spielesuche:' + name, key))).data();
+    await state.writeState(id, { enabled: false, collections: ['games', 'seats', 'squads', 'history', 'votes'] });
+    await seed('games', 'mine', { host: '1' });
+    await seed('games', 'other', { host: '2' });
+    await seed('seats', 'mine_2', { userId: '2', gameId: 'mine' });
+    await seed('seats', 'other_1', { userId: '1', gameId: 'other' });
+    await seed('seats', 'other_2', { userId: '2', gameId: 'other' });
+    await seed('squads', '2', { userId: '2', ids: ['1', '3'] });
+    await seed('history', 'other', { userId: '2', players: [{ userId: '1', name: 'Privat' }, { userId: '2' }] });
+    await seed('votes', 'to1', { userId: '2', target: '1' });
+    const host = createPluginHost({ officialDir, customDir, safeMode: true });
+    await host.start();
+    await host.purgeUser('1');
+    assert.equal(await read('games', 'mine'), undefined);
+    assert.equal(await read('seats', 'mine_2'), undefined);
+    assert.equal(await read('seats', 'other_1'), undefined);
+    assert.equal(await read('votes', 'to1'), undefined);
+    assert.deepEqual(await read('games', 'other'), { host: '2' });
+    assert.deepEqual(await read('seats', 'other_2'), { userId: '2', gameId: 'other' });
+    assert.deepEqual((await read('squads', '2')).ids, ['3']);
+    assert.deepEqual((await read('history', 'other')).players, [{ userId: '2' }]);
 });
 
 test('reportError stores the last error and keeps the plugin on; hook errors reach it', async () => {
@@ -1118,6 +1161,20 @@ test('replacing a plugin stored on (but failed) stores it off, so the new code n
     assert.equal((await getDoc(doc(db, 'pluginState', 'broken'))).data().enabled, false);
 });
 
+test('a failed attempt to store the disabled flag keeps the previous plugin intact', async t => {
+    const { officialDir, customDir } = roots();
+    writePlugin(customDir, 'old', { server: serverSource('old', "throw new Error('kaputt');") });
+    await enabledState('old', { confirmedVersion: '1.0.0', confirmedPermissions: [] });
+    const host = createPluginHost({ officialDir, customDir });
+    await host.start();
+    t.mock.method(state, 'writeState', async () => { throw new Error('Schreibfehler'); });
+    let replaced = false;
+    await assert.rejects(host.replacePlugin('old', async () => { replaced = true; }), /Schreibfehler/);
+    assert.equal(replaced, false);
+    assert.equal(view(host, 'old').enabled, true);
+    assert.equal(view(host, 'old').status, 'error');
+});
+
 test('a replace of a new id counts as pending: reload and forget of that id are refused meanwhile', async () => {
     const { officialDir, customDir } = roots();
     const host = createPluginHost({ officialDir, customDir });
@@ -1250,4 +1307,117 @@ test('required settings gate activation and startup, including secret and falsy 
     await assert.rejects(host.saveSettings('strict', { secret: ' ' }), /Pflichtfeld/);
     await host.wipeAllData();
     assert.equal(host.isEnabled('strict'), false);
+});
+
+test('SDK 1.4 surfaces are scoped to active plugins, viewer access and explicitly public text', async () => {
+    const dirs = roots();
+    const id = 'surfaces';
+    writePlugin(dirs.officialDir, id, {
+        client: true, manifest: { sdk: 1.4, permissions: ['ui:extend', 'site:publish'] },
+        server: serverSource(id, `
+            ctx.surfaces.dashboard({ id: 'events', title: 'Start', access: 'member', provide: ({userId}) => ({ text: userId }) });
+            ctx.surfaces.profile({ id: 'stats', title: 'Profil', access: 'admin', provide: () => ({ text: 'Nur Team' }) });
+            ctx.surfaces.navigation({ id: 'page', title: 'Öffnen', access: 'member', icon: 'bi-dice-4' });
+            ctx.surfaces.site({ id: 'welcome', title: 'Willkommen', access: 'public', content: { text: 'Öffentlich' } });
+        `)
+    });
+    const host = createPluginHost(dirs);
+    await host.start();
+    const user = { id: 'm', isAdmin: false };
+    const admin = { id: 'a', isAdmin: true };
+    assert.deepEqual(host.surfaces('dashboard', user), []);
+    await host.setEnabled(id, true);
+    assert.equal(view(host, id).status, 'on');
+    for (const kind of ['dashboard', 'profile', 'navigation', 'site']) assert.equal(host.surfaces(kind, admin).length, 1);
+    assert.equal(host.surfaces('profile', user).length, 0);
+    assert.equal(host.surfaces('dashboard', null).length, 0);
+    assert.equal((await host.renderSurfaces('dashboard', user))[0].text, 'm');
+    assert.equal(host.surfaces('navigation', user)[0].title, 'Öffnen');
+    const page = { blocks: [{ type: 'plugin', settings: { pluginId: id, blockId: 'welcome' } },
+        { type: 'plugin', settings: { pluginId: id, blockId: 'events' } }] };
+    const { resolveSiteBlocks } = require('../utils/siteLive');
+    const live = async () => (await resolveSiteBlocks(page, null, { host })).blocks;
+    assert.deepEqual(await live(), [{ type: 'plugin', settings: { items: [{ title: 'Willkommen', text: 'Öffentlich' }] } }]);
+    await host.setEnabled(id, false);
+    for (const kind of ['dashboard', 'profile', 'navigation', 'site']) assert.deepEqual(host.surfaces(kind, admin), []);
+    assert.deepEqual(await live(), []);
+    await host.setEnabled(id, true);
+    assert.equal((await live()).length, 1);
+    assert.equal(record(id).registers, 1);
+});
+
+test('bad IDs, missing grants and unsafe public values fail closed while broken providers stay isolated', async () => {
+    const dirs = roots();
+    const display = "ctx.surfaces.dashboard({ id:'broken', title:'Test', access:'member', provide:()=>{throw Error('offline')} });";
+    for (const [id, permissions, body] of [
+        ['broken', ['ui:extend'], display + "ctx.surfaces.dashboard({ id:'ok', title:'OK', access:'member', provide:()=>({text:'Visible'}) });"],
+        ['duplicate', ['ui:extend'], display + display],
+        ['without', [], display],
+        ['unsafe', ['site:publish'], "ctx.surfaces.site({ id:'unsafe', title:'Test', access:'public', content:{text:'Test', html:'<img>'} });"],
+        ['wrong', ['ui:extend'], "ctx.surfaces.site({ id:'wrong', title:'Test', access:'public', content:{text:'Test'} });"]
+    ]) writePlugin(dirs.officialDir, id, { manifest: { sdk: 1.4, permissions }, server: serverSource(id, body) });
+    const host = createPluginHost(dirs);
+    await host.start();
+    for (const id of ['broken', 'duplicate', 'without', 'unsafe', 'wrong']) {
+        await host.setEnabled(id, true);
+        assert.equal(view(host, id).status, id === 'broken' ? 'on' : 'error', id);
+    }
+    const items = await host.renderSurfaces('dashboard', { id: 'm' });
+    assert.equal(items.length, 1);
+    assert.equal(items[0].text, 'Visible');
+});
+
+test('SDK 1.4 checks separate grants, validates recipients and disables action references', async () => {
+    const dirs = roots();
+    const userId = '300000000000000004';
+    await setDoc(doc(db, 'users', userId), { id: userId });
+    const registration = `ctx.actions.register({
+        id: 'notice', title: 'Hinweis senden',
+        parameters: { recipient: { type: 'member', label: 'Mitglied', required: true } },
+        run: async params => { rec.last = params; }
+    });`;
+    writePlugin(dirs.officialDir, 'notices', { client: true, manifest: { sdk: 1.4, permissions: ['notifications:send', 'actions:register'] },
+        server: serverSource('notices', registration) });
+    writePlugin(dirs.officialDir, 'untrusted', { manifest: { sdk: 1.4 } });
+    writePlugin(dirs.officialDir, 'throws', { manifest: { sdk: 1.4, permissions: ['actions:register'] },
+        server: serverSource('throws', "ctx.actions.register({id:'invalid',title:'Test',parameters:{},run:'console.log(1)'});") });
+    const host = createPluginHost(dirs);
+    await host.start();
+    for (const id of ['untrusted', 'throws', 'notices']) await host.setEnabled(id, true);
+    assert.equal(view(host, 'throws').status, 'error');
+    const without = record('untrusted').ctx;
+    const input = { userId, sourceId: 'item1', eventKey: 'one', message: 'Ein Hinweis', target: { type: 'profile' } };
+    await assert.rejects(without.notifications.send(input), { name: 'PluginPermissionError' });
+    assert.throws(() => without.actions.register({}), { name: 'PluginPermissionError' });
+    const ctx = record('notices').ctx;
+    for (const patch of [{ userId: 'bad' }, { userId: '300000000000000099' }, { target: { type: 'admin' } },
+        { eventKey: '' }, { target: { type: 'plugin', id: 'foreign' } }, { message: 'a'.repeat(800) },
+        { target: { type: 'plugin' } }, // A client file alone is not a registered navigation target.
+        { target: { type: 'profile', id: false } }]) {
+        await assert.rejects(ctx.notifications.send({ ...input, ...patch }));
+    }
+    const { listNotifications } = require('../utils/inbox');
+    assert.equal((await listNotifications(userId)).unread, 0);
+    const [first, second] = await Promise.all([ctx.notifications.send(input), ctx.notifications.send(input)]);
+    assert.ok(first.id);
+    assert.equal(first.id, second.id);
+    assert.equal((await listNotifications(userId)).unread, 1);
+    const key = 'plugin:notices:notice';
+    assert.deepEqual(host.actions().map(row => row.key), [key]);
+    assert.ok(!('run' in host.actions()[0]));
+    assert.throws(() => host.validateAction(key, { recipient: userId, extra: true }));
+    assert.throws(() => host.validateAction(key, { recipient: 'bad' }));
+    assert.throws(() => host.validateAction(key, {}));
+    assert.deepEqual(host.validateAction(key, { recipient: userId }), { recipient: userId });
+    assert.equal(record('notices').last, undefined);
+    const run = host.runAction;
+    assert.equal(await run(key, { recipient: userId }), true);
+    assert.deepEqual(record('notices').last, { recipient: userId });
+    await host.setEnabled('notices', false);
+    assert.deepEqual(host.actions(), []);
+    await assert.rejects(run(key, { recipient: userId }), { name: 'PluginHostError' });
+    await assert.rejects(ctx.notifications.send({ ...input, eventKey: 'disabled' }));
+    assert.equal((await listNotifications(userId)).unread, 1);
+    await host.setEnabled('notices', true);
+    assert.equal(host.actions().length, 1);
 });

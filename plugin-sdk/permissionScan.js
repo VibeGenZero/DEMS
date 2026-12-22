@@ -5,21 +5,29 @@
 // reports as a warning instead of guessing.
 
 const { tokenize } = require('./tokenize');
-const { PERMISSIONS, SDK_1_1_PERMISSIONS } = require('./manifest');
+const { PERMISSIONS, SDK_1_1_PERMISSIONS, SDK_1_4_PERMISSIONS } = require('./manifest');
 const { HOOK_NAMES } = require('./hooks');
 const { isClientAsset, isJsFile } = require('./files');
 
-const AREAS = ['events', 'members', 'registrations', 'discord', 'hooks'];
+const AREAS = ['events', 'members', 'registrations', 'discord', 'hooks', 'surfaces', 'actions', 'notifications', 'media', 'forms', 'sources', 'support'];
 const NETWORK_MODULE = /^(node:)?(http|https|http2|net|dgram|tls)$/;
 const AREA_PERMISSIONS = {
-  events: { get: 'events:read', list: 'events:read' },
-  members: { get: 'members:read', search: 'members:read' },
+  actions: { register: 'actions:register' },
+  notifications: { send: 'notifications:send' },
+  media: { list: 'media:read', prepare: 'media:upload' },
+  forms: { validate: 'forms:validate' },
+  support: { register: 'discord:support', access: 'discord:support', signal: 'discord:support' },
+  sources: { gameStatus: 'game-status:read', publicGameStatus: 'site:publish', streams: 'streams:read' },
+  surfaces: { dashboard: 'ui:extend', profile: 'ui:extend', navigation: 'ui:extend', site: 'site:publish' },
+  events: { get: 'events:read', list: 'events:read', fromGame: 'games:draft', teams: 'events:teams' },
+  members: { get: 'members:read', search: 'members:read', contacts: 'contacts:read' },
   registrations: { list: 'registrations:read' },
   discord: {
     groups: 'discord:groups',
     sendDM: 'discord:dm',
     sendChannelMessage: 'discord:channel',
     listRoles: 'discord:roles',
+    roleOptions: 'roles:read',
     addRole: 'discord:roles',
     removeRole: 'discord:roles',
   },
@@ -133,6 +141,7 @@ function scanSource(code, { file, kind }) {
       if (member === 'theme') { permissions.add('theme'); continue; }
       if (name === 'ui') {
         if (member === 'openEventEditor') permissions.add('events:draft');
+        if (member === 'api' && punct(i + 3, '.') && ['imageUrl', 'upload'].includes(t[i + 4]?.value)) permissions.add('media:upload');
         continue;
       }
       if (!AREAS.includes(member)) continue;
@@ -143,6 +152,8 @@ function scanSource(code, { file, kind }) {
       if (member !== 'hooks') {
         const permission = method && AREA_PERMISSIONS[member][method];
         if (permission) permissions.add(permission);
+        if (permission && member === 'sources') permissions.add('network');
+        if (member === 'sources' && method === 'publicGameStatus') permissions.add('game-status:read');
         continue;
       }
       if (method !== 'on' || !punct(i + 5, '(')) continue;
@@ -152,7 +163,8 @@ function scanSource(code, { file, kind }) {
         const hook = t[i + 6].value;
         if (!HOOK_NAMES.includes(hook)) warn(tok.line, HOOK_UNKNOWN(hook));
         else if (hook.startsWith('event.')) permissions.add('events:read');
-        else if (hook === 'registration.checkedIn') permissions.add('registrations:read');
+        else if (hook.startsWith('registration.')) permissions.add('registrations:read');
+        else if (hook === 'clock.tick') permissions.add('clock:tick');
       }
       continue;
     }
@@ -238,6 +250,7 @@ function comparePermissions(declared, found) {
 
 /** @returns {number} -> Minimum SDK for the permissions and setting types (never lowers). */
 function requiredSdk(permissions, current, settings) {
+  if (permissions.some(p => SDK_1_4_PERMISSIONS.includes(p))) return Math.max(current, 1.4);
   if (Array.isArray(settings) && settings.some(field => field?.type === 'category')) return Math.max(current, 1.3);
   if (permissions.includes('discord:groups')) return Math.max(current, 1.2);
   return permissions.some(p => SDK_1_1_PERMISSIONS.includes(p)) ? Math.max(1.1, current) : current;

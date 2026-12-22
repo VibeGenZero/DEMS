@@ -11,6 +11,7 @@ const util = require('util');
 const { db, doc, getDoc, updateDoc } = require('../firebaseAdmin');
 const { GUILD, ROLES, CHANNELS, CATEGORIES, PERSONAS, MEMBERS, buildScheduledEvents, findMember } = require('./mockGuild');
 const { getTimezone } = require('../utils/timezone');
+const { isHiddenEvent } = require('../utils/eventListing');
 const { isPluginAssignableRole } = require('../utils/pluginRoleGuard');
 
 const LOG_PREFIX = '\x1b[35m[MOCK-DISCORD]\x1b[0m';
@@ -162,8 +163,10 @@ async function getGuildChannels() {
     return listChannels(() => true);
 }
 
-async function getPublicGuildChannels() {
-    return listChannels(channel => channel.isPublic);
+async function getPublicGuildChannels(_guildId, { postsOnly = false } = {}) {
+    const { CHANNEL_ID } = require('./mockGuild');
+    return listChannels(channel => channel.isPublic &&
+        (!postsOnly || (channel.type === 'text' && channel.id !== CHANNEL_ID.FORUM)));
 }
 
 async function setupGroupChannels(settings) {
@@ -275,6 +278,13 @@ async function sendChannelMessage(channelId, payload, options = {}) {
     return { channelId, messageId: fakeSnowflake(), guildId: GUILD.id };
 }
 
+async function publishChannelText({ channelId, messageId, content }) {
+    if (!(await getPublicGuildChannels(GUILD.id, { postsOnly: true })).some(channel => channel.id === channelId)) return { ok: false };
+    const id = messageId || fakeSnowflake();
+    mockLog(`Discord-Beitrag ${id} in ${describeChannel(channelId)} ${messageId ? 'aktualisiert' : 'erstellt'}`, content);
+    return { ok: true, messageId: id };
+}
+
 async function sendPluginChannelMessage(channelId, payload = {}) {
     mockLog(`Plugin-Nachricht in ${describeChannel(channelId)}`, payload.content);
     return true;
@@ -307,6 +317,10 @@ async function refreshEventAnnouncements(eventId) {
     const event = snap.data();
     const announcements = Array.isArray(event.announcements) ? event.announcements : [];
     if (announcements.length === 0) return false;
+    if (isHiddenEvent(event)) {
+        mockLog(`Ankündigung aktualisiert (${announcements.length}×). Dieses Event ist nicht mehr verfügbar.`);
+        return true;
+    }
 
     // Required lazily -> bot.js merges this module into its own exports
     const { buildEventAnnouncement } = require('../bot');
@@ -341,13 +355,11 @@ async function markPollMessagesDeleted(poll) {
 }
 
 async function sendApprovalRequest(registrationId) {
-    const { loadApprovalRequest, storeApprovalMessage } = require('../utils/approvalRequests');
-    const request = await loadApprovalRequest(registrationId);
-    if (!request) return null;
-    mockLog(`Freigabe-Anfrage in ${describeChannel(request.channelId)} für ${describeUser(request.registration.userId)} ("${request.event.title}")`, {
-        formAnswers: request.registration.formAnswers || {}
+    return require('../utils/approvalRequests').sendApprovalOnce(registrationId, request => {
+        if (!CHANNELS.some(item => item.id === request.channelId && item.type === 'text')) return null;
+        mockLog(`Freigabe-Anfrage in ${describeChannel(request.channelId)} für ${describeUser(request.registration.userId)} ("${request.event.title}")`);
+        return { channelId: request.channelId, messageId: fakeSnowflake() };
     });
-    return storeApprovalMessage(registrationId, { channelId: request.channelId, messageId: fakeSnowflake() });
 }
 
 async function closeApprovalRequest(registration, outcome, event = null) {
@@ -363,7 +375,7 @@ async function sendCheckinInvitations(eventId) {
     const { isCheckinRunning, listCheckinInvitees, markInvited } = require('../utils/checkin');
     const { withEventLock } = require('../utils/eventLock');
     const eventSnap = await getDoc(doc(db, 'events', eventId));
-    if (!eventSnap.exists() || !isCheckinRunning(eventSnap.data())) return 0;
+    if (!eventSnap.exists() || isHiddenEvent(eventSnap.data()) || !isCheckinRunning(eventSnap.data())) return 0;
     const event = eventSnap.data();
     return withEventLock(`checkin:${eventId}`, async () => {
         const invitees = await listCheckinInvitees(eventId);
@@ -396,6 +408,7 @@ async function deleteMirroredMessage(comment, event) {
 }
 
 async function sendGuestInvitation(guestUserId, registrant, event, registrationId) {
+    if (isHiddenEvent(event) || (event.id && isHiddenEvent((await getDoc(doc(db, 'events', event.id))).data()))) return false;
     dmsSent++;
     mockLog(`Gäste-Einladung an ${describeUser(guestUserId)}`, {
         from: registrant.displayName,
@@ -420,7 +433,7 @@ async function sendWaitlistOffer(registrationId) {
     if (!regSnap.exists()) return false;
     const registration = regSnap.data();
     const eventSnap = await getDoc(doc(db, 'events', registration.eventId));
-    if (!eventSnap.exists() || !registration.offer) return false;
+    if (!eventSnap.exists() || isHiddenEvent(eventSnap.data()) || !registration.offer) return false;
     const until = new Date(registration.offer.expiresAt).toLocaleString('de-DE', { timeZone: getTimezone() });
     mockLog(`Platz angeboten: ${describeUser(registration.userId)} für "${eventSnap.data().title}" bis ${until}`,
         { buttons: [`offer_confirm:${registrationId}`, `offer_decline:${registrationId}`, 'Zum Event'] });
@@ -510,6 +523,16 @@ async function setScheduledEventStatus(event, target) {
 }
 
 module.exports = {
+    async refreshSupportCommands() {
+        mockLog('Supportbefehl abgeglichen');
+        return true;
+    },
+    async sendSupportSignal({ teamRole, teamChannel, messageId }) {
+        const { ROLE_ID, CHANNEL_ID } = require('./mockGuild');
+        if (teamChannel !== CHANNEL_ID.MOD_INTERNAL || ![ROLE_ID.MODERATOR, ROLE_ID.RAID_TEAM, ROLE_ID.ADMIN].includes(teamRole)) return null;
+        mockLog('Neutraler Hinweis im privaten Supportkanal');
+        return 'mock-' + messageId;
+    },
     async syncGroups() {
         mockLog('Spielrunden und private Kanäle abgeglichen');
         return true;
@@ -534,6 +557,7 @@ module.exports = {
     getBotStatus,
     sendDM,
     sendChannelMessage,
+    publishChannelText,
     sendPluginChannelMessage,
     listPluginRoles,
     setPluginRole,

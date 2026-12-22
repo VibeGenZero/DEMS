@@ -1,6 +1,6 @@
 /**
  * Profile page (D-08): "Kommende Events" first, the history below; profile
- * card, badges and settings in a side column. Seed data: dev/seedData.js
+ * card and badges beside events and settings. Seed data: dev/seedData.js
  * (dev mock mode).
  */
 const { test, expect } = require('@playwright/test');
@@ -21,12 +21,15 @@ test('the desktop shows the events beside the side column, the first one without
     const card = await page.locator('#profile-card').boundingBox();
     expect(first.x + first.width).toBeLessThanOrEqual(card.x);
     expect(first.y + first.height).toBeLessThan(page.viewportSize().height);
-    // Badges and settings follow the card in the same column
+    // Settings have reading width beside badges, below the event history.
     const badges = await page.locator('#profile-badges').boundingBox();
     const settings = await page.locator('#account-settings-card').boundingBox();
     expect(badges.y).toBeGreaterThanOrEqual(card.y + card.height);
-    expect(settings.y).toBeGreaterThanOrEqual(badges.y + badges.height);
-    expect(settings.x).toBe(card.x);
+    const schedule = await page.locator('.profile-area-events').boundingBox();
+    expect(settings.y).toBeGreaterThanOrEqual(schedule.y + schedule.height);
+    expect(settings.x + settings.width).toBeLessThanOrEqual(card.x);
+    expect(settings.width).toBeGreaterThan(card.width);
+    expect(settings.y).toBeLessThan(badges.y + badges.height);
     expect(errors).toEqual([]);
 });
 
@@ -103,6 +106,9 @@ test('the admin sees the slot, a new member the place as a guest', async ({ page
     await navigate(page, 'profile');
     await expect(row(page, 'Raid: Schattenfestung')).toContainText('Schaden');
 
+    // Stop the previous page's requests before manually replacing its cookie jar.
+    // Otherwise an expected 401 can trigger the revocation flow during the next login.
+    await page.goto('/healthz');
     await page.context().clearCookies();
     await loginAs(page, 'newbie');
     await navigate(page, 'profile');

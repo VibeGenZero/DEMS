@@ -78,6 +78,9 @@ test('declining the policy logs out', async ({ page }) => {
         const { token } = await (await fetch('/api/csrf-token')).json();
         await fetch('/api/admin/privacy', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': token }, body: JSON.stringify({ markdown: '# Datenschutz' }) });
     });
+    // Stop the previous page's requests before manually replacing its cookie jar.
+    // Otherwise an expected 401 can trigger the revocation flow during the next login.
+    await page.goto(base() + '/healthz');
     await page.context().clearCookies();
 
     await page.goto(`${base()}/auth/dev-login/raider`);

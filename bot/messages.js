@@ -7,7 +7,8 @@ const { db, doc, getDoc, updateDoc } = require('../firebaseAdmin');
 const { debugLog } = require('../utils/debugLog');
 const { buildEventUrl } = require('../utils/eventUrl');
 const { bannerForDiscord } = require('../utils/bannerStore');
-const { isRegistrationClosed, isEventOver } = require('../utils/eventListing');
+const { isHiddenEvent, isRegistrationClosed, isEventOver } = require('../utils/eventListing');
+const { programTimeline, programAt } = require('../utils/eventProgram');
 const { isFeatureOn } = require('../ai/settings');
 const { formatPlaces } = require('../utils/capacity');
 const { fitsIntoDiscordModal } = require('../utils/formFields');
@@ -30,7 +31,8 @@ async function sendDM(userId, message) {
     debugLog('bot.sendDM', { userId, messageType: typeof message === 'string' ? 'text' : 'embed' });
     try {
         const user = await state.client.users.fetch(userId);
-        await user.send(message);
+        await user.send(typeof message === 'string' ? { content: message, allowedMentions: { parse: [] } }
+            : { ...message, allowedMentions: { parse: [] } });
         state.dmsSent++;
         console.log(`📩 DM sent to ${user.tag}`);
         return true;
@@ -190,6 +192,18 @@ function buildEventFacts(event, roster) {
         const date = formatDiscordDate(value);
         if (date) lines.push(`${label} ${date}`);
     }
+    const timeline = programTimeline(event);
+    if (timeline) {
+        const { current, next } = programAt(timeline, Date.now());
+        const first = current || next;
+        if (first) {
+            const offset = timeline.items.indexOf(first);
+            lines.push('**Ablauf**');
+            for (const point of timeline.items.slice(offset, offset + 3)) {
+                lines.push(`<t:${Math.floor(Date.parse(point.startDate) / 1000)}:t> · ${fitText(escapeMarkdown(point.title), 80)}`);
+            }
+        }
+    }
     return lines.join('\n');
 }
 
@@ -261,7 +275,7 @@ function formatRosterMembers(slot) {
  * if (canRegisterViaDiscord(event)) row.addComponents(registerButton);
  */
 function canRegisterViaDiscord(event) {
-    if (!event) return false;
+    if (!event || isHiddenEvent(event)) return false;
     if (event.status && event.status !== 'active') return false;
     // Closed by the end or the registration deadline (W-03)
     if (isRegistrationClosed(event)) return false;
@@ -303,7 +317,7 @@ function buildAnnouncementButtons(event, eventId, joinable) {
                 .setEmoji('🤔')
         );
     }
-    if (event.status === 'active' && !isEventOver(event) && isFeatureOn('memberDiscord')) {
+    if (event.status === 'active' && !isHiddenEvent(event) && !isEventOver(event) && isFeatureOn('memberDiscord')) {
         buttons.push(
             new ButtonBuilder()
                 .setCustomId(`${ASK_BUTTON_PREFIX}:${eventId}`)
@@ -435,8 +449,11 @@ async function refreshEventAnnouncements(eventId) {
         if (announcements.length === 0) return false;
 
         const { loadEventRoster } = require('../utils/eventUtils');
-        const roster = await loadEventRoster(eventId, event);
-        const kept = await editStoredMessages(announcements, (record) => buildEventAnnouncement(event, eventId, roster, record.intro));
+        const hidden = isHiddenEvent(event);
+        const roster = hidden ? null : await loadEventRoster(eventId, event);
+        const kept = await editStoredMessages(announcements, record => hidden
+            ? { flags: MessageFlags.IsComponentsV2, components: [new TextDisplayBuilder().setContent('Dieses Event ist nicht mehr verfügbar.')] }
+            : buildEventAnnouncement(event, eventId, roster, record.intro));
 
         if (recordsChanged(announcements, kept)) {
             await updateDoc(doc(db, 'events', eventId), { announcements: kept });

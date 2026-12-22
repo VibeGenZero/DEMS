@@ -3,9 +3,13 @@
  */
 import { registerActions } from './actions.js';
 import { state } from './state.js';
+import { stopLiveRefresh } from './live-refresh.js';
 import { showPluginPage } from './plugins.js';
 import { placeNavMarker, syncNavbarHeight } from './tab-glider.js';
+import { markNavigation } from './navigation.js';
+import { closeMobileMenu } from './mobile-navigation.js';
 import { showBotControlSection } from '../admin/bot-control.js';
+import { showManagement } from '../admin/management.js';
 import { showAdminSection } from '../admin/dashboard.js';
 import { showEventEditor } from '../admin/editor-page.js';
 import { showInsightsSection } from '../admin/insights.js';
@@ -14,18 +18,26 @@ import { showSystemSection } from '../admin/system.js';
 import { beginCardClose, landCardFlight } from '../events/card-flight.js';
 import { showEventDetail } from '../events/detail.js';
 import { showEventsSection } from '../events/list.js';
+import { showEventManagement } from '../events/management.js';
+import { showEventLibrary } from '../events/library.js';
+import { showEventReports } from '../events/reports.js';
+import { confirmScannedEvent } from '../events/attendance.js';
 import { showDebugSection } from '../pages/debug.js';
+import { showWebsiteEditor } from '../pages/site-editor.js';
+import { showHomeSection } from '../pages/home.js';
+import { showInboxSection } from '../pages/inbox.js';
 import { showInfoSection } from '../pages/info.js';
 import { showNewsSection } from '../pages/news.js';
 import { showPrivacySection } from '../pages/privacy.js';
+import { clearMiniPage, loadMiniPage } from '../pages/minipage.js';
 import { showProfileSection } from '../pages/profile.js';
+import { showDirectory } from '../pages/directory.js';
+import { showGroups } from '../pages/groups.js';
+import { showCommunity } from '../pages/community.js';
 import { showPollDetail, showPollsSection } from '../polls/polls.js';
 
 // Discord messages sent before v2.5.1 link to #events/<id> instead of #event/<id>
 export const LEGACY_EVENT_ROUTE = /^events\/(.+)$/;
-
-// Pages without their own navbar link mark the link of their list
-const NAV_ROUTE = { members: 'admin', member: 'admin', 'bot-control': 'admin', insights: 'admin', system: 'admin', 'event-editor': 'admin', news: 'info', privacy: 'info' };
 
 // Event a logged-out user opened -> shown after the Discord login
 export const PENDING_ROUTE_KEY = 'dems_pending_route';
@@ -37,29 +49,37 @@ export const PENDING_ROUTE_MAX_AGE_MS = 15 * 60 * 1000;
  * always redirects to #events.
  */
 export function rememberPendingRoute(route) {
-    localStorage.setItem(PENDING_ROUTE_KEY, JSON.stringify({ route, savedAt: Date.now() }));
+    try {
+        localStorage.setItem(PENDING_ROUTE_KEY, JSON.stringify({ route, savedAt: Date.now() }));
+    } catch {
+        // A blocked storage cannot carry the route across the OAuth redirect.
+    }
 }
 
 /**
- * Right after the login redirect (#events), go back to the event that was
- * opened before the login. A remembered event is used at most once.
+ * The login redirect (#events) may resume a single pending detail page.
+ * Only after that, use the member's preferred start page if set.
  */
 export function restorePendingRoute() {
     if (!state.currentUser) return;
-    const stored = localStorage.getItem(PENDING_ROUTE_KEY);
-    if (!stored) return;
-    localStorage.removeItem(PENDING_ROUTE_KEY);
-
     let pending;
     try {
-        pending = JSON.parse(stored);
+        const stored = localStorage.getItem(PENDING_ROUTE_KEY);
+        if (stored) {
+            localStorage.removeItem(PENDING_ROUTE_KEY);
+            pending = JSON.parse(stored);
+        }
     } catch {
-        return;
+        // A broken or blocked store must not prevent a personal start page.
     }
-    const isFresh = Date.now() - pending.savedAt < PENDING_ROUTE_MAX_AGE_MS;
     const hash = window.location.hash.replace('#', '');
-    if (isFresh && (hash === '' || hash === 'events')) {
+    if (hash && hash !== 'events') return;
+    const age = Date.now() - pending?.savedAt;
+    if (age >= 0 && age < PENDING_ROUTE_MAX_AGE_MS && (/^(event|poll)\/[^/]+$/.test(pending.route)
+        || /^event\/[\w-]+\/checkin\/[a-f0-9-]{36}$/.test(pending.route))) {
         history.replaceState(null, '', '#' + pending.route);
+    } else if (state.currentUser.startPage === 'home') {
+        history.replaceState(null, '', '#home');
     }
 }
 
@@ -102,6 +122,13 @@ export function onRouteLeave(callback) {
     leaveHandler = typeof callback === 'function' ? { route: routeOf(lastHash), callback } : null;
 }
 
+// A confirmed loss of access also ends the route, even when navigation needs no hash change.
+export function leaveCurrentRoute() {
+    const handler = leaveHandler;
+    leaveHandler = null;
+    handler?.callback();
+}
+
 // The guard did not say yes at once: keep the shown page in the address; a promise may still allow the change
 async function settleLeaveGuard(hash, answer) {
     history.replaceState(null, '', '#' + lastHash);
@@ -125,6 +152,7 @@ async function settleLeaveGuard(hash, answer) {
  * @returns {Promise<void>|void} -> For the overview and an event page: resolves once the section is drawn; with a leave guard: once it has answered.
  */
 export function handleRoute() {
+    closeMobileMenu();
     let hash = window.location.hash.replace('#', '') || 'events';
     if (leaveGuard && lastHash !== null && hash !== lastHash) {
         // A second navigation while the question is open changes nothing
@@ -138,6 +166,7 @@ export function handleRoute() {
         leaveGuard = null;
     }
 
+    stopLiveRefresh();
     // Clear countdown timers
     state.countdownTimers.forEach(t => clearInterval(t));
     state.countdownTimers = [];
@@ -157,12 +186,9 @@ export function handleRoute() {
     const parts = hash.split('/');
     const route = parts[0];
     const param = parts[1];
+    if (state.currentUser && route !== 'events') clearMiniPage();
 
-    if (leaveHandler && leaveHandler.route !== route) {
-        const { callback } = leaveHandler;
-        leaveHandler = null;
-        callback();
-    }
+    if (leaveHandler && leaveHandler.route !== route) leaveCurrentRoute();
 
     // A page opened by a card flight is copied before its section disappears
     const closingFlight = beginCardClose(route);
@@ -171,15 +197,7 @@ export function handleRoute() {
     // The phone action bar of the event page also lifts the toasts; an event route sets it again
     document.getElementById('event-detail-section')?.classList.remove('has-action-bar');
 
-    // Only the navbar: the tabs component (.nav.nav-pills) uses .nav-link too
-    // A plugin page marks the tab of its plugin (data-section="p-<id>-section")
-    const navSection = (route === 'p' ? `p-${param}` : (NAV_ROUTE[route] || route)) + '-section';
-    document.querySelectorAll('#main-navbar .nav-link').forEach(link => {
-        link.classList.remove('active');
-        if (link.getAttribute('data-section') === navSection) {
-            link.classList.add('active');
-        }
-    });
+    markNavigation(route, param);
     placeNavMarker();
     // The links of the navbar depend on who is logged in
     syncNavbarHeight();
@@ -192,22 +210,57 @@ export function handleRoute() {
     }
 
     switch (route) {
+        case 'event-reports':
+            return showEventReports(param);
+        case 'event-library':
+            return showEventLibrary();
+        case 'event-management':
+            return showEventManagement(param, parts[2]);
+        case 'website':
+            if (param === 'editor' && (state.currentUser.isAdmin ||
+                ['site.edit', 'site.design'].some(key => state.currentUser.permissions?.includes(key)))) {
+                return showWebsiteEditor();
+            }
+            navigateTo('events');
+            break;
+        case 'home':
+            return showHomeSection();
+        case 'inbox':
+            return showInboxSection();
         case 'events': {
+            loadMiniPage();
             const shown = showEventsSection();
             if (closingFlight) landCardFlight(shown);
             return shown;
         }
-        case 'event':
-            return showEventDetail(param);
+        case 'event': {
+            const scan = parts.length === 4 && parts[2] === 'checkin' && /^[a-f0-9-]{36}$/.test(parts[3]);
+            if (scan) {
+                lastHash = 'event/' + param;
+                history.replaceState(null, '', '#' + lastHash);
+            }
+            const detail = showEventDetail(param);
+            if (scan) detail.then(() => confirmScannedEvent(param, parts[3]));
+            document.querySelector('#event-detail-section [data-click="closeEventPage"]')?.focus({ preventScroll: true });
+            return detail;
+        }
         case 'polls':
             showPollsSection();
             break;
         case 'poll':
             showPollDetail(param);
             break;
+        case 'community':
+            return showCommunity(param);
+        case 'groups':
+            return showGroups(param);
+        case 'directory':
+            return showDirectory(param);
         case 'profile':
             showProfileSection();
             break;
+        case 'management':
+            return showManagement(param);
         case 'admin':
             if (state.currentUser && state.currentUser.isAdmin) {
                 showAdminSection();
@@ -223,7 +276,7 @@ export function handleRoute() {
             }
             break;
         case 'insights':
-            if (state.currentUser && state.currentUser.isAdmin) {
+            if (state.currentUser?.isAdmin || state.currentUser?.permissions?.includes('insights.read')) {
                 showInsightsSection();
             } else {
                 navigateTo('events');
@@ -277,6 +330,7 @@ export function handleRoute() {
             }
             break;
         default:
+            if (state.currentUser) loadMiniPage();
             showEventsSection();
     }
 }

@@ -4,7 +4,9 @@
  */
 
 const { parseDate, eventEndTime } = require('../utils/eventListing');
+const { validProgram } = require('../utils/eventProgram');
 const { isStoredBanner } = require('../utils/bannerStore');
+const { validSitePreview } = require('../utils/siteLive');
 
 /**
  * Whether a value is an absolute http(s) URL of at most 2000 characters.
@@ -83,6 +85,14 @@ async function checkEventFields(body, { template = false } = {}) {
 
     // Templates store no status, dates or deadlines (W-10)
     if (template) return checkContentFields(body, errors);
+
+    if (!validProgram(body)) {
+        errors.push('Prüfe Titel und Zeiten im Ablaufplan. Die Punkte müssen der Reihe nach, ohne Überschneidungen und innerhalb des Events liegen.');
+    }
+
+    if (body.sitePreview !== undefined && !validSitePreview(body.sitePreview)) {
+        errors.push('Die MiniPage-Freigabe benötigt eine gültige Auswahl und höchstens 320 Zeichen Vorschautext.');
+    }
 
     // status must be valid enum
     const validStatuses = ['draft', 'active', 'archived', 'cancelled'];

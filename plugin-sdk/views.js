@@ -35,6 +35,8 @@ function permissionCheckView(entry) {
  * @property {string} id
  * @property {string} name
  * @property {string} version
+ * @property {number|null} sdk
+ * @property {'supported'|'incompatible'|'unknown'} compatibility
  * @property {string} author
  * @property {string} description
  * @property {boolean} official
@@ -83,6 +85,8 @@ function buildView({ entry, record, safeMode, limitWarning }) {
         id,
         name: manifest ? manifest.name : id,
         version: manifest ? manifest.version : '',
+        sdk: manifest?.sdk ?? null,
+        compatibility: entry?.status === 'incompatible' ? 'incompatible' : manifest ? 'supported' : 'unknown',
         author: manifest ? manifest.author : '',
         description: manifest ? manifest.description : '',
         official: entry ? entry.official : false,
@@ -95,6 +99,9 @@ function buildView({ entry, record, safeMode, limitWarning }) {
         limitWarning,
         settings: structuredClone(manifest ? manifest.settings : []),
         hasClient: Boolean(manifest && manifest.client),
+        ...(status === 'on' && record?.surfaces?.length ? {
+            surfaces: record.surfaces.map(({ kind, id, title, access }) => ({ kind, id, title, access }))
+        } : {}),
         collections: [...stored.collections],
         permissionCheck: permissionCheckView(entry)
     };

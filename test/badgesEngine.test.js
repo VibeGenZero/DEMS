@@ -79,6 +79,23 @@ async function setup(options) {
     return { ...fake, engine, badge, drain };
 }
 
+test('a new badge posts an inbox entry while a disabled DM or backfill stays silent', async () => {
+    const { ctx, engine, badge, drain } = await setup();
+    const sent = [];
+    ctx.notifications = { send: async notice => { sent.push(notice); return { immediate: false }; } };
+    ctx.settings.get = async () => ({ dmOnAward: true });
+    const dms = [];
+    ctx.discord.sendDM = async id => { dms.push(id); };
+    const b = await badge('Quiz');
+    const item = await engine.award({ badge: b, userId: 'player', by: 'team', notify: true });
+    await engine.award({ badge: b, userId: 'older', by: 'rule', notify: false });
+    await drain();
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].userId, 'player');
+    assert.equal(sent[0].eventKey, item.awardedAt);
+    assert.deepEqual(dms, []);
+});
+
 test('a retry clicked twice still lets a later revoke take the role', async () => {
     const { engine, badge, has, drain, discordState } = await setup();
     const b = await badge('B', 'R');

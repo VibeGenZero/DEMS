@@ -49,12 +49,12 @@ const REFUSALS = Object.freeze({
     noDescription: 'Es gibt noch keine Beschreibung zum Verbessern.'
 });
 const EMPTY_REPLY = 'Ich konnte daraus keine Änderungen ableiten. Beschreib es bitte etwas genauer.';
-const DEFAULT_REPLY = 'Entwurf ist im Formular.';
+const DEFAULT_REPLY = 'Dein Vorschlag ist bereit.';
 const NOT_ALLOWED_NOTE = 'Felder wie Status oder Banner setze ich nicht – die änderst du selbst.';
 const JSON_REPAIR = 'Antworte nur mit einem JSON-Objekt.';
 
 const DRAFT_RULES = [
-    'Du bist der Assistent im Event-Editor einer Discord-Community. Ein Admin beschreibt in freiem Text, was er plant; du füllst damit das Event-Formular.',
+    'Du bist der Assistent im Event-Editor einer Discord-Community. Ein Admin beschreibt in freiem Text, was er plant. Du machst nur Vorschläge und änderst nichts am Formular.',
     'Antworte mit genau einem JSON-Objekt und sonst nichts: {"patch": {…nur die Felder, die sich ändern…}, "reply": "<ein oder zwei Sätze auf Deutsch>", "questions": ["…", höchstens 3]}.',
     '"patch" enthält nur Felder aus der Feldliste unten, mit Werten im dort beschriebenen Format. Felder, die sich nicht ändern, lässt du weg.',
     'Frag nach, statt zu raten: Fehlt das Datum oder etwas anderes Wesentliches, setze, was du sicher weißt, und stelle bis zu drei kurze Fragen in "questions".',
@@ -64,6 +64,11 @@ const DRAFT_RULES = [
 ].join('\n');
 
 const TEXT_KINDS = Object.freeze({
+    'event-idea': {
+        max: DESCRIPTION_MAX,
+        rules: 'Entwirf eine Idee für einen gemeinsamen Spieleabend mit einem kurzen Ablauf. Nutze verfügbare Angaben. Erfinde keine festen Zusagen oder Termine. Gib nur eine deutsche Eventbeschreibung zurück.',
+        task: 'Schlage eine Veranstaltungsidee vor.'
+    },
     'improve-description': {
         max: DESCRIPTION_MAX,
         rules: `Überarbeite die Beschreibung des Events: dieselben Fakten, nichts dazu erfinden und nichts weglassen, klarer und übersichtlich gegliedert in Markdown (Absätze, Überschriften, Listen), auf Deutsch, höchstens ${DESCRIPTION_MAX} Zeichen. Antworte nur mit der neuen Beschreibung.`,
@@ -468,7 +473,7 @@ function stripFence(text) {
  * Rewrite one text field of the form.
  *
  * @param {Object} params
- * @param {'improve-description'|'suggest-ai-notes'} params.kind
+ * @param {'event-idea'|'improve-description'|'suggest-ai-notes'} params.kind
  * @param {Object} params.draft -> The form as collectEventDraft() returns it.
  * @param {string} params.adminId
  * @param {Object} [params.client]
@@ -492,4 +497,4 @@ async function rewriteText({ kind, draft, adminId, client, now = new Date() }) {
     });
 }
 
-module.exports = { draftEvent, rewriteText, extractJson, AdminAiRefusal };
+module.exports = { draftEvent, rewriteText, extractJson, AdminAiRefusal, adminClient, withCountedCalls, stripFence };

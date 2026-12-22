@@ -1,5 +1,5 @@
 /**
- * Plugin hooks (SDK 1.0, `registration.checkedIn` since 1.1).
+ * Plugin hooks (SDK 1.0, check-in since 1.1, corrections since 1.4).
  *
  * The core calls `emitHook` after a change is committed. It never waits for
  * plugin handlers: every plugin has its own promise chain, so its handlers
@@ -17,7 +17,7 @@ const { studioEmit, studioFrame } = require('./studio');
 
 const HOOK_NAMES = [
     'event.created', 'event.published', 'event.updated', 'event.ended',
-    'event.cancelled', 'event.deleted', 'member.deleted', 'registration.checkedIn'
+    'event.cancelled', 'event.deleted', 'member.deleted', 'registration.checkedIn', 'registration.corrected', 'clock.tick'
 ];
 
 /** Hooks that carry event data and need the `events:read` permission. */

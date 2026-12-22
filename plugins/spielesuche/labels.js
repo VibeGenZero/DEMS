@@ -27,7 +27,7 @@ function describe(round) {
         .map(part => (mode && part.startsWith(mode + ' – ') ? part.slice(mode.length + 3) : part))
         .filter(part => part !== mode)
         .join(' · ');
-    return { subtitle: [mode, round.platform].filter(Boolean).join(' · ') || 'Alle Plattformen', facts, comment };
+    return { subtitle: [mode, round.platform, round.language, round.style].filter(Boolean).join(' · ') || 'Alle Plattformen', facts, comment };
 }
 
 /**

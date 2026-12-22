@@ -83,6 +83,7 @@ function renderColorCell(scheme, field, source, defaults, escapeHtml) {
     const clearDisabled = rawValue ? '' : ' disabled';
 
     return `<div class="cd-color-cell">
+        <label class="cd-scheme" for="cd-color-${scheme}-${field.key}">${schemeLabel}</label>
         <input type="color" class="form-control form-control-color cd-color-picker" id="cd-color-${scheme}-${field.key}" value="${escapeHtml(pickerValue)}" data-input="p:custom-design:setColor" data-scheme="${scheme}" data-key="${field.key}" aria-label="${escapeHtml(field.label)} (${schemeLabel})">
         <input type="text" class="form-control form-control-sm cd-hex-input" id="cd-hex-${scheme}-${field.key}" value="${escapeHtml(rawValue)}" placeholder="${escapeHtml(defaultValue)}" maxlength="7" data-input="p:custom-design:setHex" data-scheme="${scheme}" data-key="${field.key}" aria-label="${escapeHtml(field.label)} Hex (${schemeLabel})">
         <button type="button" class="btn btn-ghost btn-sm cd-clear-btn" id="cd-clear-${scheme}-${field.key}" data-click="p:custom-design:clearColor" data-scheme="${scheme}" data-key="${field.key}" title="Auf Standard (${escapeHtml(defaultValue)}) zurücksetzen" aria-label="${escapeHtml(field.label)} (${schemeLabel}) auf Standard zurücksetzen"${clearDisabled}>
@@ -178,20 +179,20 @@ export function renderDesignPage(model = {}, helpers) {
         <div class="cd-top-row">
             <ul class="nav nav-pills cd-tabs" role="tablist">
                 <li class="nav-item" role="presentation">
-                    <button type="button" class="nav-link${isTokensTab ? ' active' : ''}" role="tab" aria-selected="${isTokensTab}" data-click="p:custom-design:showTab" data-tab="tokens">
-                        <i class="bi bi-sliders me-1" aria-hidden="true"></i>Farben &amp; Formen
+                    <button type="button" class="nav-link${isTokensTab ? ' active' : ''}" role="tab" id="cd-tab-tokens" aria-controls="cd-panel-tokens" aria-selected="${isTokensTab}" data-click="p:custom-design:showTab" data-tab="tokens">
+                        <i class="bi bi-sliders" aria-hidden="true"></i>Farben &amp; Formen
                     </button>
                 </li>
                 <li class="nav-item" role="presentation">
-                    <button type="button" class="nav-link${isCssTab ? ' active' : ''}" role="tab" aria-selected="${isCssTab}" data-click="p:custom-design:showTab" data-tab="css">
-                        <i class="bi bi-code-slash me-1" aria-hidden="true"></i>Eigenes CSS
+                    <button type="button" class="nav-link${isCssTab ? ' active' : ''}" role="tab" id="cd-tab-css" aria-controls="cd-panel-css" aria-selected="${isCssTab}" data-click="p:custom-design:showTab" data-tab="css">
+                        <i class="bi bi-code-slash" aria-hidden="true"></i>Eigenes CSS
                     </button>
                 </li>
             </ul>
-            <div id="cd-status-area">${renderStatusLine({ draftError, saveState }, escapeHtml)}</div>
+            <div id="cd-status-area" role="status">${renderStatusLine({ draftError, saveState }, escapeHtml)}</div>
         </div>
 
-        <section class="glass-card cd-card${isTokensTab ? '' : ' is-hidden'}" id="cd-panel-tokens">
+        <section class="glass-card cd-card${isTokensTab ? '' : ' is-hidden'}" id="cd-panel-tokens" role="tabpanel" aria-labelledby="cd-tab-tokens">
             <div class="cd-token-grid">
                 <div class="cd-token-head">
                     <span>Farbe</span>
@@ -213,13 +214,27 @@ export function renderDesignPage(model = {}, helpers) {
             </div>
         </section>
 
-        <section class="glass-card cd-card${isCssTab ? '' : ' is-hidden'}" id="cd-panel-css">
-            <p class="cd-css-hint text-secondary">
-                Eigenes CSS gilt auf der ganzen Seite. Aus Sicherheitsgründen sind <code>url()</code>, <code>@import</code>, <code>@font-face</code> und Backslashes (<code>\\</code>) nicht erlaubt. Design-Tokens (<code>--accent</code>, <code>--bg-card</code>, …) sind der stabile Weg – Klassennamen können sich bei DEMS-Updates ändern.
+        <section class="glass-card cd-card${isCssTab ? '' : ' is-hidden'}" id="cd-panel-css" role="tabpanel" aria-labelledby="cd-tab-css">
+            <p class="cd-css-hint text-secondary" id="cd-css-scope">
+                Dein CSS gilt in der ganzen App. Mit <code>.minipage</code> gestaltest du nur die Website und ihre Vorschau.
             </p>
+            <details class="cd-examples">
+                <summary>CSS für die MiniPage</summary>
+                <p>Mit <code>.minipage-title</code> erreichst du die Überschriften. Verwende für Farben die Variablen der App, etwa <code>--accent-text</code> oder <code>--bg-card</code>.</p>
+                <code>.minipage-title { color: var(--accent-text) }</code>
+                <ul>
+                    <li><code>#login-minipage</code> vor der Anmeldung</li>
+                    <li><code>#member-minipage</code> für Mitglieder</li>
+                    <li><code>#site-preview</code> in der Editorvorschau</li>
+                </ul>
+                <p>Wenn deine Vorlage eigene Farben verwendet, wähle im <a href="#website/editor">Website-Editor</a> unter „Design und Vorlagen“ die Designquelle „App-Design“.</p>
+            </details>
             <label class="form-label" for="cd-css">Eigenes CSS</label>
-            <textarea class="form-control cd-css-textarea" id="cd-css" rows="12" maxlength="50000" placeholder="/* Eigenes CSS, z. B. .glass-card { ... } */" data-input="p:custom-design:editCss">${escapeHtml(source.css || '')}</textarea>
+            <textarea class="form-control cd-css-textarea" id="cd-css" rows="12" maxlength="50000" placeholder="/* Hier kannst du eigenes CSS eintragen. */" aria-describedby="cd-css-scope cd-css-limits cd-draft-error" spellcheck="false" data-input="p:custom-design:editCss">${escapeHtml(source.css || '')}</textarea>
             ${cssErrorHtml}
+            <p class="cd-css-hint text-secondary mt-2 mb-0" id="cd-css-limits">
+                Aus Sicherheitsgründen sind <code>url()</code>, <code>@import</code>, <code>@font-face</code> und Backslashes (<code>\\</code>) nicht erlaubt.
+            </p>
         </section>
 
         <div id="cd-warnings-area">${renderWarningsList(warnings, escapeHtml)}</div>

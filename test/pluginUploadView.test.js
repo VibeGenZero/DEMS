@@ -88,6 +88,43 @@ test('a card with a permission mismatch warns about it', async () => {
     assert.match(html, /Berechtigungen passen nicht zum Code: im Code, aber nicht angegeben: Netz/);
 });
 
+test('compatibility and update actions belong to the correct library entries', async () => {
+    const { app } = await load();
+    assert.match(app.renderPluginCard(CUSTOM), /SDK-Kompatibilität unbekannt/);
+    const view = { ...CUSTOM, sdk: 1.4, compatibility: 'supported' };
+    const html = app.renderPluginCard(view, { uploadEnabled: true });
+    assert.match(html, /SDK 1\.4 kompatibel/);
+    assert.match(html, /Update prüfen/);
+    assert.doesNotMatch(app.renderPluginCard(view, { uploadEnabled: false }), /Update prüfen/);
+    assert.doesNotMatch(app.renderPluginCard({ ...view, official: true }, { uploadEnabled: true }), /Update prüfen/);
+    assert.match(app.renderPluginCard({ ...view, sdk: null, compatibility: 'incompatible' }), /SDK inkompatibel/);
+});
+
+test('updates require a fresh grant approval and show escaped changes before installation', async () => {
+    const diff = { added: [{ key: 'network', label: 'Netz' }], removed: [{ key: 'theme', label: 'Design' }],
+        previousSdk: 1, required: [{ key: 'new', label: '<Neu>' }], optional: [] };
+    const { app, element, requests } = await load({
+        '/api/admin/plugins/upload/check': { uploadId: 'u1', report: { ...REPORT, replaces: { version: '1.0.0' }, diff } },
+        '/api/admin/plugins/upload/install': { plugin: CUSTOM }
+    });
+    await app.runAction('openPluginUpload', { dataset: { pluginId: CUSTOM.id } });
+    const file = { files: [{ name: 'hook-recorder-1.2.0.dems', arrayBuffer: async () => new ArrayBuffer(1) }] };
+    await app.runAction('pluginUploadFile', file);
+    const html = element('plugin-upload-report').innerHTML;
+    assert.match(html, /Neue Berechtigungen.*Netz/);
+    assert.match(html, /Entfallende Berechtigungen.*Design/);
+    assert.match(html, /Neue Pflichtfelder.*&lt;Neu&gt;/);
+    element('plugin-upload-password').value = 'geheim';
+    await app.runAction('pluginUploadInput', element('plugin-upload-password'));
+    assert.equal(element('plugin-upload-confirm').disabled, true);
+    element('plugin-upload-approval').checked = true;
+    await app.runAction('pluginUploadInput', element('plugin-upload-approval'));
+    assert.equal(element('plugin-upload-confirm').disabled, false);
+    await app.runAction('installPluginUpload', element('plugin-upload-confirm'));
+    const install = requests.find(request => request.url === '/api/admin/plugins/upload/install');
+    assert.deepEqual(JSON.parse(install.body).approved, ['network']);
+});
+
 test('the status Neustart nötig is drawn as a warning chip', async () => {
     const { app } = await load();
     assert.match(app.renderPluginCard({ ...CUSTOM, status: 'restart', statusText: 'Neustart nötig' }), /chip-warning[^>]*>Neustart nötig/);

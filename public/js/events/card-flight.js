@@ -12,19 +12,24 @@ import { prefersReducedMotion, SPRING } from '../core/motion.js';
 import { handleRoute, navigateTo } from '../core/router.js';
 import { state } from '../core/state.js';
 import { toggleElement } from '../core/ui.js';
+import { initCardTilt } from './card-tilt.js';
+import { frameBanner } from './banner.js';
 
 export const FLIGHT_OPEN = { dim: 0.4, recede: 0.6, lift: 0.5, growAt: 0.42, grow: 0.55, faceOut: 0.18, contentIn: 0.35 };
 export const FLIGHT_CLOSE = { contentOut: 0.15, faceInAt: 0.3, faceIn: 0.2, shrinkAt: 0.05, shrink: 0.45, homeOverlap: 0.06, home: 0.55, recede: 0.55, dim: 0.45 };
 export const LIFT_SCALE = 1.06;
 export const RECEDE_SCALE = 0.95;
 export const SCRIM_OPACITY = 0.8;
-// Height of .event-detail-banner-header in style.css (a test keeps both equal)
+// Desktop fallback for the responsive .event-detail-banner-header.
 export const DETAIL_BANNER_HEIGHT = 220;
 export const LAND_TIMEOUT_MS = 1500;
 const FADE_AWAY_SECONDS = 0.3;
 
 // The flight of the open event page: { eventId, media, radius, mediaBox, scrollY, size, face }
 let flight = null;
+// Even without a flight, remember the source for Escape and keyboard focus.
+let directEventId = null;
+let directScrollY = 0;
 // "opening" or "closing" while the layer moves
 let phase = null;
 
@@ -61,6 +66,22 @@ export function fullRect(viewport) {
 
 const viewportSize = () => ({ width: document.documentElement.clientWidth, height: window.innerHeight });
 const boxOf = (rect) => ({ left: rect.left, top: rect.top, width: rect.width, height: rect.height });
+// During opening the detail route is still hidden. Measure its responsive
+// CSS height and use the overview bounds to respect an optional sidebar.
+// During closing the live banner already includes scroll and header offsets.
+function bannerTarget(viewport) {
+    const banner = document.getElementById('detail-banner-area');
+    const visible = banner?.getBoundingClientRect();
+    if (visible?.height) return boxOf(visible);
+    const overview = document.getElementById('events-section')?.getBoundingClientRect();
+    return {
+        left: overview?.left || 0,
+        top: document.getElementById('main-navbar')?.offsetHeight || 0,
+        width: overview?.width || viewport.width,
+        height: (banner && parseFloat(getComputedStyle(banner).height)) || DETAIL_BANNER_HEIGHT
+    };
+}
+
 const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 // Play a timeline; while it runs, stopFlight() can cut it short (the promise still resolves)
 let stopRunning = null;
@@ -107,9 +128,10 @@ function buildLayer({ sheetBox, radius, bannerBox, faceOpacity }) {
     };
     const media = inertCopy(flight.media);
     media.querySelector('.event-card-category')?.remove();
+    frameBanner(media.querySelector('.event-card-banner'));
     parts.banner.append(media);
-    parts.banner.insertAdjacentHTML('beforeend', '<div class="card-flight-banner-overlay"></div>');
     // The same copy of the card serves both ways; append() moves it into the new layer
+    parts.face.classList.toggle('is-list', flight.list);
     parts.face.append(flight.face);
     gsap.set(parts.sheet, { ...sheetBox, borderRadius: radius, scale: 1 });
     gsap.set(parts.banner, bannerBox);
@@ -147,11 +169,14 @@ export async function openEventCard(card, event = {}) {
     const eventId = card.dataset.eventId;
     if (!eventId || phase) return;
     if (prefersReducedMotion() || !isPlainClick(event)) {
+        directEventId = eventId;
+        directScrollY = window.scrollY;
         navigateTo(`event/${eventId}`);
         return;
     }
     phase = 'opening';
     const viewport = viewportSize();
+    const target = bannerTarget(viewport);
     const origin = boxOf(card.getBoundingClientRect());
     const media = card.querySelector('.event-card-media');
     const mediaRect = media ? media.getBoundingClientRect() : { left: origin.left, top: origin.top, width: origin.width, height: 0 };
@@ -161,6 +186,7 @@ export async function openEventCard(card, event = {}) {
         radius: parseFloat(getComputedStyle(card).borderTopLeftRadius) || 0,
         mediaBox: { left: mediaRect.left - origin.left, top: mediaRect.top - origin.top, width: mediaRect.width, height: mediaRect.height, borderRadius: media ? parseFloat(getComputedStyle(media).borderTopLeftRadius) || 0 : 0 },
         scrollY: window.scrollY,
+        list: !!card.closest('.event-grid.is-list'),
         size: { width: origin.width, height: origin.height },
         face: inertCopy(card)
     };
@@ -180,7 +206,7 @@ export async function openEventCard(card, event = {}) {
         if (content) tl.to(content, { scale: RECEDE_SCALE, duration: o.recede, ease: 'power2.out' }, 0);
         tl.to(parts.sheet, { ...centerRect(origin, viewport), scale: LIFT_SCALE, duration: o.lift, ease: SPRING }, 0);
         tl.to(parts.sheet, { ...fullRect(viewport), scale: 1, borderRadius: 0, duration: o.grow, ease: 'power3.inOut' }, o.growAt);
-        tl.to(parts.banner, { left: 0, top: 0, width: viewport.width, height: DETAIL_BANNER_HEIGHT, borderRadius: 0, duration: o.grow, ease: 'power3.inOut' }, o.growAt);
+        tl.to(parts.banner, { ...target, borderRadius: 0, duration: o.grow, ease: 'power3.inOut' }, o.growAt);
         tl.to(parts.face, { opacity: 0, duration: o.faceOut, ease: 'none' }, o.growAt);
     });
 
@@ -214,6 +240,8 @@ export async function openEventCard(card, event = {}) {
  * @returns {boolean} -> True when the flight home has begun (finish it with landCardFlight).
  */
 export function beginCardClose(route) {
+    if (route !== 'events' && window.location.hash !== `#event/${directEventId}`) directEventId = null;
+    if (directEventId && route === 'events') return true;
     if (!flight) return false;
     // A route change while the card still flies open, other than the flight's own: stop the flight
     if (phase === 'opening' && window.location.hash !== `#event/${flight.eventId}`) {
@@ -226,9 +254,15 @@ export function beginCardClose(route) {
         endFlight();
         return false;
     }
+    if (prefersReducedMotion()) {
+        directEventId = flight.eventId;
+        directScrollY = flight.scrollY;
+        endFlight();
+        return true;
+    }
     phase = 'closing';
     const viewport = viewportSize();
-    const parts = buildLayer({ sheetBox: fullRect(viewport), radius: 0, bannerBox: { left: 0, top: -window.scrollY, width: viewport.width, height: DETAIL_BANNER_HEIGHT, borderRadius: 0 }, faceOpacity: 0 });
+    const parts = buildLayer({ sheetBox: fullRect(viewport), radius: 0, bannerBox: { ...bannerTarget(viewport), borderRadius: 0 }, faceOpacity: 0 });
     gsap.set(parts.scrim, { opacity: SCRIM_OPACITY });
     const page = document.getElementById('event-detail-section');
     if (page) {
@@ -253,6 +287,16 @@ export function beginCardClose(route) {
  * @returns {Promise<void>}
  */
 export async function landCardFlight(overviewShown) {
+    if (directEventId) {
+        const eventId = directEventId;
+        directEventId = null;
+        await overviewShown;
+        if (document.activeElement === document.body && window.location.hash === '#events') {
+            window.scrollTo?.(0, directScrollY);
+            document.querySelector(`#events-grid .event-card[data-event-id="${CSS.escape(eventId)}"]`)?.focus({ preventScroll: true });
+        }
+        return;
+    }
     if (!flight || phase !== 'closing') return;
     const { parts, eventId, size } = flight;
     const c = FLIGHT_CLOSE;
@@ -296,16 +340,18 @@ export function closeEventPage() {
 }
 
 /**
- * Esc closes a page that a card flight opened, unless a dialog is open or
+ * Esc closes a page that a card opened, unless a dialog is open or
  * someone is typing.
  *
  * @param {Document} root -> Usually document.
  * @returns {void}
  */
 export function initCardFlight(root) {
+    initCardTilt(root);
     root.addEventListener('keydown', (event) => {
-        if (event.key !== 'Escape' || !flight || phase) return;
-        if (window.location.hash !== `#event/${flight.eventId}`) return;
+        const eventId = directEventId || flight?.eventId;
+        if (event.key !== 'Escape' || !eventId || phase) return;
+        if (window.location.hash !== `#event/${eventId}`) return;
         if (document.querySelector('.modal.show')) return;
         const target = event.target;
         if (target && (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable)) return;

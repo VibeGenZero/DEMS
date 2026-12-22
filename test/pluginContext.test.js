@@ -18,7 +18,7 @@ const hooks = require('../plugin-sdk/hooks');
 const state = require('../plugin-sdk/state');
 const { createContext } = require('../plugin-sdk/context');
 
-const USED = ['events', 'users', 'registrations', 'auditLogs', 'pluginState', 'pluginSettings'];
+const USED = ['events', 'users', 'registrations', 'auditLogs', 'pluginState', 'pluginSettings', 'eventTeams'];
 const DAY = 24 * 60 * 60 * 1000;
 
 let logs;
@@ -152,7 +152,38 @@ test('event hooks need events:read, member.deleted needs nothing', async () => {
     assert.doesNotThrow(() => withRead.hooks.on('event.created', () => {}));
 });
 
+test('only the enabled tournament host can read nonempty confirmed teams within the current event grant', async () => {
+    const user = { id: 'manager' };
+    await assert.rejects(build([]).ctx.events.teams(user), PluginPermissionError);
+    await assert.rejects(build(['events:teams']).ctx.events.teams(user), PluginHttpError);
+    const { runtime } = build();
+    const plugin = { ...entry(['events:teams']), official: true, id: 'tournaments' };
+    const ctx = createContext({ entry: plugin, host: runtime });
+    await assert.rejects(ctx.events.teams(user), PluginHttpError);
+    runtime.active = () => true;
+    await setDoc(doc(db, 'events', 'e'), { title: 'E', status: 'active', coOrganizers: [{ userId: 'manager', registrations: true }] });
+    await setDoc(doc(db, 'registrations', 'r'), { userId: 'u', status: 'accepted', eventId: 'e' });
+    await setDoc(doc(db, 'registrations', 's'), { userId: 'v', status: 'waitlisted', eventId: 'e' });
+    await setDoc(doc(db, 'eventTeams', 'e'), { revision: 'abc', teams: [
+        { name: 'A', members: ['r'] }, { name: 'B', members: ['s'] }, { name: 'C', members: [] }
+    ] });
+    assert.deepEqual(await ctx.events.teams(user), [
+        { id: 'e', title: 'E', manage: true, teams: [{ id: 'abc-0', name: 'A' }] }
+    ]);
+    assert.deepEqual(await ctx.events.teams({ id: 'u' }), [{ id: 'e', title: 'E', manage: false, teams: [] }]);
+    assert.deepEqual(await ctx.events.teams(user, 'other'), []);
+    await setDoc(doc(db, 'events', 'e'), { title: 'E', status: 'draft' });
+    assert.deepEqual(await ctx.events.teams(user), []);
+});
+
+test('clock.tick has its own explicit permission', () => {
+    assert.throws(() => build(['notifications:send']).ctx.hooks.on('clock.tick', () => {}), PluginPermissionError);
+    assert.doesNotThrow(() => build(['clock:tick']).ctx.hooks.on('clock.tick', () => {}));
+});
+
 test('registration.checkedIn needs registrations:read', () => {
+    assert.throws(() => build([]).ctx.hooks.on('registration.corrected', () => {}), PluginPermissionError);
+    assert.doesNotThrow(() => build(['registrations:read']).ctx.hooks.on('registration.corrected', () => {}));
     assert.throws(() => build([]).ctx.hooks.on('registration.checkedIn', () => {}), PluginPermissionError);
     assert.doesNotThrow(() => build(['registrations:read']).ctx.hooks.on('registration.checkedIn', () => {}));
 });
@@ -321,6 +352,38 @@ test('ctx.httpError builds a PluginHttpError', () => {
     assert.ok(err instanceof PluginHttpError);
     assert.equal(err.status, 418);
     assert.equal(err.message, 'Ich bin eine Teekanne.');
+});
+
+test('ctx.members.contacts needs its own grant and re-checks mutual consent', async () => {
+    const self = '111111111111111111';
+    const peer = '222222222222222222';
+    const profile = { directory: true, acceptContacts: true };
+    const edge = doc(db, 'communityContacts', self + '_' + peer);
+    await setDoc(doc(db, 'directorySettings', 'config'), { enabled: true });
+    for (const id of [self, peer]) await setDoc(doc(db, 'memberProfiles', id), profile);
+    const link = state => setDoc(edge, { senderId: self, receiverId: peer, state });
+    await link('pending');
+    await assert.rejects(build(['members:read']).ctx.members.contacts(self), PluginPermissionError);
+    const { ctx } = build(['contacts:read']);
+    assert.deepEqual(await ctx.members.contacts(self), []);
+    await link('confirmed');
+    assert.deepEqual(await ctx.members.contacts(self), [peer]);
+    await setDoc(doc(db, 'memberProfiles', peer), { ...profile, acceptContacts: false });
+    assert.deepEqual(await ctx.members.contacts(self), []);
+});
+
+test('ctx.media.list requires media:read and exposes only public reusable artwork', async () => {
+    await assert.rejects(async () => build().ctx.media.list(), PluginPermissionError);
+    const id = '3579609c-20a0-4c8f-b293-27af2b9ec333';
+    const record = doc(db, 'siteMedia', id);
+    const art = { ownerId: 'private', alt: 'Spiel', kind: 'gallery' };
+    const { ctx } = build(['media:read']);
+    try {
+        await setDoc(record, { ...art, visibility: 'private' });
+        assert.deepEqual(await ctx.media.list(), []);
+        await setDoc(record, { ...art, visibility: 'public' });
+        assert.deepEqual(await ctx.media.list(), [{ id, alt: 'Spiel' }]);
+    } finally { await deleteDoc(record); }
 });
 
 test('ctx.discord checks its permission and ctx.data records collections', async () => {

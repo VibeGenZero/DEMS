@@ -6,7 +6,7 @@
  * Seed data: dev/seedData.js (dev mock mode).
  */
 const { test, expect } = require('@playwright/test');
-const { watchErrors, loginAs, navigate, waitForDialog, closeEditor } = require('./helpers');
+const { watchErrors, loginAs, navigate, waitForDialog, closeEditor, tabKey } = require('./helpers');
 
 async function openWizard(page) {
     await navigate(page, 'admin');
@@ -160,12 +160,59 @@ test('"Speichern" shows the first step with problems and marks every such step',
     expect(errors).toEqual([]);
 });
 
+test('editing shows a loading state instead of the previous form, then offers keyboard step buttons', async ({ page, browserName }) => {
+    const errors = watchErrors(page);
+    await loginAs(page, 'admin');
+    await navigate(page, 'admin');
+    // Pause the real response at the consumer, including when a service worker handles the request.
+    await page.evaluate(() => {
+        const original = window.fetch;
+        const settings = Promise.withResolvers();
+        window.releaseBotSettings = settings.resolve;
+        window.fetch = async (...args) => {
+            const response = await original(...args);
+            if (response.url.endsWith('/api/admin/bot/settings')) {
+                window.fetch = original;
+                window.botSettingsArrived = true;
+                await settings.promise;
+            }
+            return response;
+        };
+    });
+    const editor = page.locator('#event-editor-section');
+    const steps = editor.locator('.wizard-nav');
+    await page.locator('#admin-events-table tbody tr', { hasText: 'Community-Spieleabend' }).locator('.data-table-title').click();
+    try {
+        await page.waitForFunction(() => window.botSettingsArrived, null, { timeout: 5000 });
+        await expect(editor.getByText('Event wird geladen …', { exact: true })).toBeVisible();
+        await expect(editor.locator('.editor-topbar .btn-back')).toBeVisible();
+        await expect(editor.locator('#event-editor-save')).toBeHidden();
+        await expect(editor.locator('#event-title')).toBeHidden();
+        await expect(steps).toBeHidden();
+    } finally {
+        await page.evaluate(() => window.releaseBotSettings());
+    }
+    await expect(steps.getByRole('button')).toHaveCount(5);
+    const last = steps.getByRole('button', { name: /Erweitert/ });
+    await last.press('Enter');
+    await expect(last).toHaveAttribute('aria-current', 'step');
+    await expect(editor.locator('#wizard-btn-save')).toBeVisible();
+    await last.press(tabKey(browserName, true));
+    await page.keyboard.press('Space');
+    await expect(editor.locator('#wizard-page-4')).toBeVisible();
+    await expect(last).not.toHaveAttribute('aria-current', 'step');
+    expect(errors).toEqual([]);
+});
+
 test('a new location offers "Teilnehmer benachrichtigen" and the save tells how many were notified', async ({ page }, testInfo) => {
     const errors = watchErrors(page);
     await loginAs(page, 'admin');
     await navigate(page, 'admin');
     await page.locator('#admin-events-table tbody tr', { hasText: 'Community-Spieleabend' }).locator('.data-table-title').click();
     await expect(page.locator('#event-editor-section')).toBeVisible();
+
+    // Keep a stored category that is not one of the editor defaults.
+    await expect(page.locator('#event-category')).toHaveValue('Gaming');
 
     // Unchanged: no switch next to "Speichern"
     await page.locator('#event-editor-section [data-click="wizardGoTo"][data-step="5"]').click();
@@ -187,6 +234,8 @@ test('a new location offers "Teilnehmer benachrichtigen" and the save tells how 
     await page.locator('#wizard-btn-save').click();
     await expect(page.locator('#event-editor-section')).toBeHidden();
     await expect(page.locator('#toast-message')).toHaveText(/^Event aktualisiert – \d+ Teilnehmer benachrichtigt\.$/);
+    const after = await page.request.get('/api/events/dev-event-open');
+    expect((await after.json()).category).toBe('Gaming');
     expect(errors).toEqual([]);
 });
 
@@ -386,7 +435,9 @@ test('the AI assistant fills the title, marks it, and „Rückgängig" takes it 
     await expect(page.locator('#editor-assist-input')).toBeFocused();
     await page.fill('#editor-assist-input', 'Raid am Samstag');
     await page.click('#editor-assist-send');
-    await expect(page.locator('#editor-assist-messages')).toContainText('Entwurf ist im Formular.');
+    await expect(page.locator('#editor-assist-messages')).toContainText('Nachher');
+    await expect(page.locator('#event-title')).toHaveValue('');
+    await page.locator('#editor-assist-accept').press('Enter');
     await expect(page.locator('#event-title')).toHaveValue('Raid am Samstag');
     await expect(page.locator('#event-title')).toHaveClass(/is-ai-filled/);
     await expect(page.locator('#ai-mark-title')).toHaveText('von KI');
@@ -436,6 +487,7 @@ test('every visible group of every step is a card, and an AI mark stays inside i
     // The description card holds its own „von KI“ mark (mock provider: „Mit KI verbessern“ always answers)
     await page.locator('#wstep-1').click();
     await page.click('#event-description-improve');
+    await page.click('#editor-assist-accept');
     await expect(page.locator('#event-description-group #ai-mark-description')).toBeVisible();
     expect(errors).toEqual([]);
 });

@@ -1,6 +1,6 @@
 /**
  * The AI assistant of the event editor: a side panel where the admin
- * describes the event in free text and the AI fills the form, plus two field
+ * describes the event in free text and reviews suggested fields, plus two field
  * helpers (rewrite the description, suggest the notes for the assistant).
  * Nothing is saved here: a patch only changes the form, marks the changed
  * fields with „von KI" and can be undone once. The server checks every patch
@@ -64,12 +64,13 @@ let mounted = null;
 let conversation = [];
 let running = false;
 let undo = null;
+let suggestion = null;
 let messages = [];
 let messageCount = 0;
 const marks = new Map();
 
 const byId = (id) => document.getElementById(id);
-const isOn = () => !!(state.aiInfo && state.aiInfo.adminAssistant);
+const isOn = () => !!(state.currentUser?.isAdmin && state.aiInfo?.adminAssistant);
 const isPanelOpen = () => !byId('event-editor-assist').classList.contains('is-hidden') && byId('event-editor-assist').style.display !== 'none';
 
 // Same value for the form: '20' and 20, an empty list and a missing one are no change
@@ -140,6 +141,64 @@ function offerUndo(element) {
     undo.button = button;
 }
 
+const STALE = 'Der Entwurf wurde inzwischen geändert. Fordere einen neuen Vorschlag an.';
+
+function dropSuggestion() {
+    suggestion?.button.remove();
+    suggestion = null;
+}
+
+function review(element, before, patch, hint = false) {
+    dropSuggestion();
+    if (!sameValue(collectEventDraft(), before)) {
+        element.innerHTML = STALE;
+        return;
+    }
+    const changed = Object.keys(patch || {}).filter(field => Object.hasOwn(AI_FIELD_INPUTS, field) && !sameValue(patch[field], before[field]));
+    if (!changed.length) return;
+    const display = value => {
+        if (typeof value === 'boolean') return value ? 'Ja' : 'Nein';
+        return escapeHtml(typeof value === 'object' && value !== null ? JSON.stringify(value) : String(value ?? '')) || '–';
+    };
+    const label = field => byId(AI_FIELD_INPUTS[field])?.labels?.[0]?.textContent?.trim() || ({
+        title: 'Titel', description: 'Beschreibung', aiNotes: 'Zusatzinfos', slots: 'Slots', requiredRoles: 'Rollen',
+        formFields: 'Anmeldeformular', customBotMessages: 'Bot-Nachrichten', channelConfig: 'Kanal-Einstellungen'
+    })[field] || 'Feld';
+    element.innerHTML += changed.map(field => `<div class="text-break mb-2"><strong>${escapeHtml(label(field))}</strong>
+        <div>Vorher · ${display(before[field])}</div><div>Nachher · ${display(patch[field])}</div></div>`).join('');
+    const button = document.createElement('button');
+    button.id = 'editor-assist-accept';
+    button.type = 'button';
+    button.className = 'btn btn-accent btn-sm';
+    button.dataset.click = 'acceptEditorSuggestion';
+    button.textContent = 'Vorschlag übernehmen';
+    element.appendChild(button);
+    suggestion = { button, element, before, patch, hint };
+    const list = byId('editor-assist-messages');
+    list.scrollTop = list.scrollHeight;
+}
+
+async function acceptEditorSuggestion() {
+    if (!mounted || !isOn() || !suggestion || running) return;
+    const { element, before, patch, hint } = suggestion;
+    dropSuggestion();
+    if (!sameValue(before, collectEventDraft())) {
+        element.innerHTML = STALE;
+        return;
+    }
+    const run = mounted;
+    running = true;
+    try {
+        const changed = await applyAiPatch(patch);
+        if (mounted !== run || !changed.length) return;
+        offerUndo(element);
+        undo.button.focus();
+        if (hint) showToast(UNDO_HINT, 'info');
+    } finally {
+        if (mounted === run) { running = false; syncEditorAssist(); }
+    }
+}
+
 /**
  * Put AI values into the form: remembers the form for „Rückgängig", fills the
  * changed fields, marks them and tells the editor about the change. The step stays.
@@ -154,8 +213,10 @@ export async function applyAiPatch(patch) {
     if (changed.length === 0) return [];
     const values = Object.fromEntries(changed.map(field => [field, patch[field]]));
     dropUndo();
-    undo = { snapshot, button: null };
+    undo = { snapshot, changed, button: null };
     await applyDraft({ ...snapshot, ...values });
+    if (!undo || undo.snapshot !== snapshot) return [];
+    undo.applied = collectEventDraft();
     changed.forEach(markField);
     if (mounted) mounted.changed();
     syncEditorAssist();
@@ -188,7 +249,7 @@ function replyHtml(reply, questions) {
 }
 
 /**
- * Send the text of the panel to the AI and apply the patch it returns.
+ * Send the text of the panel to the AI and show a review of the patch it returns.
  * Does nothing while a request runs, for an empty text or while the assistant is off.
  *
  * @returns {Promise<void>}
@@ -206,7 +267,8 @@ export async function sendEditorAssist() {
     running = true;
     setBusy(true);
     try {
-        const res = await postJson(DRAFT_URL, { message: text, draft: collectEventDraft(), history });
+        const draft = collectEventDraft();
+        const res = await postJson(DRAFT_URL, { message: text, draft, history });
         if (mounted !== run) return;
         if (!res.ok) {
             element.className = 'assistant-message is-bot is-warning';
@@ -217,10 +279,13 @@ export async function sendEditorAssist() {
         if (mounted !== run) return;
         const reply = typeof data.reply === 'string' ? data.reply : '';
         const questions = Array.isArray(data.questions) ? data.questions.filter(question => typeof question === 'string') : [];
+        if (!sameValue(draft, collectEventDraft())) {
+            element.innerHTML = STALE;
+            return;
+        }
         element.innerHTML = replyHtml(reply, questions);
         conversation.push({ role: 'user', text }, { role: 'assistant', text: [reply, ...questions].filter(Boolean).join('\n') });
-        const changed = await applyAiPatch(data.patch);
-        if (changed.length > 0) offerUndo(element);
+        review(element, draft, data.patch);
     } catch {
         if (mounted === run) {
             element.className = 'assistant-message is-bot is-warning';
@@ -242,24 +307,28 @@ export async function sendEditorAssist() {
  * @returns {Promise<void>}
  */
 export async function undoEditorAssist() {
-    if (!mounted || !undo) return;
-    const { snapshot } = undo;
+    if (!mounted || !undo?.applied || running) return;
+    const { snapshot, applied, changed } = undo;
+    const current = collectEventDraft();
     dropUndo();
-    await applyDraft(snapshot);
+    if (changed.some(field => !sameValue(applied[field], current[field]))) return showToast(STALE, 'warning');
+    for (const field of changed) current[field] = snapshot[field];
+    await applyDraft(current);
     clearMarks();
-    mounted.changed();
+    mounted?.changed();
     syncEditorAssist();
 }
 
 // Field helper: one text from the AI into one field, with mark and undo
-async function rewriteField({ kind, field, buttonId, done }) {
+async function rewriteField({ kind, field, buttonId }) {
     const button = byId(buttonId);
     if (!mounted || !isOn() || running || button.disabled) return;
     const run = mounted;
     running = true;
     button.disabled = true;
     try {
-        const res = await postJson(TEXT_URL, { kind, draft: collectEventDraft() });
+        const draft = collectEventDraft();
+        const res = await postJson(TEXT_URL, { kind, draft });
         if (mounted !== run) return;
         if (!res.ok) {
             showToast(await errorOf(res), 'warning');
@@ -267,10 +336,9 @@ async function rewriteField({ kind, field, buttonId, done }) {
         }
         const data = await res.json();
         if (mounted !== run || typeof data.text !== 'string') return;
-        const changed = await applyAiPatch({ [field]: data.text });
-        if (changed.length === 0) return;
-        offerUndo(appendMessage('is-bot', `<p>${escapeHtml(done)}</p>`));
-        showToast(UNDO_HINT, 'info');
+        setPanelOpen(true);
+        review(appendMessage('is-bot', '<p>Prüfe den Vorschlag.</p>'), draft, { [field]: data.text }, true);
+        suggestion?.button.focus();
     } catch {
         if (mounted === run) showToast(SEND_FAILED, 'warning');
     } finally {
@@ -283,11 +351,11 @@ async function rewriteField({ kind, field, buttonId, done }) {
 }
 
 function improveDescription() {
-    return rewriteField({ kind: 'improve-description', field: 'description', buttonId: 'event-description-improve', done: 'Beschreibung überarbeitet.' });
+    return rewriteField({ kind: 'improve-description', field: 'description', buttonId: 'event-description-improve' });
 }
 
 function suggestAiNotes() {
-    return rewriteField({ kind: 'suggest-ai-notes', field: 'aiNotes', buttonId: 'event-ai-notes-suggest', done: 'Zusatzinfos vorgeschlagen.' });
+    return rewriteField({ kind: 'suggest-ai-notes', field: 'aiNotes', buttonId: 'event-ai-notes-suggest' });
 }
 
 function setPanelOpen(open) {
@@ -364,6 +432,7 @@ export function mountEditorAssist({ changed }) {
 export function unmountEditorAssist() {
     if (mounted) byId('editor-assist-input').removeEventListener('keydown', handleKeydown);
     mounted = null;
+    dropSuggestion();
     running = false;
     clearMarks();
     dropUndo();
@@ -382,11 +451,14 @@ export function unmountEditorAssist() {
  * @returns {void}
  */
 export function clearEditorAssistMarks() {
+    dropSuggestion();
     clearMarks();
     dropUndo();
 }
 
 registerActions({
+    suggestEventIdea: () => rewriteField({ kind: 'event-idea', field: 'description', buttonId: 'editor-assist-idea' }),
+    acceptEditorSuggestion,
     toggleEditorAssist,
     sendEditorAssist: () => sendEditorAssist(),
     undoEditorAssist: () => undoEditorAssist(),

@@ -1,0 +1,11 @@
+{
+  "id": "applications",
+  "name": "Bewerbungen",
+  "version": "1.0.0",
+  "sdk": 1.4,
+  "description": "Bewerbungen über versionierte Formulare einreichen und durch zuständige Prüfer bearbeiten lassen.",
+  "author": "DEMS",
+  "server": "server.js",
+  "client": "client.js",
+  "permissions": ["roles:read", "forms:validate", "notifications:send", "ui:extend"]
+}

@@ -1,8 +1,8 @@
 /**
  * Shared setup of the suites that run the real server (dev mock mode) with
  * the fixture plugins: `hook-recorder` switched on (seeded or through the
- * admin API), its copy `idle-recorder` off. The official plugins from
- * `plugins/` are on too (dev mock mode).
+ * admin API), its copy `idle-recorder` off. The original bundled plugins start enabled.
+ * Optional extensions require separate opt-in even on a mock server.
  */
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -15,6 +15,13 @@ const PLUGIN = 'hook-recorder';
 const IDLE_PLUGIN = 'idle-recorder';
 // The official plugin from plugins/; dev mock mode switches it on in every plugin server
 const OFFICIAL_PLUGIN = 'event-submissions';
+const MOCK_DEFAULTS = ['badges', 'custom-design', 'event-feedback', OFFICIAL_PLUGIN, 'spielesuche'];
+function bundledPluginIds() {
+    const ids = fs.readdirSync(path.join(__dirname, '..', 'plugins'), { withFileTypes: true })
+        .filter(item => item.isDirectory()).map(item => item.name).sort();
+    for (const id of MOCK_DEFAULTS) assert.ok(ids.includes(id), 'Missing bundled plugin ' + id);
+    return ids;
+}
 
 /**
  * Copy the fixture plugins into a temp dir; `idle-recorder` is a copy that stays off.
@@ -101,4 +108,4 @@ async function enableCustom(baseUrl, pluginId) {
     return plugin;
 }
 
-module.exports = { PLUGIN, IDLE_PLUGIN, OFFICIAL_PLUGIN, preparePluginsDir, seedEnabledState, startPluginServer, loginAt, enableCustom };
+module.exports = { bundledPluginIds, MOCK_DEFAULTS, PLUGIN, IDLE_PLUGIN, OFFICIAL_PLUGIN, preparePluginsDir, seedEnabledState, startPluginServer, loginAt, enableCustom };

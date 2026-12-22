@@ -154,6 +154,16 @@ test('a search without hits says where the hits are and can be reset', async () 
     assert.match(table(), /&lt;b&gt;nix/);
 });
 
+test('opening and closing dates restores focus to that series, even with multiple controls', async () => {
+    const { run, element } = await openTable();
+    const focused = [];
+    const button = seriesId => ({ dataset: { seriesId }, focus: () => focused.push(seriesId) });
+    element('admin-events-table').querySelectorAll = () => [button('different'), button('series')];
+    await run('toggleAdminSeries', { seriesId: 'series' });
+    await run('toggleAdminSeries', { seriesId: 'series' });
+    assert.deepEqual(focused, ['series', 'series']);
+});
+
 test('a series row opens its dates', async () => {
     const { table, run } = await openTable();
     const closed = rowOf(table(), '>Training<');
@@ -252,6 +262,29 @@ test('the places column shows the bar, the sentence and the waitlist', async () 
     const open = rowOf(html, '>Offen<');
     assert.doesNotMatch(open, /<progress/);
     assert.match(open, /<div>2 Plätze belegt<\/div>/);
+});
+
+test('loading, failure and empty results are distinct, and retry fetches the list again', async () => {
+    let finish;
+    const data = { '/api/admin/all-events': () => new Promise(resolve => { finish = resolve; }) };
+    const { app, state, element, requests } = await loadFrontendApp(data);
+    state.currentUser = ADMIN;
+    const table = () => element('admin-events-table').innerHTML;
+    const loading = app.loadAdminEvents();
+    assert.match(table(), /role="status"[^>]*>Events werden geladen/);
+    assert.match(table(), /skeleton-text/);
+    assert.doesNotMatch(table(), /empty-state|reloadAdminEvents/);
+    finish({ error: 'Unerwartete Antwort' });
+    await loading;
+    assert.match(table(), /role="alert"/);
+    assert.match(table(), /data-click="reloadAdminEvents"/);
+    assert.doesNotMatch(table(), /skeleton|Keine aktiven Events/);
+
+    data['/api/admin/all-events'] = [];
+    await app.runAction('reloadAdminEvents', {});
+    assert.match(table(), /Keine aktiven Events/);
+    assert.doesNotMatch(table(), /skeleton|role="alert"|reloadAdminEvents/);
+    assert.equal(requests.length, 2);
 });
 
 test('empty tabs and a failed load say what is going on', async () => {

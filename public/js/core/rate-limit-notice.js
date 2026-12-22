@@ -34,12 +34,14 @@ async function notify(res) {
  *
  * @returns {void}
  */
-export function installRateLimitNotice() {
+export function installRateLimitNotice(onUnauthorized) {
     if (installed || typeof window.fetch !== 'function') return;
     installed = true;
     const original = window.fetch.bind(window);
     window.fetch = async (input, init) => {
         const res = await original(input, init);
+        // A bad reset password can also yield 401. Confirm login loss separately.
+        if ([401, 403].includes(res?.status) && pathOf(input).startsWith('/api/')) onUnauthorized?.();
         if (res && res.status === 429 && pathOf(input).startsWith('/api/')) await notify(res);
         return res;
     };

@@ -215,6 +215,21 @@ test('„Frage stellen“ opens the question modal at once', async () => {
         ['question', 2, 500, true]);
 });
 
+test('a stale question button cannot repeat the title of a newly hidden event', async t => {
+    const id = 'private-question';
+    const ref = doc(db, 'events', id);
+    await setDoc(ref, { title: 'Secret question', status: 'active' });
+    t.after(() => deleteDoc(ref));
+    const message = await announcementMessage(id);
+    await setDoc(ref, { title: 'Secret question', status: 'active', hidden: true });
+    const request = interactionOf({ kind: 'button', who: MEMBER, customId: 'event_ask:' + id, message });
+    await dispatchInteraction(bot.client, request);
+    const [method, reply] = request.calls[0];
+    assert.equal(method, 'reply');
+    assert.ok(reply.flags & MessageFlags.Ephemeral);
+    assert.doesNotMatch(JSON.stringify(reply), /Secret/);
+});
+
 test('the modal title is cut to 45 characters', () => {
     const { buildAskModal } = require('../bot/ask');
     const title = buildAskModal({ title: 'x'.repeat(80) }, 'evt1').toJSON().title;

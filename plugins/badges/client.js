@@ -49,7 +49,7 @@ export function register(ui) {
         const html = view.open.kind === 'holders'
             ? renderHolders(badge, view.holders, ui.helpers)
             : renderAwardSearch(badge, ui.helpers);
-        return { [badge.id]: html };
+        return { [badge.id]: { kind: view.open.kind, html } };
     }
 
     function draw() {
@@ -174,9 +174,12 @@ export function register(ui) {
         if (same || kind !== 'holders') {
             draw();
             if (!same) element('bd-search')?.focus();
+            else element(`bd-${kind}-${id}`)?.focus();
             return undefined;
         }
-        return reload();
+        return reload().then(() => {
+            if (view.shown && view.open?.id === id && view.open.kind === kind) element(`bd-${kind}-${id}`)?.focus();
+        });
     }
 
     const showHolders = (target) => toggleDetail(target, 'holders');

@@ -36,6 +36,11 @@ function createMembersApi({ granted }) {
     }
 
     return Object.freeze({
+        async contacts(userId) {
+            if (!granted.has('contacts:read')) throw new PluginPermissionError('contacts:read');
+            if (!isDocId(userId)) return [];
+            return require('../utils/communityContacts').confirmedContactIds(userId);
+        },
         /** @returns {Promise<{ id: string, name: string, avatar: string }|null>} -> null for an unknown member. */
         async get(userId) {
             requirePermission();

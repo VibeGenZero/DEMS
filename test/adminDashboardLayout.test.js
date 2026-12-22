@@ -24,14 +24,23 @@ test('the admin header holds the main actions; „Mit KI erstellen" starts hidde
     assert.match(header, /class="btn btn-accent"[^>]*data-click="showCreateEvent"/);
 });
 
-test('the admin areas sit in a toolbar of quiet buttons that do not wrap their labels', () => {
+test('the admin toolbar keeps frequent destinations direct and separates tools from critical actions', () => {
     const toolbar = adminSection.slice(adminSection.indexOf('<nav class="admin-toolbar"'));
-    assert.match(toolbar, /<nav class="admin-toolbar" aria-label="Verwaltung">/);
-    for (const target of ['href="#polls"', 'href="#members"', 'href="#insights"', 'href="#bot-control"', 'href="#system"', 'data-click="showBotMessagesModal"', 'data-click="loadAuditLog"']) {
-        assert.match(toolbar, new RegExp(`class="btn btn-ghost btn-sm" ${target}`), target);
+    const direct = toolbar.slice(0, toolbar.indexOf('id="admin-tools-toggle"'));
+    const tools = toolbar.slice(toolbar.indexOf('id="admin-tools-menu"'), toolbar.indexOf('admin-toolbar-danger'));
+    const critical = toolbar.slice(toolbar.indexOf('admin-toolbar-danger'));
+    for (const route of ['management', 'members', 'insights', 'system']) {
+        assert.match(direct, new RegExp(`href="#${route}"`));
     }
-    assert.match(toolbar, /class="btn btn-danger-soft btn-sm dropdown-toggle"/);
-    assert.doesNotMatch(adminSection, /btn-outline-light/);
+    assert.equal((direct.match(/<a /g) || []).length, 4);
+    for (const target of ['href="#polls"', 'href="#bot-control"', 'data-click="showBotMessagesModal"', 'data-click="loadAuditLog"']) {
+        assert.ok(tools.includes(target), target);
+    }
+    for (const action of ['showMaintenanceModal', 'showResetModal', 'activatePanicMode']) {
+        assert.match(critical, new RegExp(`data-click="${action}"`));
+        assert.doesNotMatch(tools, new RegExp(action));
+    }
+    assert.doesNotMatch(critical, /Danger Zone|PANIC BUTTON|System Reset/);
 });
 
 test('the stats render as compact tiles with a tone per status', async () => {

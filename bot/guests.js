@@ -6,6 +6,8 @@ const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags
 const { db, doc, getDoc, updateDoc } = require('../firebaseAdmin');
 const { sendAutomaticDM } = require('../utils/botSettings');
 const { buildEventUrl } = require('../utils/eventUrl');
+const { isHiddenEvent } = require('../utils/eventListing');
+const { loadMemberEvent } = require('./memberEvents');
 const { parseTemplate } = require('../utils/template');
 const { withEventLock } = require('../utils/eventLock');
 const { state } = require('./client');
@@ -20,8 +22,9 @@ const { getTimezone } = require('../utils/timezone');
  * @param {string} registrationId - registration document ID
  */
 async function sendGuestInvitation(guestUserId, registrant, event, registrationId) {
-    if (!state.isReady) return false;
+    if (!state.isReady || isHiddenEvent(event)) return false;
     try {
+        if (!await loadMemberEvent(event.id)) return false;
         const user = await state.client.users.fetch(guestUserId);
 
         const embed = new EmbedBuilder()
@@ -59,6 +62,15 @@ async function sendGuestInvitation(guestUserId, registrant, event, registrationI
     }
 }
 
+async function releaseGuestPlace(eventId) {
+    const event = await loadMemberEvent(eventId);
+    if (!event) return;
+    require('../utils/announcementRefresh').notifyRegistrationsChanged(eventId);
+    if (!event.status || event.status === 'active') {
+        await require('../utils/eventUtils').promoteFromWaitlist(eventId, event);
+    }
+}
+
 /**
  * Answer the Accept/Decline buttons of a guest invitation DM. Only the invited
  * user may answer; accepting adds the guest, declining frees the place.
@@ -88,9 +100,18 @@ async function handleGuestButton(interaction, action, registrationId, guestId) {
             const reg = fresh.data();
             const pendingGuests = reg.pendingGuests || [];
             const guestIndex = pendingGuests.findIndex(g => g.userId === guestId);
-            if (guestIndex === -1) return { handled: true };
+            if (guestIndex === -1 || pendingGuests[guestIndex].status === 'accepted') return { handled: true };
 
             if (action === 'guest_accept') {
+                const event = await loadMemberEvent(reg.eventId);
+                const { hasRequirements, eligibilityError } = require('../utils/eventRequirements');
+                const denied = !event ? 'Diese Einladung ist nicht mehr verfügbar.'
+                    : hasRequirements(event) && await eligibilityError(event, { id: guestId });
+                if (denied) {
+                    pendingGuests.splice(guestIndex, 1);
+                    await updateDoc(regRef, { pendingGuests });
+                    return { denied, reg };
+                }
                 // Move from pendingGuests to guests
                 pendingGuests[guestIndex].status = 'accepted';
                 const guests = reg.guests || [];
@@ -102,6 +123,11 @@ async function handleGuestButton(interaction, action, registrationId, guestId) {
             await updateDoc(regRef, { pendingGuests });
             return { reg, invitee };
         });
+        if (outcome.denied) {
+            try { await interaction.update({ content: outcome.denied, components: [] }); }
+            finally { await releaseGuestPlace(outcome.reg.eventId); }
+            return;
+        }
         if (outcome.missing) {
             return interaction.update({ content: '❌ Registrierung nicht mehr vorhanden.', components: [] });
         }
@@ -150,9 +176,6 @@ async function handleGuestButton(interaction, action, registrationId, guestId) {
                 components: []
             });
         } else {
-            // The open invitation no longer reserves a place
-            require('../utils/announcementRefresh').notifyRegistrationsChanged(reg.eventId);
-
             // Notify registrant
             await sendAutomaticDM(reg.userId, `❌ Deine Gäste-Einladung wurde abgelehnt.`);
 
@@ -165,12 +188,7 @@ async function handleGuestButton(interaction, action, registrationId, guestId) {
                 components: []
             });
 
-            // The declined invitation frees a place -> the waitlist may move up
-            const declinedEventSnap = await getDoc(doc(db, 'events', reg.eventId));
-            if (declinedEventSnap.exists()) {
-                const { promoteFromWaitlist } = require('../utils/eventUtils');
-                await promoteFromWaitlist(reg.eventId, declinedEventSnap.data());
-            }
+            await releaseGuestPlace(reg.eventId);
         }
     } catch (err) {
         console.error('Guest invitation button error:', err);

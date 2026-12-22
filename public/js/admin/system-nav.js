@@ -61,7 +61,13 @@ function entryHtml(category) {
  */
 export function renderSystemNav(id) {
     activeId = categoryOf(id);
-    document.getElementById('system-nav').innerHTML = SYSTEM_CATEGORIES.map(entryHtml).join('');
+    const nav = document.getElementById('system-nav');
+    nav.innerHTML = SYSTEM_CATEGORIES.map(entryHtml).join('');
+    // Keep the selected category and its unsaved mark visible in the scrolling row on narrow screens.
+    if (nav.scrollWidth > nav.clientWidth) {
+        const selected = nav.querySelector('[aria-current="page"]').getBoundingClientRect();
+        nav.scrollLeft += selected.left - nav.getBoundingClientRect().left + (selected.width - nav.clientWidth) / 2;
+    }
 }
 
 /**

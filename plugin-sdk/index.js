@@ -7,6 +7,7 @@
 const { createPluginHost } = require('./host');
 
 let host = null;
+let stopClock = null;
 
 /**
  * Create and start the plugin host; never rejects because of a plugin.
@@ -20,6 +21,8 @@ async function initPlugins(options) {
     const next = createPluginHost(options);
     await next.start();
     host = next;
+    stopClock?.();
+    stopClock = require('./clock').startClock();
     return host;
 }
 

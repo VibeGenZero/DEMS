@@ -28,6 +28,8 @@ export function register(ui) {
         ownItems: [],
         adminItems: [],
         rejectingId: '',
+        source: null,
+        generation: 0,
         busy: false
     };
 
@@ -65,14 +67,39 @@ export function register(ui) {
             ? renderAdminList(view.adminItems, { filter: view.filter, rejectingId: view.rejectingId }, ui.helpers)
             : renderSubmitForm(CATEGORIES, ui.helpers) + renderOwnList(view.ownItems, ui.helpers);
         page.innerHTML = tabsHtml + bodyHtml;
+        if (view.source && view.tab === 'submit') {
+            const { prefill } = view.source;
+            const title = document.getElementById('es-title');
+            title.value = prefill.title;
+            document.getElementById('es-description').value = prefill.description;
+            document.getElementById('es-category').value = prefill.category;
+            const start = new Date(prefill.startDate);
+            if (start > new Date()) document.getElementById('es-wished-date').value = prefill.startDate.slice(0, 10);
+            const note = document.createElement('p');
+            note.className = 'text-secondary';
+            note.textContent = 'Aus der Spielersuche · ' + prefill.maxParticipants + ' Plätze · ' + start.toLocaleString('de-DE') +
+                (prefill.bannerUrl ? ' · Mit freigegebenem Banner' : '') + '. Es werden keine Anmeldungen übernommen.';
+            page.querySelector('.es-form-fields').before(note);
+            title.focus();
+        }
     }
 
-    async function reload() {
+    async function reload(sourceId) {
+        const generation = view.generation;
         try {
+            if (sourceId) {
+                const draft = await ui.api.get('/game/' + encodeURIComponent(sourceId));
+                if (generation !== view.generation) return;
+                view.source = draft;
+            }
             await loadData();
-            draw();
+            if (generation === view.generation) draw();
         } catch (err) {
-            toastError(err);
+            if (generation === view.generation) {
+                toastError(err);
+                if (sourceId) document.getElementById('es-page').innerHTML =
+                    '<p role="alert">Diese Spielrunde ist nicht verfügbar.</p><a href="#p/spielesuche">Zur Spielersuche</a>';
+            }
         }
     }
 
@@ -95,9 +122,14 @@ export function register(ui) {
                 title: fieldValue('es-title'),
                 description: fieldValue('es-description'),
                 wishedDate: fieldValue('es-wished-date'),
+                ...(view.source && { gameRef: view.source.ref }),
                 category: fieldValue('es-category')
             });
             ui.helpers.showToast('Danke! Dein Vorschlag ist eingereicht.', 'success');
+            if (view.source) {
+                view.source = null;
+                return ui.navigate();
+            }
             await reload();
         });
     }
@@ -131,12 +163,16 @@ export function register(ui) {
     function takeOver(element) {
         const item = view.adminItems.find(entry => entry.id === element?.dataset?.id);
         if (!item) return undefined;
+        const game = item.gameFields;
+        const keepTime = game && (!item.wishedDate || item.wishedDate === game.startDate.slice(0, 10));
         return ui.openEventEditor({
             prefill: {
                 title: item.title || '',
                 description: item.description || '',
                 category: item.category || '',
-                startDate: item.wishedDate ? item.wishedDate + 'T19:00' : ''
+                ...(game ? { status: 'draft', bannerUrl: game.bannerUrl, maxParticipants: game.maxParticipants,
+                    endDate: keepTime ? game.endDate : '' } : {}),
+                startDate: keepTime ? game.startDate : item.wishedDate ? item.wishedDate + 'T19:00' : ''
             },
             ref: item.id
         });
@@ -171,13 +207,19 @@ export function register(ui) {
         access: 'member',
         title: 'Event einreichen',
         tab: { label: 'Event einreichen', icon: 'bi-lightbulb' },
-        render(container) {
+        render(container, param) {
+            view.generation++;
+            view.source = null;
             container.innerHTML = '<div id="es-page" class="es-page"></div>';
             view.shown = true;
             view.rejectingId = '';
-            return reload();
+            const sourceId = /^spiel-[a-zA-Z0-9_-]+$/.test(param || '') ? param.slice(6) : '';
+            if (sourceId) view.tab = 'submit';
+            return reload(sourceId);
         },
         leave() {
+            view.generation++;
+            view.source = null;
             view.shown = false;
             view.rejectingId = '';
         }

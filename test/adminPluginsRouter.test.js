@@ -616,6 +616,38 @@ test('a plugin installed meanwhile by someone else answers 409, not 400', async 
     }
 });
 
+test('update review pins the selected id, previous manifest and grants, preserves settings and leaves the plugin off', async () => {
+    const id = 'review', session = 'review';
+    const file = (version, permissions) => packageOf(id, version, {
+        'plugin.json': JSON.stringify({ id, name: 'Test', version, sdk: 1, server: 'server.js', permissions, settings: SETTINGS })
+    });
+    const first = file('1.0.0', ['theme']);
+    const next = file('2.0.0', ['discord:dm']);
+    const check = (body, target = id) => fetch(baseUrl + '/api/admin/plugins/upload/check', {
+        method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-Test-Session': session, 'X-Plugin-Id': target }, body
+    }).then(res => res.json());
+    const apply = (uploadId, extra = {}) => install({ uploadId, replace: true, password: PASSWORD, ...extra }, session);
+    assert.equal((await apply(await uploadIdOf(first, session), { replace: false })).status, 200);
+    assert.equal((await saveSettings(id, { password: PASSWORD, values: { mode: 'laut', token: SECRET_VALUE, limit: 6 } })).status, 200);
+    assert.equal((await check(next, 'wrong')).uploadId, null);
+    const review = await check(next);
+    assert.deepEqual(review.report.diff.added.map(p => p.key), ['discord:dm']);
+    assert.deepEqual(review.report.diff.removed.map(p => p.key), ['theme']);
+    assert.equal((await apply(review.uploadId)).status, 409);
+    assert.equal(installedVersion(id), '1.0.0');
+    const before = await check(next);
+    const expected = { approved: ['discord:dm'] };
+    assert.equal((await apply((await check(next)).uploadId, expected)).status, 200);
+    assert.equal((await apply(before.uploadId, expected)).status, 409);
+    const plugin = (await (await call('/api/admin/plugins')).json()).plugins.find(p => p.id === id);
+    assert.equal(plugin.sdk, 1);
+    assert.equal(plugin.compatibility, 'supported');
+    assert.equal(plugin.version, '2.0.0');
+    assert.equal(plugin.enabled, false);
+    assert.equal(plugin.settingsValues.mode, 'laut');
+    assert.equal(plugin.settingsValues.token.set, true);
+});
+
 test('a custom plugin folder inside the official one refuses check and install with 409', async () => {
     const root = createTempDir('admin-plugins-misplaced');
     const officialDir = path.join(root, 'official');

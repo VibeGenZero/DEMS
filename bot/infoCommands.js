@@ -7,7 +7,7 @@ const {
     ActionRowBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder, MessageFlags, TextDisplayBuilder, escapeMarkdown
 } = require('discord.js');
 const { db, collection, doc, getDoc, getDocs, query, where } = require('../firebaseAdmin');
-const { isEventOver } = require('../utils/eventListing');
+const { isEventOver, isHiddenEvent } = require('../utils/eventListing');
 const { toProfileEntry } = require('../utils/profileEvents');
 const { waitlistPositions } = require('../utils/capacity');
 const { buildPollUrl, buildSiteUrl } = require('../utils/eventUrl');
@@ -124,8 +124,8 @@ async function handleEventInfoAutocomplete(interaction) {
         const now = new Date();
         const snapshot = await getDocs(query(collection(db, 'events'), where('status', '==', 'active')));
         const choices = snapshot.docs
-            .map(eventDoc => ({ id: eventDoc.id, ...eventDoc.data() }))
-            .filter(event => String(event.title || '').toLowerCase().includes(typed) && !isEventOver(event, now))
+            .map(eventDoc => ({ ...eventDoc.data(), id: eventDoc.id }))
+            .filter(event => !isHiddenEvent(event) && String(event.title || '').toLowerCase().includes(typed) && !isEventOver(event, now))
             .sort((a, b) => String(a.startDate || '').localeCompare(String(b.startDate || '')))
             .slice(0, AUTOCOMPLETE_MAX)
             .map(event => ({ name: String(event.title).substring(0, 100), value: event.id }));

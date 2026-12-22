@@ -29,13 +29,18 @@ const FALLBACKS = {
  * Register actions by name. Every module registers its own on import.
  *
  * @param {Object<string, Function>} map -> Name -> (element, event) => any.
- * @returns {void}
+ * @returns {Function} -> Unregister just this set of handlers.
  */
 export function registerActions(map) {
     for (const [name, handler] of Object.entries(map)) {
         if (actions.has(name)) throw new Error(`Action "${name}" is registered twice`);
         actions.set(name, handler);
     }
+    return () => {
+        for (const [name, handler] of Object.entries(map)) {
+            if (actions.get(name) === handler) actions.delete(name);
+        }
+    };
 }
 
 /**

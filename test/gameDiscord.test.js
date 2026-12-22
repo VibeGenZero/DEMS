@@ -50,6 +50,16 @@ after(async () => {
     await client.destroy();
 });
 
+test('a stale round left behind during downtime cannot be converted after the 24-hour source window', async () => {
+    const { db, doc, setDoc, deleteDoc } = require('../firebaseAdmin');
+    const { gameDraft } = require('../plugin-sdk/gameSources');
+    const ref = doc(db, 'plugin:spielesuche:games', 'expired');
+    await setDoc(ref, { game: 'Vorbei', host: userId, end: new Date(Date.now() - 25 * 3600000).toISOString() });
+    try {
+        assert.equal(await gameDraft(userId, 'expired'), null);
+    } finally { await deleteDoc(ref); }
+});
+
 test('registration, slash preview, confirmation, AI scope and disable use the real host', async () => {
     assert.ok(groups.commands().find((c) => c.name === 'spielersuche'));
     const send = async (kind, customId) => {

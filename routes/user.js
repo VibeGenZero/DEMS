@@ -1,38 +1,39 @@
 const express = require('express');
 const rateLimit = require('express-rate-limit');
 const router = express.Router();
-const { db, collection, doc, getDoc, getDocs, setDoc, deleteDoc, query, where, orderBy, writeBatch } = require('../firebaseAdmin');
+const { db, collection, doc, getDoc, getDocs, updateDoc, deleteDoc, query, where, orderBy, writeBatch } = require('../firebaseAdmin');
 const { requireAuth } = require('../middleware/auth');
 const { debugLog } = require('../utils/debugLog');
 const { deleteUserPollVotes } = require('../utils/pollStore');
-const { promoteFromWaitlist, toPublicEvent, loadEventRegistrations, loadUserParticipations } = require('../utils/eventUtils');
+const { promoteFromWaitlist, toPublicEvent, loadEventRegistrations } = require('../utils/eventUtils');
 const { notifyRegistrationsChanged } = require('../utils/announcementRefresh');
 const { OCCUPYING_STATUSES, waitlistPositions } = require('../utils/capacity');
 const { buildProfileEvents } = require('../utils/profileEvents');
+const { loadDashboard } = require('../utils/dashboard');
+const { dashboardPatch, dashboardSettings, loadDashboardSettings, dashboardRegistry,
+    preserveDormantWidgets, memberSurfaces } = require('../utils/dashboardPreferences');
 const { NOTIFICATION_KINDS, normalizeNotificationPrefs } = require('../utils/notificationPrefs');
+const { commitAccountDeletion } = require('../utils/inbox');
 const { currentPrivacyVersion } = require('../utils/privacyPolicy');
 const { savePrivacyAcceptance } = require('../utils/userProfile');
 const { getFeedOf, saveNewFeed, deleteFeed } = require('../utils/calendarFeedStore');
 const { buildCalendarFeedUrls } = require('../utils/eventUrl');
 const { pluginHost } = require('../plugin-sdk');
 const { safeEmit } = require('../plugin-sdk/coreHooks');
-const { collectPluginBadges } = require('../plugin-sdk/profile');
+const { profileSummary } = require('../utils/profileSummary');
+const { ownerProfile } = require('../utils/communityProfile');
+const { answerCommunityQuestion } = require('../ai/community');
+const { AskRefusal } = require('../ai/memberAssistant');
+const { isFeatureOn } = require('../ai/settings');
 
-/**
- * Profile badges of the switched-on plugins for one member; [] while the plugin host is not running.
- *
- * @param {string} userId -> The member whose profile is shown.
- * @returns {Promise<object[]>} -> Never rejects.
- */
-async function pluginBadgesFor(userId) {
-    let host;
-    try {
-        host = pluginHost();
-    } catch {
-        return [];
-    }
-    return collectPluginBadges({ userId, providers: host.profileProviders(), onError: host.reportError });
-}
+router.use('/offline-events', requireAuth, require('./offlineEvents'));
+router.use('/sessions', requireAuth, require('./userSessions'));
+router.use('/push', requireAuth, require('./webPush'));
+router.use('/notifications', requireAuth, require('./notifications'));
+router.use('/event-library', requireAuth, require('./eventLibrary'));
+
+router.use(require('./communityProfile'));
+router.use('/groups', requireAuth, require('./communityGroups'));
 
 /**
  * POST /api/user/privacy/accept — { version }: the member accepts the current privacy policy (#138)
@@ -107,6 +108,63 @@ router.get('/registrations', requireAuth, async (req, res) => {
     }
 });
 
+/** GET /api/user/dashboard — the member's next event, week and open tasks. */
+router.get('/dashboard', requireAuth, async (req, res) => {
+    try {
+        const user = req.session.user;
+        const [dashboard, extras] = await Promise.all([loadDashboard(user), memberSurfaces('dashboard', user)]);
+        if (user.isMember && isFeatureOn('communityAssistant')) dashboard.communityAssistant = true;
+        res.set('Cache-Control', 'private, no-store').json({ ...dashboard, ...extras });
+    } catch (err) {
+        console.error('Dashboard error:', err);
+        res.status(500).json({ error: 'Die persönliche Übersicht konnte nicht geladen werden.' });
+    }
+});
+
+router.post('/ask', requireAuth, async (req, res) => {
+    const controller = new AbortController();
+    res.on('close', () => { if (!res.writableEnded) controller.abort(); });
+    try {
+        if (Object.keys(req.body).some(key => !['scope', 'question'].includes(key))) {
+            return res.status(400).json({ error: 'Bitte sende nur die Frage und den Bereich.' });
+        }
+        const { scope, question } = req.body;
+        const answer = await answerCommunityQuestion({ scope, question, user: req.session.user, signal: controller.signal });
+        if (!controller.signal.aborted) res.set('Cache-Control', 'private, no-store').json(answer);
+    } catch (error) {
+        if (controller.signal.aborted) return;
+        if (error instanceof AskRefusal) return res.status(error.status).json({ error: error.error });
+        res.status(500).json({ error: 'Die Frage konnte nicht verarbeitet werden.' });
+    }
+});
+
+router.get('/dashboard/settings', requireAuth, async (req, res) => {
+    try {
+        const settings = await loadDashboardSettings(req.session.user.id, dashboardRegistry(req.session.user));
+        res.set('Cache-Control', 'private, no-store').json(settings);
+    } catch (error) {
+        console.error('Error fetching dashboard settings:', error);
+        res.status(500).json({ error: 'Startseite konnte nicht geladen werden.' });
+    }
+});
+
+router.put('/dashboard/settings', requireAuth, async (req, res) => {
+    try {
+        const { ids } = dashboardRegistry(req.session.user);
+        const patch = dashboardPatch(req.body, ids);
+        if (!patch) return res.status(400).json({ error: 'Ungültige Einstellungen für die Startseite.' });
+        const ref = doc(db, 'users', req.session.user.id);
+        const profile = await getDoc(ref);
+        if (!profile.exists()) return res.status(404).json({ error: 'Profil nicht gefunden.' });
+        const stored = req.body.reset === true ? patch : preserveDormantWidgets(profile.data(), patch, ids);
+        await updateDoc(ref, { ...stored, updatedAt: new Date().toISOString() });
+        res.json(dashboardSettings({ ...profile.data(), ...patch }, ids));
+    } catch (error) {
+        console.error('Error saving dashboard settings:', error);
+        res.status(500).json({ error: 'Startseite konnte nicht gespeichert werden.' });
+    }
+});
+
 /**
  * GET /api/user/profile — stats, badges and the member's events: `upcoming` and `history` (utils/profileEvents.js)
  */
@@ -114,198 +172,8 @@ router.get('/profile', requireAuth, async (req, res) => {
     try {
         const user = req.session.user;
 
-        // ── Fetch registrations and guest places (#110) ──────────
-        const participations = await loadUserParticipations(user.id);
-        debugLog('user.getProfile', { userId: req.session?.user?.id });
-
-        // Batch-load events
-        const eventIds = new Set(participations.map(entry => entry.eventId).filter(Boolean));
-
-        const eventMap = new Map();
-        // Complete event data for the lists of the page; never sent as it is
-        const eventsById = new Map();
-        for (const eid of eventIds) {
-            try {
-                const eventSnap = await getDoc(doc(db, 'events', eid));
-                if (eventSnap.exists()) {
-                    eventMap.set(eid, toPublicEvent(eventSnap.id, eventSnap.data()));
-                    eventsById.set(eid, eventSnap.data());
-                }
-            } catch { /* event may have been deleted */ }
-        }
-
-        // A guest place counts as Teilnahme and Check-in of the guest, not as their registration (#110)
-        const registrations = participations.map(entry => ({ ...entry, event: eventMap.get(entry.eventId) || null }));
-
-        // Sort by createdAt desc
-        registrations.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-        const ownWithEvents = registrations.filter(entry => !entry.asGuest);
-
-        // ── Compute stats ────────────────────────────────────────
-        const stats = {
-            total: ownWithEvents.length,
-            accepted: 0,
-            pending: 0,
-            rejected: 0,
-            waitlisted: 0,
-            // „Vielleicht“ answers (B-17)
-            tentative: 0,
-            checkedIn: 0
-        };
-
-        registrations.forEach(r => {
-            if (r.status === 'accepted') stats.accepted++;
-            else if (r.status === 'pending') stats.pending++;
-            else if (r.status === 'rejected') stats.rejected++;
-            else if (r.status === 'waitlisted') stats.waitlisted++;
-            else if (r.status === 'tentative') stats.tentative++;
-            if (r.checkedIn) stats.checkedIn++;
-        });
-
-        // ── Compute badges ───────────────────────────────────────
-        const badges = [];
-
-        // 🌱 Newcomer — first registration
-        if (ownWithEvents.length >= 1) {
-            badges.push({
-                id: 'newcomer',
-                name: 'Newcomer',
-                description: 'Erste Registrierung',
-                icon: 'bi-flower1',
-                color: '#22c55e',
-                unlocked: true
-            });
-        } else {
-            badges.push({
-                id: 'newcomer',
-                name: 'Newcomer',
-                description: 'Registriere dich für ein Event',
-                icon: 'bi-flower1',
-                color: '#22c55e',
-                unlocked: false
-            });
-        }
-
-        // ⚡ Early Bird — registered within 1h of event creation
-        const hasEarlyBird = ownWithEvents.some(r => {
-            if (!r.event || !r.createdAt || !r.event.createdAt) return false;
-            const regTime = new Date(r.createdAt).getTime();
-            const eventCreated = new Date(r.event.createdAt).getTime();
-            return (regTime - eventCreated) <= (60 * 60 * 1000); // 1 hour
-        });
-        badges.push({
-            id: 'early-bird',
-            name: 'Early Bird',
-            description: hasEarlyBird
-                ? 'Innerhalb 1h nach Event-Erstellung registriert'
-                : 'Registriere dich innerhalb 1h nach Event-Erstellung',
-            icon: 'bi-sunrise',
-            color: '#eab308',
-            unlocked: hasEarlyBird
-        });
-
-        // 🔥 Regular — 5+ events accepted
-        const acceptedCount = stats.accepted;
-        badges.push({
-            id: 'regular',
-            name: 'Regular',
-            description: acceptedCount >= 5
-                ? `${acceptedCount} Events teilgenommen`
-                : `${acceptedCount}/5 Events teilgenommen`,
-            icon: 'bi-fire',
-            color: '#f97316',
-            unlocked: acceptedCount >= 5,
-            progress: Math.min(acceptedCount / 5, 1)
-        });
-
-        // 👑 Veteran — 10+ events
-        badges.push({
-            id: 'veteran',
-            name: 'Veteran',
-            description: acceptedCount >= 10
-                ? `${acceptedCount} Events teilgenommen`
-                : `${acceptedCount}/10 Events teilgenommen`,
-            icon: 'bi-trophy',
-            color: '#a855f7',
-            unlocked: acceptedCount >= 10,
-            progress: Math.min(acceptedCount / 10, 1)
-        });
-
-        // ⭐ Legend — 20+ events
-        badges.push({
-            id: 'legend',
-            name: 'Legende',
-            description: acceptedCount >= 20
-                ? `${acceptedCount} Events teilgenommen`
-                : `${acceptedCount}/20 Events teilgenommen`,
-            icon: 'bi-star-fill',
-            color: '#f59e0b',
-            unlocked: acceptedCount >= 20,
-            progress: Math.min(acceptedCount / 20, 1)
-        });
-
-        // ✅ Perfect Attendance — 3+ events checked in
-        badges.push({
-            id: 'perfect-attendance',
-            name: 'Perfect Attendance',
-            description: stats.checkedIn >= 3
-                ? `${stats.checkedIn} Events eingecheckt`
-                : `${stats.checkedIn}/3 Events eingecheckt`,
-            icon: 'bi-check-all',
-            color: '#06b6d4',
-            unlocked: stats.checkedIn >= 3,
-            progress: Math.min(stats.checkedIn / 3, 1)
-        });
-
-        // 🎯 Streak Master — 3+ consecutive accepted events (by start date)
-        const acceptedRegs = registrations
-            .filter(r => r.status === 'accepted' && r.event?.startDate)
-            .sort((a, b) => new Date(a.event.startDate) - new Date(b.event.startDate));
-        let maxStreak = 0;
-        let currentStreak = 0;
-        for (let i = 0; i < acceptedRegs.length; i++) {
-            if (i === 0) {
-                currentStreak = 1;
-            } else {
-                const prev = new Date(acceptedRegs[i - 1].event.startDate);
-                const curr = new Date(acceptedRegs[i].event.startDate);
-                const daysDiff = (curr - prev) / (1000 * 60 * 60 * 24);
-                currentStreak = daysDiff <= 30 ? currentStreak + 1 : 1;
-            }
-            maxStreak = Math.max(maxStreak, currentStreak);
-        }
-        badges.push({
-            id: 'streak-master',
-            name: 'Streak Master',
-            description: maxStreak >= 3
-                ? `${maxStreak} Events in Folge`
-                : `${maxStreak}/3 Events in Folge`,
-            icon: 'bi-bullseye',
-            color: '#ef4444',
-            unlocked: maxStreak >= 3,
-            progress: Math.min(maxStreak / 3, 1)
-        });
-
-        // 🏅 Multitasker — 3+ simultaneously active registrations
-        const activeRegs = ownWithEvents.filter(r =>
-            ['accepted', 'pending'].includes(r.status) &&
-            r.event?.startDate &&
-            new Date(r.event.startDate) > new Date()
-        );
-        badges.push({
-            id: 'multitasker',
-            name: 'Multitasker',
-            description: activeRegs.length >= 3
-                ? `${activeRegs.length} aktive Registrierungen`
-                : `${activeRegs.length}/3 aktive Registrierungen`,
-            icon: 'bi-stack',
-            color: '#8b5cf6',
-            unlocked: activeRegs.length >= 3,
-            progress: Math.min(activeRegs.length / 3, 1)
-        });
-
-        // Badges of switched-on plugins (SDK 1.1), after the built-in ones; 2 s per plugin at most
-        badges.push(...await pluginBadgesFor(user.id));
+        debugLog('user.getProfile', { userId: user.id });
+        const { participations, eventsById, stats, badges } = await profileSummary(user.id);
 
         // ── Lists of the profile page ────────────────────────────
         // Place on the waitlist (W-05): one read per active event the member waits for; never for a guest place
@@ -328,6 +196,8 @@ router.get('/profile', requireAuth, async (req, res) => {
             history,
             stats,
             badges,
+            community: await ownerProfile(user.id, badges),
+            ...await memberSurfaces('profile', user),
             unlockedBadges: badges.filter(b => b.unlocked).length,
             totalBadges: badges.length
         });
@@ -426,15 +296,15 @@ router.put('/settings', requireAuth, async (req, res) => {
             return res.status(404).json({ error: 'User nicht gefunden' });
         }
         const stored = userSnap.data();
-        const updated = { ...stored, updatedAt: new Date().toISOString() };
+        const updated = { updatedAt: new Date().toISOString() };
         if (typeof req.body.acceptInvitations === 'boolean') updated.acceptInvitations = req.body.acceptInvitations;
         const sent = req.body.notifications && typeof req.body.notifications === 'object' ? req.body.notifications : {};
         const choices = NOTIFICATION_KINDS.filter(kind => typeof sent[kind] === 'boolean');
         if (choices.length > 0) {
             updated.notifications = { ...normalizeNotificationPrefs(stored.notifications), ...Object.fromEntries(choices.map(kind => [kind, sent[kind]])) };
         }
-        await setDoc(userRef, updated);
-        res.json(settingsOf(updated));
+        await updateDoc(userRef, updated);
+        res.json(settingsOf({ ...stored, ...updated }));
     } catch (err) {
         console.error('Error updating user settings:', err);
         res.status(500).json({ error: 'Fehler beim Speichern der Einstellungen' });
@@ -513,8 +383,13 @@ router.delete('/account', requireAuth, async (req, res) => {
 
         // Delete user document and the calendar subscription (its link stops working)
         batch.delete(doc(db, 'users', userId));
+        batch.delete(doc(db, 'memberProfiles', userId));
+        batch.delete(doc(db, 'eventLibraries', userId));
+        await require('../utils/postInteractions').erasePostInteractions(userId, batch);
+        await require('../utils/contactStore').deleteContacts(userId, batch);
+        await require('../utils/communityGroups').removeGroupAccount(userId, batch);
         batch.delete(doc(db, 'calendarFeeds', userId));
-        await batch.commit();
+        await commitAccountDeletion(userId, batch);
 
         // Freed places go to the waitlist; announcements show the new numbers
         for (const eventId of touchedEventIds) {
@@ -545,8 +420,12 @@ router.delete('/account', requireAuth, async (req, res) => {
         // Lets plugins clean up the rest; safeEmit never throws
         safeEmit('member.deleted', { userId });
 
-        // Destroy session
+        // End all logins, including dormant devices which could otherwise repopulate the account.
+        await require('../utils/sessionStore').sharedSessionStore().revokeFor(userId, req.sessionID, 'others');
         req.session.destroy(() => {
+            res.clearCookie('dems-browser');
+            res.clearCookie('connect.sid');
+            res.clearCookie('XSRF-TOKEN');
             res.json({ success: true });
         });
     } catch (err) {

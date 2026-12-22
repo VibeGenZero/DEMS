@@ -13,6 +13,13 @@ import {
     renderBadgeList, renderBadgeSkeleton, renderHistoryRow, renderProfileCard, renderProfileSkeleton, renderUpcomingRow
 } from './profile-view.js';
 import { loadCalendarSubscription } from './profile-calendar.js';
+import { prepareCommunityEditor } from './community-profile.js';
+import { showDashboardSettings } from './dashboard-settings.js';
+import { renderProfileSurfaces, syncSurfaceSettings } from '../core/plugin-surfaces.js';
+import { loadDeliverySettings, syncDeliverySwitch } from './delivery-settings.js';
+import { clearDeviceData } from '../core/session.js';
+import { resetDeviceList } from './sessions.js';
+import { endMiniPageSession } from './minipage.js';
 
 // History rows shown at first and added by each "Weitere anzeigen"
 const HISTORY_PAGE_SIZE = 5;
@@ -34,7 +41,12 @@ export function canOpenEvent(event) {
 export async function showProfileSection() {
     document.getElementById('profile-section').style.display = 'block';
     if (!state.currentUser) return navigateTo('events');
+    const userId = state.currentUser.id;
+    resetDeviceList();
+    prepareCommunityEditor(null);
+    renderProfileSurfaces(null);
     syncThemeRadios();
+    showDashboardSettings();
 
     const upcomingEl = document.getElementById('profile-upcoming');
     const badgesEl = document.getElementById('profile-badges');
@@ -49,7 +61,8 @@ export async function showProfileSection() {
         const res = await fetch('/api/user/profile');
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
-        if (window.VERBOSE_LOG) console.log('[VERBOSE] GET /api/user/profile', data);
+        if (state.currentUser?.id !== userId) return;
+        prepareCommunityEditor(data);
         renderProfile(data);
     } catch (err) {
         console.error('Failed to load the profile:', err);
@@ -62,7 +75,7 @@ export async function showProfileSection() {
         badgesEl.innerHTML = '';
     }
 
-    await Promise.all([loadAccountSettings(), loadCalendarSubscription()]);
+    await Promise.all([loadAccountSettings(), loadCalendarSubscription(), loadDeliverySettings()]);
     showDebugCard();
 }
 
@@ -94,6 +107,10 @@ function renderProfile(data) {
     const badgesEl = document.getElementById('profile-badges');
     badgesEl.innerHTML = renderBadgeList(badges);
     applyStyleData(badgesEl);
+    const hadWidgets = state.currentUser.pluginWidgets?.length;
+    syncSurfaceSettings(data.extensions);
+    if (hadWidgets || data.extensions) showDashboardSettings();
+    renderProfileSurfaces(data.extensions);
     document.getElementById('profile-badge-count').textContent = `${badges.filter(badge => badge.unlocked).length} von ${badges.length}`;
 
     renderProfileHistory();
@@ -143,21 +160,21 @@ function showDebugCard() {
         }, null, 2);
 
     const verboseToggle = document.getElementById('verbose-log-toggle');
-    verboseToggle.checked = localStorage.getItem('dems_verbose_log') === 'true';
+    try {
+        verboseToggle.checked = localStorage.getItem('dems_verbose_log') === 'true';
+    } catch {
+        verboseToggle.checked = !!window.VERBOSE_LOG;
+    }
     window.VERBOSE_LOG = verboseToggle.checked;
-
-    const collapseEl = document.getElementById('debug-collapse');
-    collapseEl.addEventListener('show.bs.collapse', () => {
-        document.getElementById('debug-chevron').style.transform = 'rotate(180deg)';
-    });
-    collapseEl.addEventListener('hide.bs.collapse', () => {
-        document.getElementById('debug-chevron').style.transform = 'rotate(0deg)';
-    });
 }
 
 export function toggleVerboseLog(enabled) {
     window.VERBOSE_LOG = enabled;
-    localStorage.setItem('dems_verbose_log', enabled ? 'true' : 'false');
+    try {
+        localStorage.setItem('dems_verbose_log', enabled ? 'true' : 'false');
+    } catch {
+        // Keep the choice on this page only.
+    }
     showToast(enabled ? 'Verbose-Logging aktiviert' : 'Verbose-Logging deaktiviert', enabled ? 'warning' : 'info');
 }
 
@@ -213,6 +230,7 @@ export async function saveNotificationSetting(toggle) {
             body: JSON.stringify({ notifications: { [kind]: wanted } })
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        syncDeliverySwitch(kind, wanted);
         showToast(`${NOTIFICATION_LABELS[kind]} per DM ${wanted ? 'an' : 'aus'}.`, 'success');
     } catch (err) {
         console.error('Failed to save DM choice:', err);
@@ -231,6 +249,8 @@ export async function deleteUserAccount() {
             headers: { 'X-CSRF-TOKEN': state.csrfToken }
         });
         if (res.ok) {
+            clearDeviceData();
+            endMiniPageSession();
             showToast('Account erfolgreich gelöscht.', 'success');
             // DELETE /api/user/account already ended the session
             setTimeout(() => { window.location.href = '/'; }, 1500);

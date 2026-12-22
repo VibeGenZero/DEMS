@@ -106,15 +106,21 @@ function changeRecipients(registrations) {
  * @param {Function} [options.send] -> DM function (userId, message) → true when delivered; sendAutomaticDM by default (B-02: nothing while DM notifications are off).
  * @returns {Promise<{ recipients: number, notified: number, optedOut: number }>} -> How many were meant, how many DMs arrived and how many switched change DMs off.
  */
-async function notifyEventChange({ eventId, title, changes, send = sendAutomaticDM }) {
+async function notifyEventChange({ eventId, title, changes, updatedAt, send = sendAutomaticDM }) {
     if (changes.length === 0) return { recipients: 0, notified: 0, optedOut: 0 };
     const snap = await getDocs(query(collection(db, 'registrations'), where('eventId', '==', eventId)));
-    const { userIds: recipients, optedOut } = await filterByPreference(changeRecipients(snap.docs.map(registration => registration.data())), 'changes');
-    const message = buildEventChangeMessage(title, changes, buildEventUrl(eventId));
+    const participants = changeRecipients(snap.docs.map(registration => registration.data()));
+    const direct = await require('./memberNotices').eventNotices(participants, eventId, 'change', updatedAt || JSON.stringify(changes),
+        `${title} wurde geändert. ${changes.map(change => change.label + ' ' + change.after).join(' · ')}`);
+    const { userIds: recipients, optedOut } = await filterByPreference(participants, 'changes');
+    const message = await require('./messageTemplates').configuredMessage('change', {
+        'event.title': title, 'event.url': buildEventUrl(eventId),
+        'event.changes': changes.map(change => change.label + ' · ' + change.before + ' → ' + change.after).join('\n')
+    }, buildEventChangeMessage(title, changes, buildEventUrl(eventId)));
 
     let notified = 0;
     for (const userId of recipients) {
-        if (await send(userId, message)) notified++;
+        if (direct.has(userId) && await send(userId, message)) notified++;
     }
     return { recipients: recipients.length, notified, optedOut };
 }

@@ -110,6 +110,28 @@ test('late answers for the previous event do not land on the current one', async
     assert.deepEqual(toasts, []);
 });
 
+test('a late comment write cannot reopen the discussion on a different restricted event', async () => {
+    for (const action of ['post', 'delete']) {
+        const gate = createGate();
+        const lateAnswer = gate.late({});
+        const { app, element, state, window } = await loadFrontendApp(eventRoutes({
+            '/api/events/game-night/comments': options => options.method === 'POST' ? lateAnswer() : [GAME_NIGHT_COMMENT],
+            '/api/events/game-night/comments/c1': lateAnswer
+        }));
+        window.confirm = () => true;
+        state.currentUser = MEMBER;
+        await openEvent(app, 'game-night');
+        element('comment-input').value = 'Bis dann';
+        const write = action === 'post' ? app.postComment('game-night') : app.deleteComment('game-night', 'c1');
+        await openEvent(app, 'raid');
+        gate.release();
+        await write;
+        await settle();
+        assert.equal(element('comments-section').style.display, 'none');
+        assert.equal(element('comments-section').innerHTML, '');
+    }
+});
+
 test('a slow event answer does not replace the event opened after it', async () => {
     const gate = createGate();
     const { app, element, toasts, state } = await loadFrontendApp(eventRoutes({

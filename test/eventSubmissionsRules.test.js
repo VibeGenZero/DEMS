@@ -30,10 +30,10 @@ test('plugin.json passes validateManifest with the spec values', () => {
     assert.equal(result.ok, true, result.reason);
     assert.equal(result.manifest.name, 'Event einreichen');
     assert.equal(result.manifest.version, '1.0.0');
-    assert.equal(result.manifest.sdk, 1);
+    assert.equal(result.manifest.sdk, 1.4);
     assert.equal(result.manifest.server, 'server.js');
     assert.equal(result.manifest.client, 'client.js');
-    assert.deepEqual(result.manifest.permissions, ['events:read', 'events:draft', 'discord:dm', 'discord:channel']);
+    assert.deepEqual(result.manifest.permissions, ['events:read', 'events:draft', 'games:draft', 'discord:dm', 'discord:channel']);
     assert.deepEqual(result.manifest.settings, [{
         key: 'notifyChannel',
         type: 'channel',

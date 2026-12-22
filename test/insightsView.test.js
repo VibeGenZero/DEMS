@@ -102,6 +102,23 @@ test('categories carry a meter, a German decimal and a dash without rate', () =>
     assert.match(html, /Ohne Kategorie/);
 });
 
+test('insight chart and table share the value, unit, missing basis and legend', () => {
+    const period = { from: '2026-02-01T00:00:00.000Z', to: '2026-03-01T00:00:00.000Z' };
+    const current = totals({ attendanceRate: 80, checkedIn: 8 });
+    const data = { totals: current, period, series: [{ ...period, totals: current }],
+        comparison: { from: '2026-01-04T00:00:00.000Z', to: period.from, totals: totals({ attendanceRate: 60 }),
+            difference: { attendanceRate: 20 } } };
+    const html = app.renderInsightComparison(data);
+    assert.match(html, /80 %/);
+    assert.match(html, /\+20 Prozentpunkte/);
+    assert.match(html, /<progress[^>]*value="80"/);
+    assert.match(html, /<caption/);
+    assert.match(html, /Legende/);
+    const unavailable = app.renderInsightComparison({ ...data, comparison: { ...data.comparison, totals: null, difference: null } });
+    assert.match(unavailable, /Keine Vergleichsdaten/);
+    assert.doesNotMatch(unavailable, /\+[\d]+ Prozentpunkte|NaN|undefined/);
+});
+
 test('the event table links events, marks the sorted column and shows dashes', () => {
     const html = app.renderInsightTable([
         row('e1'),
@@ -138,8 +155,8 @@ const answer = (range) => ({
 
 test('the page loads 90 days first and reloads for another range', async () => {
     const loaded = await loadFrontendApp({
-        '/api/admin/insights?range=90': answer('90'),
-        '/api/admin/insights?range=365': { ...answer('365'), events: [row('e1'), row('e2')] }
+        '/api/management/insights?range=90': answer('90'),
+        '/api/management/insights?range=365': { ...answer('365'), events: [row('e1'), row('e2')] }
     });
     await loaded.app.showInsightsSection();
     assert.equal(loaded.element('insights-section').style.display, 'block');
@@ -149,14 +166,14 @@ test('the page loads 90 days first and reloads for another range', async () => {
     assert.equal(loaded.element('insights-table').innerHTML.match(/<tr>/g).length, 2);
 
     await loaded.app.setInsightRange('365');
-    assert.ok(loaded.requests.some(r => r.url === '/api/admin/insights?range=365'));
+    assert.ok(loaded.requests.some(r => r.url === '/api/management/insights?range=365'));
     assert.equal(loaded.element('insights-table').innerHTML.match(/<tr>/g).length, 3);
     assert.match(loaded.element('insights-ranges').innerHTML, /class="nav-link active"[^>]*data-range="365"/);
 });
 
 test('an empty range shows the empty state instead of the lists', async () => {
     const empty = { range: '30', totals: totals({ events: 0, trackedEvents: 0, attendanceRate: null, noShowRate: null, occupancyRate: null }), members: [], categories: [], events: [] };
-    const loaded = await loadFrontendApp({ '/api/admin/insights?range=90': empty });
+    const loaded = await loadFrontendApp({ '/api/management/insights?range=90': empty });
     await loaded.app.showInsightsSection();
     assert.match(loaded.element('insights-table').innerHTML, /Keine vergangenen Events in diesem Zeitraum/);
 });

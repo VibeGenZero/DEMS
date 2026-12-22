@@ -1,0 +1,7 @@
+# Discord publication, member actions and live data
+
+Only a saved, explicitly approved public excerpt can enter a selected Discord text channel. Public schedules project the same title, date and link approved for the MiniPage, further excluding restricted events. A separate action authorizes a published event report. Previews and deliveries share placeholder validation, escaping, rendered length checks and a single-pass renderer. Channel messages suppress mentions. A durable receipt per object, target and applicable period preserves the message identity through corrections, withdrawal, retries and restarts. An ambiguous first send requires human inspection.
+
+Member schedules and the paged team queue use ephemeral answers. An action reloads its event and registration, resolves current membership and permissions and uses the existing locked mutation. Neither co-organizer access nor a team role expands other slash commands. Event and game seats refresh through conditional reads tied to the lifetime of one visible route. Form nodes and focus survive counter updates. The database and registration order stay authoritative.
+
+Optional game-status, streaming and support plugins use declared SDK capabilities. Public status needs a second explicit release. Approved sources have server-owned targets, bounded responses, timeouts and shared in-flight requests. Stream notifications identify the transmission and recipient. Private ticket messages use the same permission checks on Discord and the website. Internal notes stay in DEMS.

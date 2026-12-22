@@ -5,6 +5,8 @@ const { createDocumentStore } = require('../db/documentStore');
 const { createSqliteStorage } = require('../db/sqliteStorage');
 
 defineDocumentStoreContract('sqlite', async () => {
-    const storage = createSqliteStorage(path.join(createTempDir('store'), 'store.sqlite'));
-    return { api: createDocumentStore(storage), storage };
+    const file = path.join(createTempDir('store'), 'store.sqlite');
+    const storage = createSqliteStorage(file);
+    const reopen = () => createDocumentStore(createSqliteStorage(file));
+    return { api: createDocumentStore(storage), storage, reopen };
 });

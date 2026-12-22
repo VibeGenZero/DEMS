@@ -9,23 +9,42 @@
 
 /** SDK major version this DEMS release supports. */
 const SDK_VERSION = 1;
-/** SDK 1.3 adds category settings and checks required values before activation. */
-const SDK_MINOR = 3;
+/** SDK 1.4 adds optional plugin surfaces. */
+const SDK_MINOR = 4;
 /** Values `plugin.json` may name as `sdk`; 1.x plugins only add to 1.0, so every one of them runs. */
-const SDK_VERSIONS = Object.freeze([1, 1.1, 1.2, 1.3]);
+const SDK_VERSIONS = Object.freeze([1, 1.1, 1.2, 1.3, 1.4]);
+const SDK_1_4_PERMISSIONS = Object.freeze([
+    'ui:extend', 'site:publish', 'notifications:send', 'actions:register', 'media:read', 'contacts:read', 'games:draft',
+    'events:teams', 'media:upload', 'roles:read', 'forms:validate', 'clock:tick', 'game-status:read', 'streams:read', 'discord:support'
+]);
 
-/** Known permissions of SDK 1.3 with the German label shown to admins. */
+/** Known permissions of SDK 1.4 with the German label shown to admins. */
 const PERMISSIONS = Object.freeze({
     'events:read': 'Events lesen',
     'events:draft': 'Events für das Team vorbereiten',
     'members:read': 'Mitgliedernamen und Avatare lesen',
+    'contacts:read': 'Bestätigte Kontakte lesen',
+    'games:draft': 'Eigene Spielrunden als Event vorbereiten',
+    'events:teams': 'Bestätigte Eventteams übernehmen',
+    'game-status:read': 'Status freigegebener Spielserver lesen',
+    'streams:read': 'Live-Status freigegebener Twitch-Kanäle lesen',
+    'clock:tick': 'Regelmäßig im Hintergrund ausführen',
+    'discord:support': 'Private Supportanfragen und geschützte Teamhinweise verarbeiten',
     'discord:dm': 'Direktnachrichten über den Bot senden',
     'discord:channel': 'Nachrichten in Discord-Kanäle posten',
     network: 'Verbindungen ins Internet aufbauen',
     theme: 'Aussehen der ganzen Seite ändern',
     'registrations:read': 'Anmeldungen lesen',
     'discord:groups': 'Gruppensuchen und private Discord-Kanäle verwalten',
-    'discord:roles': 'Discord-Rollen vergeben und entziehen'
+    'discord:roles': 'Discord-Rollen vergeben und entziehen',
+    'ui:extend': 'Startseite, Profil und Navigation ergänzen',
+    'site:publish': 'Öffentliche MiniPage-Bausteine bereitstellen',
+    'notifications:send': 'Persönliche Benachrichtigungen erzeugen',
+    'actions:register': 'Aktionen für Regeln bereitstellen',
+    'media:read': 'Öffentliche Banner und Galeriebilder lesen',
+    'media:upload': 'Bilder für die moderierte Eventgalerie prüfen und bereitstellen',
+    'roles:read': 'Discord-Rollen für die Auswahl lesen',
+    'forms:validate': 'Formularfelder und Antworten prüfen'
 });
 
 /** Permissions a manifest may declare from `sdk: 1.1`. */
@@ -169,6 +188,7 @@ function validateManifest(raw, folderName, { fileExists }) {
         }
     }
     if (raw.sdk < 1.2 && permissions.includes('discord:groups')) return invalid('Gruppensuchen brauchen SDK 1.2.');
+    if (raw.sdk < 1.4 && permissions.some(key => SDK_1_4_PERMISSIONS.includes(key))) return invalid('Diese Berechtigungen brauchen SDK 1.4.');
     const newer = raw.sdk === 1 && permissions.find(permission => SDK_1_1_PERMISSIONS.includes(permission));
     if (newer) return invalid(`Die Berechtigung „${newer}“ braucht SDK 1.1.`);
 
@@ -205,4 +225,4 @@ function validateManifest(raw, folderName, { fileExists }) {
     };
 }
 
-module.exports = { ID_PATTERN, isPlainObject, SDK_VERSION, SDK_MINOR, SDK_VERSIONS, SDK_1_1_PERMISSIONS, PERMISSIONS, SETTING_TYPES, validateManifest };
+module.exports = { ID_PATTERN, isPlainObject, SDK_VERSION, SDK_MINOR, SDK_VERSIONS, SDK_1_1_PERMISSIONS, SDK_1_4_PERMISSIONS, PERMISSIONS, SETTING_TYPES, validateManifest };

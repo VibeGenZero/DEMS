@@ -1,26 +1,27 @@
 /**
  * One motion language for DEMS: the spring every animation uses and the
- * switch for "Bewegung reduzieren" (prefers-reduced-motion). Under reduced
- * motion nothing moves or scales; an element jumps to its end position and
- * only fades, for 0.2 s at most.
+ * switch for "Bewegung reduzieren". The system preference allows a brief
+ * fade (at most 0.2 s). The explicit profile choice also skips that fade.
  */
 
 // Chosen in the card prototype (variant A, bounce 1.4)
 export const SPRING = 'back.out(1.4)';
 
 const CALM_MAX_SECONDS = 0.2;
-const MOVEMENT_KEYS = ['x', 'y', 'xPercent', 'yPercent', 'scale', 'scaleX', 'scaleY', 'rotation'];
+const MOVEMENT_KEYS = ['x', 'y', 'xPercent', 'yPercent', 'scale', 'scaleX', 'scaleY', 'rotation', 'width', 'height'];
 // Keys that only steer a tween; a tween without anything else changes nothing visible
-const CONTROL_KEYS = ['duration', 'ease', 'delay', 'onComplete', 'onUpdate', 'onStart', 'overwrite'];
+const CONTROL_KEYS = ['duration', 'ease', 'delay', 'onComplete', 'onUpdate', 'onStart', 'overwrite', 'stagger'];
+
+function motionDisabled() {
+    return typeof document === 'object' && document.documentElement?.getAttribute('data-motion') === 'reduce';
+}
 
 /**
- * Whether the person asked their system for less motion.
- *
- * @returns {boolean} -> True under prefers-reduced-motion: reduce.
+ * @returns {boolean} -> The profile or the operating system asks for less motion.
  */
 export function prefersReducedMotion() {
-    return typeof window === 'object' && typeof window.matchMedia === 'function'
-        && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    return motionDisabled() || (typeof window === 'object' && typeof window.matchMedia === 'function'
+        && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 }
 
 /**
@@ -51,6 +52,13 @@ function changesSomething(vars) {
 
 // Reduced motion: jump to the end position, fade what fades, or finish at once
 function calmTween(targets, fromVars, toVars) {
+    if (motionDisabled()) {
+        // A GSAP set can itself run onComplete. Only pass end values to it.
+        const end = Object.fromEntries(Object.entries(toVars).filter(([key]) => !CONTROL_KEYS.includes(key)));
+        if (Object.keys(end).length) gsap.set(targets, end);
+        toVars.onComplete?.();
+        return null;
+    }
     const moves = movementOf(toVars);
     if (Object.keys(moves).length > 0) gsap.set(targets, moves);
     const calmTo = calmVars(toVars);
@@ -141,13 +149,25 @@ export function initDialogMotion(root) {
     const dialogOf = (event) => event.target?.querySelector?.('.modal-dialog') || null;
     root.addEventListener('show.bs.modal', (event) => {
         const dialog = dialogOf(event);
+        const trigger = document.activeElement;
+        if (trigger && trigger !== document.body) {
+            event.target.addEventListener('hidden.bs.modal', () => {
+                if (trigger.isConnected && (document.activeElement === document.body || event.target.contains(document.activeElement))) trigger.focus();
+            }, { once: true });
+        }
+        if (dialog && prefersReducedMotion()) {
+            // A previous animated close can leave an inline scale and opacity.
+            gsap.killTweensOf(dialog);
+            gsap.set(dialog, { clearProps: 'transform,opacity' });
+            return;
+        }
         // Bootstrap shows the dialog after its 0.15 s backdrop fade; the spring starts then
         if (dialog) animateFromTo(dialog, { scale: 0.86, y: 12, opacity: 0 }, { scale: 1, y: 0, opacity: 1, duration: 0.45, delay: 0.15, ease: SPRING });
     });
     // Bootstrap removes a dialog and a toast after its own 0.15 s fade
     root.addEventListener('hide.bs.modal', (event) => {
         const dialog = dialogOf(event);
-        if (dialog && !event.defaultPrevented) animateTo(dialog, { scale: 0.94, opacity: 0, duration: 0.15, ease: 'power2.in' });
+        if (dialog && !event.defaultPrevented && !prefersReducedMotion()) animateTo(dialog, { scale: 0.94, opacity: 0, duration: 0.15, ease: 'power2.in' });
     });
     root.addEventListener('hide.bs.toast', (event) => {
         if (event.target && !event.defaultPrevented) animateTo(event.target, { x: 40, opacity: 0, duration: 0.15, ease: 'power2.in' });

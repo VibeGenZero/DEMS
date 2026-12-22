@@ -4,13 +4,13 @@
  * directly and the styleguide shows the same markup. Styles: EVENT CARDS in
  * style.css, DATE TILE and CAPACITY in components.css.
  */
-import { escapeHtml, isValidBannerUrl } from '../core/ui.js';
-import { getEventGradient } from './detail.js';
+import { uiDate, relativeDays, uiText } from '../core/messages.js';
+import { bannerSource, escapeHtml, isValidBannerUrl } from '../core/ui.js';
+import { bannerBackground } from './banner.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 // Same rule as utils/eventListing.js on the server: without an end an event lasts two hours
 const DEFAULT_DURATION_MS = 2 * 60 * 60 * 1000;
-const HEX_COLOR = /^#(?:[0-9a-fA-F]{3}){1,2}$/;
 // Share of taken places from which the card warns "Noch 2 Plätze"
 const LOW_CAPACITY = 0.8;
 
@@ -38,9 +38,9 @@ function parseDate(value) {
     return Number.isNaN(date.getTime()) ? null : date;
 }
 
-const formatTime = (date) => date.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+const formatTime = (date) => uiDate(date, { hour: '2-digit', minute: '2-digit' });
 // "Sa." / "Okt." -> "Sa" / "Okt"; the tile writes them in capitals via CSS
-const shortName = (date, part) => date.toLocaleDateString('de-DE', { [part]: 'short' }).replace('.', '');
+const shortName = (date, part) => uiDate(date, { [part]: 'short' }).replace('.', '');
 
 /**
  * Start of an event.
@@ -114,12 +114,7 @@ export function relativeDay(date, now) {
     const startOfDay = (value) => new Date(value.getFullYear(), value.getMonth(), value.getDate());
     // Rounding absorbs the 23 or 25 hour days of the clock change
     const days = Math.round((startOfDay(date) - startOfDay(now)) / DAY_MS);
-    if (days === 0) return 'Heute';
-    if (days === 1) return 'Morgen';
-    if (days === -1) return 'Gestern';
-    if (days < 0) return `vor ${-days} Tagen`;
-    if (days < 14) return `in ${days} Tagen`;
-    return `in ${Math.floor(days / 7)} Wochen`;
+    return relativeDays(days);
 }
 
 /**
@@ -148,8 +143,8 @@ export function renderDateTile(event, now) {
 export function renderEventWhen(event, now, place = '') {
     const start = parseDate(event.startDate);
     const where = place ? ` · ${escapeHtml(String(place))}` : '';
-    if (!start) return `<p class="event-card-when">Termin folgt${where}</p>`;
-    if (isRunning(event, now)) return `<p class="event-card-when is-live"><strong>Läuft gerade</strong> · seit ${formatTime(start)}${where}</p>`;
+    if (!start) return `<p class="event-card-when">${escapeHtml(uiText('time.pending'))}${where}</p>`;
+    if (isRunning(event, now)) return `<p class="event-card-when is-live"><strong>${escapeHtml(uiText('time.live'))}</strong> · ${escapeHtml(uiText('time.since', { time: formatTime(start) }))}${where}</p>`;
     return `<p class="event-card-when"><strong>${relativeDay(start, now)}</strong> · ${formatTime(start)}${where}</p>`;
 }
 
@@ -199,17 +194,19 @@ export function renderStatusChip(myStatus, labelOverride) {
     return `<span class="chip chip-sm ${className}"><i class="bi bi-${icon}"></i>${text}</span>`;
 }
 
-/**
- * Background behind the banner: shown while it loads and when it fails.
- *
- * @param {Object} event -> Event with `id` and optional `accentColor`.
- * @returns {string} -> CSS gradient in the event colour, else the gradient of its id.
- */
-export function bannerBackground(event) {
-    const color = typeof event.accentColor === 'string' && HEX_COLOR.test(event.accentColor) ? event.accentColor : '';
-    if (!color) return getEventGradient(event.id);
-    const full = color.length === 4 ? `#${[...color.slice(1)].map(digit => digit + digit).join('')}` : color;
-    return `linear-gradient(135deg, ${full}99 0%, ${full} 100%)`;
+/** Refresh only non-interactive facts, preserving the card link and its keyboard focus. */
+export function renderCardFacts(event, now) {
+    const seriesSize = Array.isArray(event.seriesDates) ? event.seriesDates.length : 1;
+    return [
+        renderStatusChip(event.myStatus),
+        event.accessMode && event.accessMode !== 'open' ? '<span class="chip chip-sm"><i class="bi bi-lock"></i>Rolle nötig</span>' : '',
+        event.seriesId ? `<span class="chip chip-sm"><i class="bi bi-arrow-repeat"></i>Serie · ${seriesSize} ${seriesSize === 1 ? 'Termin' : 'Termine'}</span>` : '',
+        // Closed by the deadline while the event still comes (W-03); an ended event is simply over
+        isRegistrationClosed(event, now) && !(eventEnd(event) && eventEnd(event) < now)
+            ? '<span class="chip chip-sm"><i class="bi bi-alarm"></i>Anmeldung geschlossen</span>'
+            : '',
+        renderCapacity(event)
+    ].join('');
 }
 
 /**
@@ -221,28 +218,20 @@ export function bannerBackground(event) {
  */
 export function renderEventCard(event, now) {
     const banner = isValidBannerUrl(event.bannerUrl)
-        ? `<img class="event-card-banner" src="${escapeHtml(event.bannerUrl)}" alt="" loading="lazy" data-fallback="hide">`
+        ? `<img class="event-card-banner" src="${escapeHtml(bannerSource(event.bannerUrl))}" alt="" loading="lazy" data-fallback="hide">`
         : '';
     const category = event.category
         ? `<span class="chip chip-sm event-card-category"><span>${escapeHtml(String(event.category))}</span></span>`
         : '';
-    const seriesSize = Array.isArray(event.seriesDates) ? event.seriesDates.length : 1;
-    const facts = [
-        renderStatusChip(event.myStatus),
-        event.accessMode && event.accessMode !== 'open' ? '<span class="chip chip-sm"><i class="bi bi-lock"></i>Rolle nötig</span>' : '',
-        event.seriesId ? `<span class="chip chip-sm"><i class="bi bi-arrow-repeat"></i>Serie · ${seriesSize} ${seriesSize === 1 ? 'Termin' : 'Termine'}</span>` : '',
-        // Closed by the deadline while the event still comes (W-03); an ended event is simply over
-        isRegistrationClosed(event, now) && !(eventEnd(event) && eventEnd(event) < now)
-            ? '<span class="chip chip-sm"><i class="bi bi-alarm"></i>Anmeldung geschlossen</span>'
-            : '',
-        renderCapacity(event)
-    ].join('');
+    const facts = renderCardFacts(event, now);
     const id = escapeHtml(String(event.id ?? ''));
-    return `<a class="glass-card event-card" href="#event/${id}" data-click="openEventCard" data-event-id="${id}">`
+    // Keep the link level for focus, hit testing, filter motion and the card flight.
+    return `<a class="event-card" href="#event/${id}" data-click="openEventCard" data-event-id="${id}">`
+        + '<div class="glass-card event-card-surface">'
         + `<div class="event-card-media" data-banner-bg="${escapeHtml(bannerBackground(event))}">${banner}${category}</div>`
         + renderDateTile(event, now)
         + `<div class="event-card-body"><h3 class="event-card-title">${escapeHtml(String(event.title ?? ''))}</h3>${renderEventWhen(event, now)}<div class="event-card-facts">${facts}</div></div>`
-        + '</a>';
+        + '</div></a>';
 }
 
 /**
@@ -252,10 +241,10 @@ export function renderEventCard(event, now) {
  * @returns {string} -> HTML of `count` skeleton cards in the card layout.
  */
 export function renderEventCardSkeletons(count) {
-    const card = '<div class="glass-card event-card" aria-hidden="true">'
+    const card = '<div class="event-card" aria-hidden="true"><div class="glass-card event-card-surface">'
         + '<div class="skeleton event-card-skeleton-media"></div>'
         + '<div class="skeleton event-card-skeleton-date"></div>'
         + '<div class="event-card-body"><div class="skeleton skeleton-title"></div><div class="skeleton skeleton-text is-short"></div></div>'
-        + '</div>';
+        + '</div></div>';
     return card.repeat(count);
 }

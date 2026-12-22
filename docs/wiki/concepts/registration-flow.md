@@ -3,13 +3,17 @@ id: registration-flow
 title: Registration flow — rules, statuses, waitlist, guests
 type: concept
 tags: [registration, waitlist, guests, approval, capacity, discord, web, tentative, bench]
-sources: [utils/registrationService.js, utils/eventUtils.js, routes/events.js, routes/admin.js, bot.js, bot/registration.js, bot/commands.js, utils/waitlistOffers.js, bot/waitlistOffers.js, utils/tentativeRegistration.js, bot/tentative.js]
+sources: [utils/registrationService.js, utils/eventRequirements.js, utils/eventUtils.js, routes/events.js, routes/admin.js, bot.js, bot/registration.js, bot/commands.js, utils/waitlistOffers.js, bot/waitlistOffers.js, utils/tentativeRegistration.js, bot/tentative.js, utils/eventListing.js, test/waitlistOffers.test.js]
 depends_on: [data-model, form-fields, maintenance-mode]
 see_also: [discord-integration, routes-events, event-lifecycle, role-slots]
 ---
 # Registration flow — rules, statuses, waitlist, guests
 
 > TL;DR: Every registration by a member (web or Discord) goes through `registerUserForEvent()` in `utils/registrationService.js`; admins add members with `addRegistrationByAdmin()` (accepted at once, member rules skipped, W-06). It checks event status, duplicates, role requirement, guest permission and required form fields, then decides the status (slot events: main role, else first free fallback role, else waitlist): `waitlisted` when capacity (incl. guests) is exceeded, otherwise `accepted` (instant approval) or `pending` (manual). Admins move registrations between statuses; freed places promote the oldest waitlisted registration that fits. Events with `allowTentative` also take a non-binding „Vielleicht“ (`tentative`, the Ersatzbank, B-17) that holds no place.
+
+## Additional eligibility rules
+
+`eligibilityError(event, user)` checks the original role gate and the optional compound groups. Every entry in `allRoles`, at least one entry in a nonempty `anyRoles` and a checked-in, accepted participation in every `attended` date are required. Guest check-ins count. Missing or unavailable references use a generic message, without disclosing a title. The server validates references and cycles, including affected series dates. Web and Discord registration, tentative confirmation, waitlist offers and administrative decisions share these checks. Existing acceptances stay in place.
 
 ## Checks in order (`registerUserForEvent`)
 
@@ -58,6 +62,8 @@ Events with `allowTentative: true` (wizard switch „„Vielleicht“ erlauben�
 A waitlisted registration's place is its rank among the event's waitlisted registrations by `createdAt`, oldest first (ties by id) — `waitlistPositions` in `utils/capacity.js`, the same order the promotion walks. Slot events use the same single list, although a later registration whose wanted role frees up can move up first; the event page says so. Members see only their own place: "Platz 2 von 3 auf der Warteliste" on the event page, "Warteliste · Platz 2 von 3" in the profile's upcoming list; admins see "Warteliste · Platz 2" in the registrations dialog. Discord texts carry no place.
 
 ## Status transitions
+
+SDK 1.4 emits `registration.corrected` after a changed individual decision, a committed bulk decision, an undone member check-in or a withdrawal. The projected registration omits form answers and guests. A withdrawal reports status `deleted`. A repeated check-in toggle or unchanged decision does not emit a second correction. Plugins can reconcile a credit against the current event and registration state.
 
 ```mermaid
 stateDiagram-v2
@@ -119,13 +125,17 @@ Pending registrations can also be decided in the approval channel of the bot cen
 
 - Inviting: the registrant picks users via `GET /api/user/search` (only users with `acceptInvitations !== false`, 60 searches per minute and member); the server checks them again (step 6a) and stores them in `pendingGuests` with `status: 'pending'` and the name/avatar of their profile and receive a DM with `guest_accept` / `guest_decline` buttons.
 - Accept → `pendingGuests[i].status = 'accepted'` and user id pushed to `guests`; decline → removed from `pendingGuests` and the waitlist may move up (the invitation no longer reserves a place). Only the invited user can press the buttons. `handleGuestButton` (`bot/guests.js`) re-reads and writes the registration inside `withEventLock`, so two guests answering at once both count; DMs and the waitlist step run after the lock.
-- Pending invitations already reserve a slot.
+- Pending invitations reserve a place. For compound requirements, the service checks every guest before reserving any places and gives the host a generic refusal if one is ineligible. Discord rechecks the guest on confirmation. Losing eligibility removes the pending invitation and frees its place for the waitlist. Repeated answers leave accepted guests unchanged.
 - When the inviting registration leaves `accepted` (single change, bulk action), the check-ins of its guests are taken back with its own (`clearedCheckins` in `utils/participations.js`; invitation times stay).
 - An accepted guest has no registration of their own: `GET /api/events/:id/my-registration` answers `{ registered: true, asGuest: true, id, status, checkedIn, checkedInAt }`: id and status of the inviting registration, the guest's own check-in, nothing else from it. A guest of an accepted registration checks in with the code or the Discord button like a participant (#110); admins tick guests off in the registrations dialog, and the CSV export has a column „Gäste eingecheckt“.
 
 ## Message templates
 
 DM texts come from `event.customBotMessages[status]`, else `botMessages/templates[status]`, else a German default. Variables: `{user.id}`, `{user.name}`, `{user.mention}`, `{event.title}`, `{event.url}`, `{role.name}`, `{role.mention}`, `{slot.name}`, `{slot.emoji}` (replaced by `parseTemplate`).
+
+## Private imports
+
+The shared services reject new registrations, slot switches, confirmations and waitlist promotions for events explicitly marked private or hidden. An offer must have a parseable future deadline. Expired offers on a hidden event do not trigger a message or another promotion. The end of an event and the registration deadline still use the ordinary rules.
 
 ## Gotchas
 

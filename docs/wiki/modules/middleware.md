@@ -3,7 +3,7 @@ id: middleware
 title: middleware/ — auth guards, maintenance gates, validators
 type: module
 tags: [middleware, auth, admin, maintenance, validation]
-sources: [middleware/auth.js, middleware/maintenance.js, middleware/validators.js, middleware/rateLimits.js]
+sources: [middleware/auth.js, middleware/maintenance.js, middleware/validators.js, middleware/rateLimits.js, test/roleRefreshServer.test.js]
 part_of: [architecture]
 depends_on: [data-layer]
 see_also: [maintenance-mode, auth-session]
@@ -18,10 +18,12 @@ see_also: [maintenance-mode, auth-session]
 |---|---|
 | `requireAuth` | 401 `{ error: 'Nicht eingeloggt. ...' }` without `req.session.user` |
 | `requireAdmin` | 401 without user, 403 unless `req.session.user.isAdmin` |
-| `createRoleRefresh({ fetchMemberRoleIds, getAdminRoleId?, now? })` | middleware (used in `server.js` after the static files): if `session.user.rolesCheckedAt` is older than 5 min, reads `{ isMember, roleIds, isAdministrator }` and updates `roles` / `isAdmin` (`isDemsAdmin`: `DISCORD_ADMIN_ROLE_ID` or Discord „Administrator“); `null` or an error → values kept, retry after 1 min; one shared lookup per user |
+| `requirePermission(key)` | Checks one delegated task after the Discord role refresh. Reads the latest assignments on each check for members with roles. Role management itself uses `requireAdmin`. Returns 401 without a login, 403 for a missing or unknown key (including unknown keys for admins), 500 if the role configuration cannot be read. |
+| `createRoleRefresh({ fetchMemberRoleIds, getAdminRoleId?, now? })` | middleware (used in `server.js` after the static files): if `session.user.rolesCheckedAt` is older than 5 min, reads `{ isMember, roleIds, isAdministrator }` and updates `isMember`, `roles` and `isAdmin` (`isDemsAdmin`: `DISCORD_ADMIN_ROLE_ID` or Discord „Administrator“); `null` or an error → values kept, retry after 1 min; one shared lookup per user |
 | `safeEqual(submitted, expected)` | SHA-256 of both + `crypto.timingSafeEqual`; false for non-strings and an empty expected secret; used for `ADMIN_RESET_PASSWORD` |
 | `createCsrfToken()` | 32 random bytes hex; used by the CSRF middleware in `server.js` and by `startUserSession` |
-| `startUserSession(req, user)` | `req.session.regenerate` (new id), then `user` + a fresh CSRF token, saved; used by `routes/auth.js` and `dev/devAuth.js` |
+| `endDepartedSession(req, res, next)` | After refresh, an explicit `isMember: false` regenerates an anonymous session and expires the previous cookies. A roleless member keeps access. |
+| `startUserSession(req, user)` | `req.session.regenerate` (new id), then `user` with verified `isMember: true` and a fresh CSRF token, saved; used by `routes/auth.js` and `dev/devAuth.js` |
 
 `isAdmin` comes from the login (admin role or Discord „Administrator“, see [auth-session](../concepts/auth-session.md)). `routes/admin.js` applies both via `router.use(requireAuth, requireAdmin)`.
 

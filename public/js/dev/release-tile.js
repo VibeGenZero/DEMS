@@ -54,6 +54,13 @@ const RELEASE_ACTIONS = {
     '3.9.1': {
         0: openButton('#news', 'Neuigkeiten öffnen')
     },
+    '4.0.0': {
+        0: openButton('#home', 'Persönliche Startseite öffnen'),
+        1: openButton('#website/editor', 'Website bearbeiten (Redaktion)'),
+        2: openButton('#event-management', 'Eigene Veranstaltungen verwalten'),
+        3: openButton('#profile', 'App und Geräte im Profil öffnen'),
+        4: openButton('#management', 'Verwaltung öffnen (Admin)')
+    },
     '3.10.0': {
         0: openButton('#p/spielesuche', 'Spielersuche öffnen (Verwaltung für Admins)'),
         1: openButton('#p/spielesuche', 'Spielersuche öffnen (Rundenkarten)')

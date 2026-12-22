@@ -6,7 +6,7 @@
  */
 const { ButtonBuilder, ButtonStyle, ContainerBuilder, MessageFlags, escapeMarkdown } = require('discord.js');
 const {
-    formatOutcome, loadApprovalRequest, storeApprovalMessage, eventForClosing, storedApprovalMessage
+    formatOutcome, sendApprovalOnce, eventForClosing, storedApprovalMessage
 } = require('../utils/approvalRequests');
 const { buildEventUrl } = require('../utils/eventUrl');
 const { parseDate } = require('../utils/eventListing');
@@ -101,10 +101,11 @@ function buildApprovalMessage(registration, event, closed = null) {
             .addTextDisplayComponents(text => text.setContent(`**${escapeMarkdown(formatOutcome(closed))}**`))
             .addActionRowComponents(row => row.addComponents(link));
     } else {
+        const identity = registration.id + ':' + registration.eventId + ':' + (registration.statusRevision || 0);
         container.addActionRowComponents(row => row.addComponents(
-            new ButtonBuilder().setCustomId(`${APPROVAL_ACCEPT_PREFIX}:${registration.id}`).setLabel('Annehmen').setStyle(ButtonStyle.Success),
-            new ButtonBuilder().setCustomId(`${APPROVAL_REJECT_PREFIX}:${registration.id}`).setLabel('Ablehnen').setStyle(ButtonStyle.Danger),
-            new ButtonBuilder().setCustomId(`${APPROVAL_WAITLIST_PREFIX}:${registration.id}`).setLabel('Warteliste').setStyle(ButtonStyle.Secondary),
+            new ButtonBuilder().setCustomId(`${APPROVAL_ACCEPT_PREFIX}:${identity}`).setLabel('Annehmen').setStyle(ButtonStyle.Success),
+            new ButtonBuilder().setCustomId(`${APPROVAL_REJECT_PREFIX}:${identity}`).setLabel('Ablehnen').setStyle(ButtonStyle.Danger),
+            new ButtonBuilder().setCustomId(`${APPROVAL_WAITLIST_PREFIX}:${identity}`).setLabel('Warteliste').setStyle(ButtonStyle.Secondary),
             link
         ));
     }
@@ -120,12 +121,10 @@ function buildApprovalMessage(registration, event, closed = null) {
 async function sendApprovalRequest(registrationId) {
     if (!state.isReady) return null;
     try {
-        const request = await loadApprovalRequest(registrationId);
-        if (!request) return null;
-        const payload = buildApprovalMessage(request.registration, request.event);
-        const sent = await sendChannelMessage(request.channelId, payload, { roleIds: [] });
-        if (!sent) return null;
-        return await storeApprovalMessage(registrationId, sent);
+        return await sendApprovalOnce(registrationId, request => {
+            const payload = buildApprovalMessage(request.registration, request.event);
+            return sendChannelMessage(request.channelId, payload, { roleIds: [] });
+        });
     } catch (err) {
         console.error('Failed to send an approval request:', err.message);
         return null;
@@ -177,27 +176,21 @@ const DECISION_REPLIES = { accepted: '✅ Angenommen.', rejected: '❌ Abgelehnt
  * @param {string} registrationId -> The registration document ID.
  * @returns {Promise<void>}
  */
-async function handleApprovalButton(interaction, action, registrationId) {
+async function handleApprovalButton(interaction, action, registrationId, eventId, revision) {
     // Acknowledge first -> DMs, roles and promotions can exceed Discord's 3 second limit
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-    const { hasAdminRole } = require('./adminCommands');
-    if (!(await hasAdminRole(interaction))) {
-        return interaction.editReply({ content: '⛔ Nur Admins können Anmeldungen freigeben.' });
+    const { approvalActor, decide } = require('./approvalQueue');
+    const actor = await approvalActor(interaction);
+    const result = await decide({ registrationId, eventId, actor, status: APPROVAL_ACTIONS[action],
+        revision: revision === undefined ? undefined : Number(revision) });
+    if (result.code === 'forbidden' || result.code === 'not_found') {
+        return interaction.editReply({ content: 'Keine Berechtigung für diese Anmeldung.' });
     }
-
-    const { changeRegistrationStatus } = require('../utils/registrationStatus');
-    const actor = {
-        id: interaction.user.id,
-        displayName: interaction.member?.displayName || interaction.user.globalName || interaction.user.username
-    };
-    const result = await changeRegistrationStatus({
-        registrationId, status: APPROVAL_ACTIONS[action], actor, expectStatus: 'pending'
-    });
 
     if (!result.ok && result.code === 'already_decided') {
         const current = result.registration.status;
-        await closeApprovalRequest(result.registration, { status: current }, result.event);
+        if (current !== 'pending') await closeApprovalRequest(result.registration, { status: current }, result.event);
         return interaction.editReply({ content: `ℹ️ Bereits entschieden: ${STATUS_LABELS[current] || current}.` });
     }
     if (!result.ok) {

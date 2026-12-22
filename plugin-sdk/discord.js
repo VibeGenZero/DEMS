@@ -190,6 +190,7 @@ const defaultSendDm = (userId, payload) => require('../utils/botSettings').sendA
 const defaultSendChannel = (channelId, payload) => require('../bot').sendPluginChannelMessage(channelId, payload);
 const defaultSetRole = (userId, roleId, give) => require('../bot').setPluginRole(userId, roleId, give);
 const defaultListRoles = () => require('../bot').listPluginRoles();
+const defaultGuildRoles = () => require('../bot').getGuildRoles(process.env.DISCORD_GUILD_ID);
 async function defaultUserExists(userId) {
     const { db, doc, getDoc } = require('../firebaseAdmin');
     return (await getDoc(doc(db, 'users', String(userId)))).exists();
@@ -216,7 +217,7 @@ async function defaultUserExists(userId) {
 function createDiscordApi({
     official = false, registerGroups, pluginId, permissions, readSettings, settingsSchema, limiter, log,
     sendDm = defaultSendDm, sendChannel = defaultSendChannel, userExists = defaultUserExists,
-    setRole = defaultSetRole, listRoles = defaultListRoles, now = Date.now
+    setRole = defaultSetRole, listRoles = defaultListRoles, guildRoles = defaultGuildRoles, now = Date.now
 }) {
     const granted = new Set(permissions || []);
     const limitWarnedAt = { dm: -Infinity, post: -Infinity };
@@ -376,6 +377,14 @@ function createDiscordApi({
                 report('dropped', `Senden fehlgeschlagen: ${err.message}`);
                 return false;
             }
+        },
+
+        /** Read-only role selection for review queues, including roles the bot cannot assign. */
+        async roleOptions() {
+            requirePermission('roles:read');
+            const roles = await guildRoles();
+            return (Array.isArray(roles) ? roles : []).filter(role => !role.managed && role.name !== '@everyone')
+                .map(({ id, name, color }) => ({ id, name, color: color ? '#' + color.toString(16).padStart(6, '0') : null }));
         },
 
         /**

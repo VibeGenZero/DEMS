@@ -331,12 +331,18 @@ test('registration.checkedIn: code check-in and admin toggle, never for a repeat
     }
     const list = await (await admin.request(`/api/admin/events/${event.id}/registrations`)).json();
     const raiderReg = list.data.find(reg => reg.userId === PERSONAS.find(p => p.id === 'raider').userId);
-    for (const checkedIn of [true, true, false]) {
+    for (const checkedIn of [true, true, false, false]) {
         const res = await admin.send('PUT', `/api/admin/registrations/${raiderReg.id}/checkin`, { checkedIn });
         assert.equal(res.status, 200, await res.clone().text());
     }
-    // 4 = event.created + event.published of the active event + the two first check-ins
-    const entries = (await hooksFor(event.id, 4)).filter(entry => entry.hook === 'registration.checkedIn');
+    const log = await hooksFor(event.id, 5);
+    const corrections = log.filter(entry => entry.hook === 'registration.corrected');
+    assert.equal(corrections.length, 1);
+    assert.equal(corrections[0].payload.registration.id, raiderReg.id);
+    assert.equal(corrections[0].payload.registration.checkedIn, false);
+    assert.equal(corrections[0].payload.registration.checkedInAt, null);
+    assert.equal('formAnswers' in corrections[0].payload.registration, false);
+    const entries = log.filter(entry => entry.hook === 'registration.checkedIn');
     assert.deepEqual(entries.map(entry => entry.payload.registration.userId),
         ['member', 'raider'].map(id => PERSONAS.find(p => p.id === id).userId));
     for (const entry of entries) {
@@ -346,6 +352,23 @@ test('registration.checkedIn: code check-in and admin toggle, never for a repeat
         assert.equal(typeof entry.payload.registration.checkedInAt, 'string');
         assert.equal('formAnswers' in entry.payload.registration, false);
     }
+});
+
+test('registration.corrected follows committed status changes, bulk decisions and removal', async () => {
+    const event = await createEvent({ title: 'Korrektur', status: 'active', approvalMode: 'instant' });
+    const client = await loginAt(server.baseUrl, 'member');
+    assert.equal((await client.send('POST', '/api/events/' + event.id + '/register', {})).status, 200);
+    const list = await (await admin.request('/api/admin/events/' + event.id + '/registrations')).json();
+    const id = list.data[0].id;
+    for (let i = 0; i < 2; i++) {
+        assert.equal((await admin.send('PUT', '/api/admin/registrations/' + id + '/status', { status: 'waitlisted' })).status, 200);
+    }
+    assert.equal((await admin.send('POST', '/api/admin/events/' + event.id + '/registrations/bulk',
+        { action: 'accept', ids: [id] })).status, 200);
+    assert.equal((await client.send('DELETE', '/api/events/' + event.id + '/register', {})).status, 200);
+    const log = (await hooksFor(event.id, 5)).filter(entry => entry.hook === 'registration.corrected');
+    assert.deepEqual(log.map(entry => entry.payload.registration.status), ['waitlisted', 'accepted', 'deleted']);
+    assert.ok(log.every(entry => entry.payload.registration.id === id && !entry.payload.registration.checkedIn));
 });
 
 // ── Discord paths and the auto-archive (this process, mock mode) ────────

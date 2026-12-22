@@ -107,6 +107,20 @@ test('only drafts with a start are published', async () => {
 
 // ── announceEvent ───────────────────────────────────────────────────────
 
+test('a private legacy flag prevents a manual announcement before any Discord send', async () => {
+    const id = await storeEvent({ status: 'active' });
+    const data = { ...await eventOf(id), private: true };
+    await setDoc(doc(db, 'events', id), data);
+    for (const via of ['discord', 'schedule', undefined]) {
+        const result = await announceEvent(id, ADMIN, { via });
+        assert.equal(result.ok, false);
+        assert.equal(result.status, 409);
+        assert.match(result.error, /privat/i);
+    }
+    assert.deepEqual(await eventOf(id), data);
+    assert.deepEqual(await auditOf('ANNOUNCE_EVENT', id), []);
+});
+
 test('announcing stores the message and logs it', async () => {
     const id = await storeEvent({});
     const result = await announceEvent(id, ADMIN, { via: 'discord' });
@@ -124,6 +138,9 @@ test('announcing without a channel or event answers the German reason', async ()
     assert.equal(result.ok, false);
     assert.equal(result.status, 400);
     assert.match(result.error, /Kein Ankündigungskanal/);
+    assert.ok(Date.parse((await eventOf(id)).announcementFailedAt));
+    assert.equal((await announceEvent(id, ADMIN)).ok, true);
+    assert.equal((await eventOf(id)).announcementFailedAt, null);
     assert.deepEqual(await announceEvent('action-missing', ADMIN), { ok: false, status: 404, error: 'Event nicht gefunden' });
 });
 

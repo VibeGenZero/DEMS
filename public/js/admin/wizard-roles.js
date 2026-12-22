@@ -10,15 +10,17 @@ import { applyStyleData, escapeHtml, hexColor } from '../core/ui.js';
  *
  * @returns {Promise<void>}
  */
-export async function loadRoles() {
+export async function loadRoles(isWanted = () => true) {
     if (state.cachedRoles.length) {
         populateRoles(state.cachedRoles);
         return;
     }
     try {
         const res = await fetch('/api/admin/roles');
-        state.cachedRoles = await res.json();
-        populateRoles(state.cachedRoles);
+        const roles = await res.json();
+        if (!isWanted()) return;
+        state.cachedRoles = roles;
+        populateRoles(roles);
     } catch {
         console.warn('Could not load roles');
     }

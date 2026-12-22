@@ -3,7 +3,7 @@ id: utils
 title: utils/ — domain helpers
 type: module
 tags: [utils, registration, form-fields, waitlist, audit-log, profile, debug, change-notice, banner]
-sources: [utils/registrationService.js, utils/registrationStatus.js, utils/approvalRequests.js, utils/checkin.js, utils/threadSync.js, utils/formFields.js, utils/eventUtils.js, utils/eventListing.js, utils/profileEvents.js, utils/eventUrl.js, utils/userProfile.js, utils/avatar.js, utils/botPermissions.js, utils/csv.js, utils/template.js, utils/sessionStore.js, utils/reminders.js, utils/debugLog.js, utils/capacity.js, utils/slotService.js, utils/eventLock.js, utils/announcementRefresh.js, utils/pollService.js, utils/pollStore.js, utils/eventPreview.js, utils/eventArchive.js, utils/eventCleanup.js, utils/adminActions.js, utils/localDateTime.js, utils/eventChangeNotice.js, utils/notificationPrefs.js, utils/memberOverview.js, utils/insights.js, utils/participantMessage.js, utils/bannerStore.js, utils/bulkRegistrations.js, utils/eventSeries.js, utils/eventTemplates.js, utils/botSettings.js, utils/waitlistOffers.js, utils/tentativeRegistration.js, utils/systemConfig.js, utils/timezone.js, utils/discordFetch.js, utils/adminAccess.js, utils/participations.js, utils/semver.js, utils/updateCheck.js, utils/serviceStatus.js, utils/askRefresh.js, utils/serverName.js, utils/trustProxy.js, utils/ipAddress.js, utils/requestPath.js, utils/eventComments.js]
+sources: [utils/keyedLock.js, utils/inbox.js, utils/notificationDelivery.js, utils/dashboard.js, utils/registrationService.js, utils/registrationStatus.js, utils/approvalRequests.js, utils/checkin.js, utils/threadSync.js, utils/formFields.js, utils/eventUtils.js, utils/eventListing.js, utils/profileEvents.js, utils/eventUrl.js, utils/userProfile.js, utils/avatar.js, utils/botPermissions.js, utils/csv.js, utils/template.js, utils/sessionStore.js, utils/reminders.js, utils/debugLog.js, utils/capacity.js, utils/slotService.js, utils/eventLock.js, utils/announcementRefresh.js, utils/pollService.js, utils/pollStore.js, utils/eventPreview.js, utils/eventArchive.js, utils/eventCleanup.js, utils/adminActions.js, utils/localDateTime.js, utils/eventChangeNotice.js, utils/notificationPrefs.js, utils/memberOverview.js, utils/insights.js, utils/participantMessage.js, utils/bannerStore.js, utils/bulkRegistrations.js, utils/eventSeries.js, utils/eventTemplates.js, utils/botSettings.js, utils/waitlistOffers.js, utils/tentativeRegistration.js, utils/systemConfig.js, utils/timezone.js, utils/discordFetch.js, utils/adminAccess.js, utils/permissions.js, utils/permissionRoles.js, test/permissionRoles.test.js, utils/participations.js, utils/semver.js, utils/updateCheck.js, utils/serviceStatus.js, utils/askRefresh.js, utils/serverName.js, utils/trustProxy.js, utils/ipAddress.js, utils/requestPath.js, utils/eventComments.js, utils/dashboardPreferences.js, utils/memberNotices.js, utils/auditView.js, utils/storageMonitor.js, utils/discordDelivery.js, utils/discordDigests.js, utils/messageTemplates.js, utils/newsMirror.js]
 part_of: [architecture]
 depends_on: [data-layer, bot]
 see_also: [registration-flow, form-fields, role-slots]
@@ -43,6 +43,10 @@ Exports `FORM_FIELD_TYPE` (`text, textarea, dropdown, checkbox, user, role, chan
 | `loadEventRegistrations(eventId)`, `findUserRegistration(eventId, userId)`, `loadEventRoster(eventId, event, { withProfiles })` | registrations with `id`; line-up via `buildRoster` |
 | `saveEventWithSlots(eventId, rawSlots, buildUpdates)` | under the event lock: `normalizeSlots` + `validateSlotChange`, then writes `buildUpdates(slots, oldEvent)` → `{ ok, oldEvent, updates }` or `{ ok: false, error }` |
 | `addAuditLog(action, adminId, details, targetId = null)` | writes `auditLogs` `{ action, adminId, details, targetId, timestamp }`; errors only logged |
+
+## Discord delivery
+
+`messageTemplates.js` validates and expands allowed variables. `discordDelivery.js` serializes writes per key and remembers the message ID and fingerprint. `newsMirror.js` binds the editorial version to its public excerpt and `discordDigests.js` projects eligible schedule pages and explicitly approved reports. See [Discord delivery](../concepts/discord-integration.md#templates-public-schedules-and-news).
 
 ## utils/eventListing.js (pure)
 
@@ -109,6 +113,16 @@ One entry per person: `toParticipations(registrations)` gives each registration 
 
 One rule for who is a DEMS admin (admin = admin role `DISCORD_ADMIN_ROLE_ID` or the Discord permission „Administrator“ (the owner has every permission)), used by the OAuth login, `createRoleRefresh` and the bot (`hasAdminRole`, thread comments). `hasAdministratorPermission(permissions)` reads the bit from an OAuth decimal string, a bigint or a discord.js `PermissionsBitField` (missing/unreadable → false); `isGuildAdministrator(guild)` for an entry of `/users/@me/guilds` (`owner` or the bit); `isDemsAdmin({ roleIds, isAdministrator, adminRoleId = DISCORD_ADMIN_ROLE_ID })`.
 
+## utils/permissions.js
+
+`resolvePermissions(user, assignments)` is pure. It uses the session user's `id`, `roles` and `isAdmin`. Each assignment with at least one matching `discordRoleIds` entry contributes its `permissions`. The result contains each granted key once, in `PERMISSION_KEYS` order. Admins receive all eight keys (`events.manage`, `registrations.manage`, `comments.moderate`, `news.edit`, `site.edit`, `site.design`, `games.manage`, `insights.read`). Unknown keys are always excluded.
+
+`getEffectivePermissions(user)` reads `permissionRoles/config.roles` for members with roles. Missing assignments grant nothing. Both the [permission guard](middleware.md) and [GET /auth/me](routes-auth.md) use this function after the role refresh.
+
+## utils/permissionRoles.js
+
+`getPermissionRoles(guildRoles)` loads `permissionRoles/config` (initial version 0), the key labels and seven editable templates. Each template starts without Discord assignments. `savePermissionRoles(input, guildRoles, by)` serializes the version check and write with `createKeyedLock` in the single DEMS process. It accepts up to 50 distinct role names (trimmed, case insensitive, up to 80 characters), issues a UUID for each new role without an ID, and validates every permission against `PERMISSION_KEYS`. A missing Discord role can stay on its original entry or be removed. New assignments must exist in the guild list. The [admin router](routes-admin.md) records the IDs affected by a successful save.
+
 ## utils/discordFetch.js (#138)
 
 `discordFetch(url, options, retries)` (fetch with two retries on transient socket errors, used by the OAuth2 login) and `checkClientCredentials(clientId, secret)` (OAuth2 `client_credentials` token request → `{ ok: true }` or `{ ok: false, error: 'invalid_client'|'unreachable' }`, used by the setup wizard).
@@ -155,11 +169,27 @@ One rule for who is a DEMS admin (admin = admin role `DISCORD_ADMIN_ROLE_ID` or 
 | `changeRecipients(registrations)` | user ids of `accepted` registrations plus their `guests`, each once; pending, waitlisted, rejected and `pendingGuests` left out |
 | `notifyEventChange({ eventId, title, changes, send = sendDM })` | loads the registrations of the event (one `where`, status filtered in memory), sends one DM per recipient one after another → `{ recipients, notified }` (only delivered DMs counted); nothing without changes. Used by `PUT /api/admin/events/:id` — see [event-lifecycle](../concepts/event-lifecycle.md) |
 
+## utils/dashboard.js
+
+`loadDashboard(user)` loads the member's places, active events, open polls and own votes in parallel. `buildDashboard` applies time and eligibility rules and returns a small projection without other members' data. See [user routes](routes-user.md).
+
+## utils/inbox.js
+
+`utils/memberNotices.js` isolates inbox failures from completed registrations, approvals, waitlist offers, event changes, reminders and comment replies. `notificationTarget(user, id)` checks current destination access for the notification owner.
+
+`storeNotification(input, now)` deduplicates deliveries per recipient and transition. `listNotifications(userId, options)` reads a page with the global unread count. `changeNotifications(userId, ids, action, now)` validates the complete selection before any write. `commitAccountDeletion(userId, batch)` adds all the recipient's rows and commits the caller's batch. Writes share a per-recipient lock. See [data model](../concepts/data-model.md) and [user routes](routes-user.md).
+
+## utils/notificationDelivery.js
+
+`prepareDelivery` checks the member’s web and Discord channels before a notice is sent. The original switches map to `reminder`, `change` and `waitlist`. Comments, community invitations and news default to website only. A direct move-up uses the registration category.
+
+`nextDelivery` resolves wall-clock times in the server zone, including quiet periods crossing midnight. The daily and Monday digests target 09:00 or the end of quiet hours if later. `flushDeliveries` rechecks channel choices and current offer status, then claims due records before the external call. A failed send restores pending items. A crash during a claimed call leaves that claim intact to avoid duplicate DMs.
+
 ## utils/notificationPrefs.js (W-16)
 
 | Export | Behaviour |
 |---|---|
-| `NOTIFICATION_KINDS` | `reminders` (reminders + start DM), `changes` (change DM of W-04 + cancellation DM), `waitlist` ("put on the waitlist" DM; the move-up DM is always sent) |
+| `NOTIFICATION_KINDS` | `reminders` (reminders + start DM), `changes` (change DM of W-04 + cancellation DM), `waitlist` ("put on the waitlist" DM; move-ups use the separate registration settings) |
 | `normalizeNotificationPrefs(raw)` | all three kinds; only an explicit `false` turns one off (missing field, `null`, text → on) |
 | `filterByPreference(userIds, kind)` | `{ userIds, optedOut }`: unique ids in order that want `kind`, and how many switched it off; one `getDoc(users/{id})` per user, a missing document = on |
 | `wantsDm(userId, kind)` | bool for one user. A read error is logged and counts as on (the DM goes out) |
@@ -201,6 +231,10 @@ Recipients, text and sending loop of the participant message. `send` is injected
 
 ## utils/insights.js (pure, W-14)
 
+The optional `games` input adds `activities` with `events`, `rounds`, `linked` and `total` for the same window. Match each source once across a direct Spielersuche origin and an Event einreichen origin with a `game-` prefix. The combined total subtracts that intersection. A disabled Spielersuche plugin omits this field.
+
+`buildInsights` evaluates dated starts once over two contiguous UTC windows, each inclusive at the start and exclusive at the end. `insightTotals` uses identical denominators for current, previous and each time-series bucket. Changes in rates are percentage points. A missing baseline or denominator yields null. `all` has no comparison. `includeMembers: false` skips the ranking.
+
 Evaluations over a time range, built on the rules of `memberOverview.js`. **Evaluated** event = `isOver` (so never cancelled) and start within `now - days … now`; range `all` takes every over event, also undated archived ones. Rates are whole percent (`Math.round`) or `null` without a base; totals are weighted (summed counts, not averages of rates). Persons, not registrations (#110): `accepted`, `checkedIn`, `noShows` and the rates count members and their listed guests, top members count a guest place for the guest; `placesTaken` and the category `registrations` stay on registrations.
 
 | Export | Behaviour |
@@ -225,7 +259,9 @@ Days and clock times count in `TIMEZONE` (`Intl.DateTimeFormat`, no library). `f
 
 `capacity.js`: `OCCUPYING_STATUSES`, `TENTATIVE_STATUS` (`tentative`, outside the occupying statuses: no place, no waitlist position, no promotion, B-17), `placesOf`, `countOccupiedPlaces`, `byCreatedAt`, `waitlistPositions(registrations)` (W-05: `Map` id → `{ position, total }` over the waitlisted registrations, oldest first, ties by id; slot events use the same single list), `pickCapacityPromotions`; for the display `summarizePlaces(registrations, maxParticipants)` → `{ taken, capacity, guests, pending, waitlist, bench }` (guests include open invitations; `bench` = tentative registrations), `formatPlaces(places)` → the one places sentence for website and Discord ("5 von 20 Plätzen belegt (inkl. 1 Gast, 1 Anfrage offen)", without a limit "5 Plätze belegt") and `formatWaitlist(n)` ("3 auf der Warteliste"), `formatBench(n)` ("2 auf der Ersatzbank", B-17). `describePlaces(registrations, maxParticipants)` returns the numbers together with `text`, `waitlistText` and `benchText`; `GET /api/events` and `GET /api/admin/all-events` put exactly this object into `places`. `slotService.js`: `getSlots`, `hasSlots`, `findSlot`, `formatSlotLabel`, `normalizeSlots`, `countSlotOccupancy`, `hasFreePlace`, `sanitizeAltSlotIds`, `pickSlot`, `decideStatus(event, registrations, { preferredSlotId, altSlotIds, guestCount })` (status and slot of a binding registration now, shared by a new registration and „Fest zusagen“, B-17), `pickWaitlistPromotions`, `resolveAcceptanceSlot`, `buildSlotSummary`, `withSlotSummary`, `buildRoster` (with `benchCount`), `validateSlotChange`. Rules: [role-slots](../concepts/role-slots.md).
 
-## utils/eventLock.js
+## utils/eventLock.js and utils/keyedLock.js
+
+`createKeyedLock()` returns an independent lock function. It queues same-key work in this process, lets unrelated keys proceed and releases the queue even on failure. Each subsystem creates its own instance.
 
 `withEventLock(eventId, fn)` runs `fn` after all earlier work for the same event (in-memory promise chain; DEMS is a single process). Not reentrant.
 
@@ -327,5 +363,7 @@ Uploaded event banners as files in `<UPLOAD_DIR>/banners/` (default `data/upload
 - The `bot/` modules require `registrationService`, `eventUtils`, `pollStore` and `announcementRefresh` lazily inside functions (circular dependency: those utils require `bot.js` at load time).
 
 ## utils/serviceStatus.js (scheduler)
+
+`diagnostics()` returns only the service's identity, current state and last successful active check, maintained independently of the most recent result. `utils/storageMonitor.js` measures upload files and database bytes on startup and every ten minutes. An unavailable measurement yields null. `utils/auditView.js` filters the audit projection before matching free text, counting results or exporting CSV.
 
 Service monitor for Discord login, Discord API, bot, database and AI: `createServiceMonitor`, `serviceMonitor()`, `startServiceMonitor()`, `reportServiceResult(id, { ok, detail })`, `probeDiscordApi()`. Details: [service-status](../concepts/service-status.md).

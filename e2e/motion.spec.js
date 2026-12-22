@@ -301,11 +301,11 @@ test('the navbar marker glides under the active link', async ({ page }, testInfo
     await loginAs(page, 'member');
     const events = page.locator('#main-navbar .nav-link[data-section="events-section"]');
     await expect.poll(() => markerUnder(page, '#nav-marker', events)).toBe(true);
-    await navigate(page, 'profile');
-    const profile = page.locator('#main-navbar .nav-link[data-section="profile-section"]');
-    await expect.poll(() => markerUnder(page, '#nav-marker', profile)).toBe(true);
+    await navigate(page, 'info');
+    const more = page.locator('#nav-more-toggle');
+    await expect.poll(() => markerUnder(page, '#nav-marker', more)).toBe(true);
     // The old underline of the active link is gone on the desktop
-    const underline = await profile.evaluate(link => getComputedStyle(link, '::after').display);
+    const underline = await more.evaluate(link => getComputedStyle(link, '::after').content);
     expect(underline).toBe('none');
     expect(errors).toEqual([]);
 });
@@ -313,11 +313,11 @@ test('the navbar marker glides under the active link', async ({ page }, testInfo
 test('the marker follows a resized window', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== 'desktop', 'the folded menu on the phone keeps its underline');
     await loginAs(page, 'member');
-    await navigate(page, 'profile');
-    const profile = page.locator('#main-navbar .nav-link[data-section="profile-section"]');
-    await expect.poll(() => markerUnder(page, '#nav-marker', profile)).toBe(true);
+    await navigate(page, 'info');
+    const more = page.locator('#nav-more-toggle');
+    await expect.poll(() => markerUnder(page, '#nav-marker', more)).toBe(true);
     await page.setViewportSize({ width: 1100, height: 800 });
-    await expect.poll(() => markerUnder(page, '#nav-marker', profile)).toBe(true);
+    await expect.poll(() => markerUnder(page, '#nav-marker', more)).toBe(true);
 });
 
 test('the admin tab glider follows the tab', async ({ page }, testInfo) => {

@@ -9,7 +9,7 @@ const { debugLog } = require('../utils/debugLog');
 const { buildEventUrl } = require('../utils/eventUrl');
 const { normalizeReminderHours, findDueReminders } = require('../utils/reminders');
 const { filterByPreference } = require('../utils/notificationPrefs');
-const { isEventOver, isRegistrationClosed, isUnregisterClosed } = require('../utils/eventListing');
+const { isHiddenEvent, isEventOver, isRegistrationClosed, isUnregisterClosed } = require('../utils/eventListing');
 const { isCheckinRunning } = require('../utils/checkin');
 const { sendDM } = require('./messages');
 const { inviteToCheckin } = require('./checkin');
@@ -107,14 +107,16 @@ function buildReminderMessage(event, eventId, now = new Date()) {
  * @param {string} eventId -> Event document id.
  * @returns {Promise<string[]>} -> Unique user ids.
  */
-async function acceptedReminderRecipients(eventId) {
+async function acceptedReminderRecipients(eventId, notice) {
     const regs = await getDocs(query(
         collection(db, 'registrations'),
         where('eventId', '==', eventId),
         where('status', '==', 'accepted')
     ));
-    const { userIds } = await filterByPreference(regs.docs.map(regDoc => regDoc.data().userId), 'reminders');
-    return userIds;
+    const participants = regs.docs.map(regDoc => regDoc.data().userId);
+    const direct = notice && await require('../utils/memberNotices').eventNotices(participants, eventId, 'reminder', notice.key, notice.text, notice.now);
+    const { userIds } = await filterByPreference(participants, 'reminders');
+    return direct ? userIds.filter(id => direct.has(id)) : userIds;
 }
 
 /**
@@ -125,8 +127,8 @@ async function acceptedReminderRecipients(eventId) {
  * @param {Function} send -> DM function (userId, message).
  * @returns {Promise<number>} -> Number of recipients messaged.
  */
-async function messageAcceptedParticipants(eventId, message, send) {
-    const userIds = await acceptedReminderRecipients(eventId);
+async function messageAcceptedParticipants(eventId, message, send, notice) {
+    const userIds = await acceptedReminderRecipients(eventId, notice);
     for (const userId of userIds) {
         await send(userId, message);
     }
@@ -148,9 +150,17 @@ async function messageAcceptedParticipants(eventId, message, send) {
  */
 async function checkReminders({ now = new Date(), send = sendDM, refresh = (eventId) => require('../utils/announcementRefresh').notifyRegistrationsChanged(eventId), settings = null, canInvite = () => state.isReady, scheduledStatus = setScheduledEventStatus, closeThread = closeEventThread } = {}) {
     try {
+        const options = settings || await loadBotSettings();
+        if (options.dmNotifications !== false) {
+            try {
+                await require('../utils/notificationDelivery').flushDeliveries({ now, send });
+            } catch (error) {
+                console.error('Notification delivery failed:', error.message);
+            }
+        }
         // Switches of the bot center (B-02): a due reminder or start DM is marked
         // either way, so nothing is sent late after a switch is turned on again
-        const { reminderEnabled, eventStartNotifications } = settings || await loadBotSettings();
+        const { reminderEnabled, eventStartNotifications } = options;
         const snapshot = await getDocs(query(collection(db, 'events')));
 
         for (const docSnap of snapshot.docs) {
@@ -158,6 +168,11 @@ async function checkReminders({ now = new Date(), send = sendDM, refresh = (even
             const eventId = docSnap.id;
 
             if (event.status !== 'active' || !event.startDate) continue;
+            if (isHiddenEvent(event)) {
+                // Still close an existing thread after the event. Never advertise or invite.
+                await closeEndedEventThread(eventId, event, now, closeThread);
+                continue;
+            }
 
             // Registration deadline passed -> refresh once so the register buttons go away (W-03);
             // the flag is written first, like the reminder flags, so a crash cannot repeat it
@@ -183,7 +198,15 @@ async function checkReminders({ now = new Date(), send = sendDM, refresh = (even
                 await updateDoc(doc(db, 'events', eventId), { reminderHours });
 
                 console.log(`⏰ Sending reminder for event: ${event.title}`);
-                const recipientCount = await messageAcceptedParticipants(eventId, buildReminderMessage(event, eventId, now), send);
+                const message = buildReminderMessage(event, eventId, now);
+                message.content = await require('../utils/messageTemplates').configuredMessage('reminder', {
+                    'event.title': event.title, 'event.url': buildEventUrl(eventId),
+                    'event.start': new Date(event.startDate).toLocaleString('de-DE', { timeZone: getTimezone() })
+                }, message.content);
+                const recipientCount = await messageAcceptedParticipants(eventId, message, send, {
+                    now, key: 'reminder:' + event.startDate + ':' + due.join(','),
+                    text: `${event.title} beginnt bald.`
+                });
                 debugLog('bot.sendReminder', { eventId, recipientCount });
             }
 
@@ -194,7 +217,9 @@ async function checkReminders({ now = new Date(), send = sendDM, refresh = (even
                 await updateDoc(doc(db, 'events', eventId), { eventStartNotificationSent: true });
 
                 console.log(`🎯 Event started: ${event.title}`);
-                if (eventStartNotifications) startRecipients = await acceptedReminderRecipients(eventId);
+                if (eventStartNotifications) startRecipients = await acceptedReminderRecipients(eventId, {
+                    now, key: 'start:' + event.startDate, text: `${event.title} hat begonnen.`
+                });
             }
 
             // Check-in invitations (B-07): independent of the start switch and the reminder choice;
@@ -213,6 +238,7 @@ async function checkReminders({ now = new Date(), send = sendDM, refresh = (even
             await syncScheduledEventStatus(eventId, event, now, scheduledStatus);
             await closeEndedEventThread(eventId, event, now, closeThread);
         }
+        await require('../utils/discordDigests').runDigests({ now });
     } catch (err) {
         console.error('Reminder check error:', err.message);
     }

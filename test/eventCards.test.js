@@ -191,7 +191,7 @@ test('an event card links to the event and shows banner, date, time and facts', 
         startDate: at(15, 20), bannerUrl: 'https://example.com/raid.png', accessMode: 'role-required',
         maxParticipants: 6, currentParticipants: 2, myStatus: 'waitlisted'
     }, NOW);
-    assert.match(html, /^<a class="glass-card event-card" href="#event\/ev-1" data-click="openEventCard" data-event-id="ev-1">/);
+    assert.match(html, /^<a class="event-card" href="#event\/ev-1" data-click="openEventCard" data-event-id="ev-1"><div class="glass-card event-card-surface">/);
     assert.match(html, /<img class="event-card-banner" src="https:\/\/example\.com\/raid\.png" alt="" loading="lazy" data-fallback="hide">/);
     assert.match(html, /event-card-category"><span>Raid<\/span>/);
     assert.match(html, /date-tile-day">15</);
@@ -259,9 +259,10 @@ test('the category bar counts the upcoming events per category', async () => {
     state.currentUser = ADMIN;
     await app.showEventsSection();
     const bar = element('category-filter-bar').innerHTML;
-    const chips = [...bar.matchAll(/data-category="([^"]*)">([^<]*) <span class="chip-count">(\d+)<\/span>/g)].map(match => [match[1], match[2], Number(match[3])]);
+    const chips = [...bar.matchAll(/data-category="([^"]*)" aria-pressed="(?:true|false)">([^<]*) <span class="chip-count">(\d+)<\/span>/g)].map(match => [match[1], match[2], Number(match[3])]);
     assert.deepEqual(chips, [['', 'Alle', 4], ['Gaming', 'Gaming', 2], ['Raid', 'Raid', 1]]);
-    assert.match(bar, /class="chip active" data-click="filterByCategory" data-category=""/);
+    assert.match(bar, /class="chip active" data-click="filterByCategory" data-category="" aria-pressed="true"/);
+    assert.match(bar, /data-category="Raid" aria-pressed="false"/);
 });
 
 test('search and category filter in the browser, without a new request', async () => {

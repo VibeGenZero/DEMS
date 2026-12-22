@@ -11,6 +11,7 @@ const { isAiConfigured } = require('./client');
 
 const DEFAULT_AI_SETTINGS = Object.freeze({
     memberWeb: true,
+    communityAssistant: false,
     memberDiscord: true,
     adminAssistant: true,
     teaserEnabled: true,
@@ -21,8 +22,8 @@ const DEFAULT_AI_SETTINGS = Object.freeze({
     dailyQuestionLimit: 500
 });
 
-const SWITCHES = ['memberWeb', 'memberDiscord', 'adminAssistant', 'teaserEnabled'];
-const FEATURES = ['memberWeb', 'memberDiscord', 'adminAssistant'];
+const FEATURES = ['memberWeb', 'memberDiscord', 'adminAssistant', 'communityAssistant'];
+const SWITCHES = [...FEATURES, 'teaserEnabled'];
 
 const MESSAGES = Object.freeze({
     switches: 'Die Schalter müssen „an“ oder „aus“ sein.',

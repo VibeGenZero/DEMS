@@ -10,6 +10,7 @@ import { loadPlugins } from '../core/plugins.js';
 import { handleRoute } from '../core/router.js';
 import { state } from '../core/state.js';
 import { renderMarkdownSafe, showToast, toggleElement } from '../core/ui.js';
+import { clearMiniPage } from './minipage.js';
 
 const consent = { open: false, version: 0, waiters: [] };
 
@@ -131,6 +132,7 @@ export function watchPrivacyAnswers() {
                 const data = await (typeof res.clone === 'function' ? res.clone() : res).json();
                 if (data && data.privacyRequired) {
                     state.currentUser.privacyRequired = true;
+                    clearMiniPage();
                     // loadPlugins: a list refused by the gate meanwhile is fetched now (a loaded one stays)
                     requirePrivacyConsent().then(() => { loadPlugins(); handleRoute(); });
                 }

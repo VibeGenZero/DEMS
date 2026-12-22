@@ -414,6 +414,43 @@ const SSE_ADAPTERS = [
     },
 ];
 
+for (const { name, adapter, first, piece, end } of SSE_ADAPTERS) {
+    test(`${name} cancels the open response body even if fetch no longer handles the abort`, async () => {
+        const controller = new AbortController();
+        const started = Promise.withResolvers();
+        let source, cancelled = false;
+        const response = new Response(new ReadableStream({
+            start(stream) {
+                source = stream;
+                stream.enqueue(new TextEncoder().encode(first));
+            },
+            cancel() { cancelled = true; },
+        }));
+        const client = adapter.create({ model: 'm', fetchImpl: async () => response });
+        const pending = client.chat({ messages: MESSAGES, signal: controller.signal, onToken: started.resolve });
+        const outcome = assert.rejects(pending, { name: 'AbortError' });
+        assert.equal(await started.promise, 'a');
+        await new Promise(setImmediate); // the adapter is now waiting for the next chunk
+        controller.abort();
+        await new Promise(setImmediate);
+        if (!cancelled) source.close(); // let a broken implementation finish, too
+        await outcome;
+        assert.equal(cancelled, true);
+        assert.equal(response.body.locked, false);
+    });
+
+    test(`${name} drops buffered tokens when the caller cancels during a token`, async () => {
+        const controller = new AbortController();
+        const seen = [];
+        const client = adapter.create({ model: 'm', fetchImpl: async () => new Response(first + piece('b') + end) });
+        await assert.rejects(client.chat({
+            messages: MESSAGES, signal: controller.signal,
+            onToken(text) { seen.push(text); controller.abort(); },
+        }), { name: 'AbortError' });
+        assert.deepEqual(seen, ['a']);
+    });
+}
+
 test('idleTimeoutMs aborts a stalled stream', async () => {
     for (const { name, adapter, first } of SSE_ADAPTERS) {
         const fake = await startFake((req, res) => {

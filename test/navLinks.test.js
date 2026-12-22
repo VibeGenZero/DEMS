@@ -2,9 +2,79 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const vm = require('vm');
-const { loadFrontendModules, REPO_ROOT } = require('./helpers');
+const { loadFrontendApp, loadFrontendModules, REPO_ROOT, isHidden } = require('./helpers');
 
 const ROUTER_FILE = path.join(REPO_ROOT, 'public', 'js', 'core', 'router.js');
+const MEMBER = { id: 'm', displayName: 'Mia', isAdmin: false };
+
+test('switching to the sidebar and collapsing it persists across login and reload', async () => {
+    const first = await loadFrontendApp({});
+    first.state.currentUser = MEMBER;
+    first.app.showLoggedIn();
+    assert.equal(first.root.getAttribute('data-navigation'), 'classic');
+    await first.app.runAction('setNavigationChoice', { value: 'sidebar' });
+    await first.app.runAction('toggleSidebar', {});
+    assert.equal(first.root.getAttribute('data-navigation'), 'sidebar');
+    const storage = {
+        dems_navigation: first.localStorage.getItem('dems_navigation'),
+        dems_sidebar_collapsed: first.localStorage.getItem('dems_sidebar_collapsed')
+    };
+    const next = await loadFrontendApp({}, { storage });
+    next.state.currentUser = MEMBER;
+    next.app.showLoggedIn();
+    assert.equal(next.root.getAttribute('data-navigation'), 'sidebar');
+    assert.equal(next.element('navigation-choice').value, 'sidebar');
+    assert.equal(next.element('sidebar-toggle').getAttribute('aria-expanded'), 'false');
+    next.app.showLoggedOut();
+    assert.equal(next.root.getAttribute('data-navigation'), 'classic');
+    assert.equal(isHidden(next.element('nav-events')), true);
+});
+
+test('invalid and unavailable storage keep classic navigation usable', async () => {
+    for (const storage of ['throws', { dems_navigation: '???', dems_sidebar_collapsed: '???' }]) {
+        const { app, state, root, element } = await loadFrontendApp({}, { storage });
+        state.currentUser = MEMBER;
+        app.showLoggedIn();
+        assert.equal(root.getAttribute('data-navigation'), 'classic');
+        app.setNavigationChoice('sidebar');
+        assert.equal(root.getAttribute('data-navigation'), 'sidebar');
+        assert.equal(element('sidebar-toggle').getAttribute('aria-expanded'), 'true');
+        app.setNavigationChoice('???');
+        assert.equal(root.getAttribute('data-navigation'), 'classic');
+    }
+});
+
+test('a permission refresh keeps this page’s sidebar choice if the browser blocks storage', async () => {
+    const { app, state, root, element } = await loadFrontendApp({}, { storage: 'throws' });
+    state.currentUser = MEMBER;
+    app.showLoggedIn();
+    app.setNavigationChoice('sidebar');
+    await app.runAction('toggleSidebar', {});
+    state.currentUser = { ...MEMBER, permissions: ['news.edit'] };
+    app.showLoggedIn();
+    assert.equal(root.getAttribute('data-navigation'), 'sidebar');
+    assert.equal(element('sidebar-toggle').getAttribute('aria-expanded'), 'false');
+    app.showLoggedOut();
+    assert.equal(root.getAttribute('data-navigation'), 'classic');
+});
+
+test('old Discord links land on the event and mark the events parent', async () => {
+    const { app, state, location, requests } = await loadFrontendApp({
+        '/api/events/e1': { id: 'e1', title: 'Gemeinsamer Abend', accessMode: 'open', formFields: [] },
+        '/api/events/e1/my-registration': { registered: false },
+        '/api/events/e1/participants': { participants: [], total: 0 },
+        '/api/events/e1/comments': []
+    });
+    state.currentUser = MEMBER;
+    location.hash = '#events/e1';
+    await app.handleRoute();
+    assert.equal(location.hash, '#event/e1');
+    assert.ok(requests.some(entry => entry.url === '/api/events/e1'));
+    assert.equal(app.navigationSection('event', 'e1'), 'events-section');
+    assert.equal(app.navigationSection('poll', 'p1'), 'polls-section');
+    assert.equal(app.navigationSection('event-editor', 'new'), 'admin-section');
+    assert.equal(app.navigationSection('p', 'ideas'), 'p-ideas-section');
+});
 
 /**
  * Link double with a class list and a data-section attribute.

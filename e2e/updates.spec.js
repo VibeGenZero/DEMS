@@ -72,18 +72,20 @@ test('after login the top features show once, with the effect, and closing count
 
 test('"Alle Neuigkeiten" opens the page with every release; reading clears the Info dot', async ({ page }, testInfo) => {
     const dialog = await openWithNews(page);
-    // The phone folds the navbar, so the dot is only on screen on the desktop
-    if (testInfo.project.name === 'desktop') await expect(page.locator('#nav-info-badge')).toBeVisible();
-    else await expect(page.locator('#nav-info-badge')).not.toHaveClass(/is-hidden/);
+    // The unread dot in the folded list also lights up More on desktop.
+    await expect(page.locator('#nav-info-badge')).not.toHaveClass(/is-hidden/);
+    if (testInfo.project.name === 'desktop') await expect(page.locator('#nav-more-notice')).toBeVisible();
     await dialog.locator('[data-click="openAllNews"]').click();
     await expect(dialog).toBeHidden();
     await expect(page.locator('#news-section')).toBeVisible();
     await expect(page.locator('#news-list .news-release')).toHaveCount(releases.length);
     await expect(page.locator('#news-list .news-release').first()).toHaveAttribute('open', '');
     await expect(page.locator('#news-list .news-release').nth(1)).not.toHaveAttribute('open', '');
-    await expect(page.locator('#nav-info-badge')).toBeHidden();
+    await expect(page.locator('#nav-more-notice')).toBeHidden();
+    await expect(page.locator('#nav-info-badge')).toHaveCSS('display', 'none');
     await page.reload();
-    await expect(page.locator('#nav-info-badge')).toBeHidden();
+    await expect(page.locator('#nav-more-notice')).toBeHidden();
+    await expect(page.locator('#nav-info-badge')).toHaveCSS('display', 'none');
 });
 
 test('an older release opens on click', async ({ page }) => {

@@ -1,7 +1,9 @@
 const { rate, count, rankings } = require('./community');
 const { randomUUID } = require('node:crypto');
 
-const { hour, iso, clean, durations, startTime, validate, post, shopHosts } = require('./game');
+const { hour, iso, clean, durations, startTime, post, shopHosts } = require('./game');
+const { dashboard, roundInput } = require('./rounds');
+const { validateAvailability, matches } = require('./availability');
 const { describe, vacancy, TAG_PLATFORMS } = require('./labels');
 const { colors } = require('./commands');
 
@@ -17,6 +19,7 @@ exports.register = function register(ctx) {
         if (!ok) throw ctx.httpError(status, message);
     }
     const profiles = require('./profile').profiles(ctx, check);
+    const series = require('./schedule').schedule(ctx, check);
     // One lookup per member and request; unknown members keep the seat name.
     function memberLookup() {
         const seen = new Map();
@@ -31,17 +34,25 @@ exports.register = function register(ctx) {
         const ready = Date.parse(endedAt) + Number(settings.spotlightCooldown) * 60000;
         return ready > Date.now() ? iso(ready) : null;
     }
-    async function remove(group) {
-        if (group.players.some((p) => p.userId === group.host)) {
+    async function remove(group, skipped = false) {
+        await series.consume(group);
+        if (!skipped && group.players.some((p) => p.userId === group.host)) {
             // Carry the actual end across rounds, including early closure and delayed cleanup.
             if (group.boostUntil && (await ctx.settings.get()).spotlightCooldown) {
                 const endedAt = iso(Math.min(Date.now(), Date.parse(group.end), Date.parse(group.boostUntil)));
                 await db.set('spotlights', group.host, { userId: group.host, endedAt });
             }
-            await db.set('metrics', group.id, require('./management').metrics(group));
+            if (Date.parse(group.start) <= Date.now()) await db.set('metrics', group.id, require('./management').metrics(group));
+            const until = Math.min(Date.now(), Date.parse(group.end)) + 24 * hour;
+            if (Date.parse(group.start) <= Date.now() && until > Date.now()) {
+                await db.set('eventSources', group.id, {
+                    userId: group.host, game: group.game, note: group.note || '', size: group.size, start: group.start,
+                    end: group.end, bannerId: group.bannerId || '', until: iso(until)
+                });
+            }
         }
         if (
-            group.players.some((p) => p.userId === group.host) &&
+            !skipped && group.players.some((p) => p.userId === group.host) &&
             group.players.length > 1 &&
             Date.parse(group.start) <= Date.now()
         ) {
@@ -71,8 +82,11 @@ exports.register = function register(ctx) {
         await db.delete('games', group.id);
     }
     async function active() {
-        for (const row of await db.list('history')) {
-            if (Date.parse(row.until) <= Date.now()) await db.delete('history', row.id);
+        await series.sync();
+        for (const collection of ['history', 'eventSources']) {
+            for (const row of await db.list(collection)) {
+                if (Date.parse(row.until) <= Date.now()) await db.delete(collection, row.id);
+            }
         }
         const games = await db.list('games');
         if (!games.length) return [];
@@ -176,7 +190,7 @@ exports.register = function register(ctx) {
         for (const member of ids) check(await ctx.members.get(member), 'Unbekanntes Mitglied.');
         return ids;
     }
-    async function act(input, admin = false) {
+    async function act(input, admin = false, moderate = false) {
         let { userId, name, action, id, game, start, target, invite } = input;
         const settings = await ctx.settings.get();
         const games = await active();
@@ -185,7 +199,7 @@ exports.register = function register(ctx) {
         if (action === 'leave' || action === 'close') {
             check(group, 'Diese Runde ist vorbei.');
             if (action === 'close') {
-                check(group.host === userId || admin, 'Nur die Spielleitung darf schließen.', 403);
+                check(group.host === userId || admin || moderate, 'Nur Spielleitung und Moderation dürfen schließen.', 403);
                 await remove(group);
                 if (group.host !== userId) await ctx.audit('group.close', userId, 'Fremde Runde beendet', id);
             } else {
@@ -195,6 +209,7 @@ exports.register = function register(ctx) {
             return action === 'close' ? 'Runde beendet.' : 'Runde verlassen.';
         }
         check(!(await db.get('bans', userId)), 'Du bist für die Spielersuche gesperrt.', 403);
+        if (action === 'skipDate' || action === 'stopSeries') return series.change(input, games, remove);
         const response = await profiles.personal(input, admin);
         if (response) return response;
         if (action === 'feedback') return feedback({ userId, reason: input.reason, kind: input.kind });
@@ -243,17 +258,21 @@ exports.register = function register(ctx) {
             check(!color || /^#?[0-9a-f]{6}$/i.test(color), 'Bitte eine Farbe als Hex-Code angeben.');
             const watch = watchList(input.watch);
             const ids = await squadIds(input.squad, userId);
+            const preferences = validateAvailability(input.availability, check);
             await profiles.personal({ action: 'profile', userId, tags: input.tags, showStats: input.showStats, showTags: input.showTags });
             if (color) await profiles.personal({ action: 'color', userId, color });
             await db.set('watch', userId, { userId, game: watch });
             await db.set('squads', userId, { userId, ids });
+            if (preferences === null) await db.delete('availability', userId);
+            else if (preferences) await db.set('availability', userId, { userId, preferences });
             return 'Profil gespeichert.';
         }
         if (action === 'create') {
-            const round = validate(input, check);
+            const round = await roundInput(ctx, input, check);
             game = round.game;
             const now = Date.now();
-            const time = startTime(start, now, input.timezone);
+            const weekly = input.series === undefined ? null : series.build(input.series, round, userId, name);
+            const time = weekly ? Date.parse(weekly.dates[0].start) : startTime(start, now, input.timezone);
             check(time >= now - 60000 && time <= now + 30 * 24 * hour, 'Start innerhalb der nächsten 30 Tage wählen.');
             check(!games.some((g) => g.host === userId), 'Du leitest bereits eine Runde.');
             const last = await db.get('templates', userId);
@@ -262,17 +281,22 @@ exports.register = function register(ctx) {
                 'Bitte warte eine Minute vor der nächsten Suche.',
                 429
             );
-            const key = randomUUID();
-            await db.set('games', key, {
-                ...round,
-                host: userId,
-                planned: time > now,
-                start: iso(time),
-                end: iso(time + durations[round.duration] * 60000)
-            });
-            await seat(key);
+            const key = weekly ? weekly.dates[0].id : randomUUID();
+            if (weekly) {
+                await db.set('series', userId, weekly);
+                await series.sync();
+            } else {
+                await db.set('games', key, {
+                    ...round,
+                    host: userId,
+                    planned: time > now,
+                    start: iso(time),
+                    end: iso(time + durations[round.duration] * 60000)
+                });
+                await seat(key);
+                await count(db, userId, name, key, true, game);
+            }
             await db.set('templates', userId, { userId, ...round, created: iso(now) });
-            await count(db, userId, name, key, true, game);
             const squad = invite === true ? (await db.get('squads', userId))?.ids || [] : [];
             const recipients = new Set(squad);
             for (const w of await db.list('watch')) {
@@ -286,12 +310,23 @@ exports.register = function register(ctx) {
             }
             recipients.delete(userId);
             for (const recipient of recipients) {
+                const text = name + ' sucht Mitspieler für ' + game + ' in der Spielersuche.';
+                try {
+                    const plan = await ctx.notifications?.send({
+                        userId: recipient, sourceId: key, eventKey: 'invite', message: text, target: { type: 'game', id: key },
+                        discord: true, expiresAt: iso(time + durations[round.duration] * 60000)
+                    });
+                    if (plan && !plan.immediate) continue;
+                } catch {
+                    ctx.log?.warn('Eine persönliche Einladung konnte nicht zugestellt werden.');
+                    continue;
+                }
                 void ctx.discord.sendDM(recipient, {
                     group: { kind: 'invite', id: key },
-                    text: name + ' sucht Mitspieler für ' + game + ' in der Spielersuche.'
+                    text
                 });
             }
-            return 'Runde erstellt.';
+            return weekly ? 'Wöchentliche Serie angelegt.' : 'Runde erstellt.';
         }
         if (['up', 'down', 'rateUp', 'rateDown'].includes(action)) {
             if (!group) {
@@ -330,7 +365,7 @@ exports.register = function register(ctx) {
         }
         check(group, 'Diese Runde ist vorbei.');
         if (['voice', 'endVoice', 'kick', 'spotlight', 'extend'].includes(action)) {
-            check(group.host === userId || (admin && action === 'kick'), 'Nur die Spielleitung darf das.', 403);
+            check(group.host === userId || ((admin || moderate) && action === 'kick'), 'Nur die Spielleitung darf das.', 403);
             if (action === 'kick') {
                 check(
                     target !== group.host && group.players.some((p) => p.userId === target),
@@ -392,6 +427,7 @@ exports.register = function register(ctx) {
         await active();
     }
     ctx.hooks.on('member.deleted', (event) => serial(() => cleanup(event)));
+    dashboard(ctx, serial, series.sync);
     require('./management').management(ctx, { check, serial, active, cleanup });
     const discord = require('./discord').discord(ctx, { check, active, profiles, act, ban, remove, feedback, spotlightReadyAt });
     ctx.discord.groups(
@@ -420,6 +456,12 @@ exports.register = function register(ctx) {
         discord.commands
     );
     ctx.routes.get('/icons', { access: 'admin' }, () => require('./icons.json'));
+    ctx.routes.get('/draft/:id', { access: 'member' }, async ({ params, user }) => {
+        check(user.canCreateEvents, 'Du darfst keine Evententwürfe anlegen.', 403);
+        const draft = await ctx.events.fromGame(user.id, params.id);
+        check(draft, 'Nur die Spielleitung kann diese Runde als Event übernehmen.', 403);
+        return draft;
+    });
     ctx.routes.get('/members', { access: 'member' }, async ({ query, user }) => {
         const matches = await ctx.members.search(clean(query.q));
         return matches.filter(member => member.id !== user.id);
@@ -432,8 +474,12 @@ exports.register = function register(ctx) {
                 const found = await member(row.userId);
                 return { ...row, name: found?.name || 'Unbekanntes Mitglied', avatar: found?.avatar || '' };
             }));
+            const images = await ctx.media.list();
+            const byId = new Map(images.map(image => [image.id, image]));
             const games = await Promise.all((await active()).map(async (g) => ({
                 ...g,
+                cover: byId.get(g.coverId),
+                banner: byId.get(g.bannerId),
                 ...describe(g),
                 vacancy: vacancy(g.players.length, g.size),
                 players: await Promise.all(g.players.map(async (p) => ({ ...p, avatar: (await member(p.userId))?.avatar || '' })))
@@ -452,12 +498,20 @@ exports.register = function register(ctx) {
                 })));
             return {
                 games,
+                images,
+                canModerateGames: user.canModerateGames === true,
+                canCreateEvents: user.canCreateEvents === true,
+                canSubmitEvents: user.canSubmitEvents === true,
+                recentRounds: (await db.list('eventSources')).filter(item => item.userId === user.id && Date.parse(item.until) > Date.now())
+                    .sort((a, b) => b.until.localeCompare(a.until)).map(({ id, game }) => ({ id, game })),
                 spotlightReadyAt: await spotlightReadyAt(games.find((g) => g.host === user.id), settings),
                 template: await db.get('templates', user.id),
                 templates: await profiles.templates(user.id),
                 presets: await profiles.presets(),
                 shopHosts: user.isAdmin ? shopHosts : undefined,
                 profile: await profiles.preferences(user.id),
+                ...(await matches(ctx, user.id)),
+                series: await series.forHost(user.id),
                 summary: await profiles.visible(user.id, true),
                 history,
                 rankings: await rankings(db, id => ctx.members.get(id)),
@@ -475,7 +529,7 @@ exports.register = function register(ctx) {
         })
     );
     ctx.routes.post('/play', { access: 'member' }, ({ body, user }) =>
-        serial(() => act({ ...body, userId: user.id, name: user.name, timezone: undefined }, user.isAdmin))
+        serial(() => act({ ...body, userId: user.id, name: user.name, timezone: undefined }, user.isAdmin, user.canModerateGames === true))
     );
     ctx.routes.post('/ban', { access: 'admin' }, ({ body, user }) => serial(() => ban(body, user)));
     async function ban(body, user) {

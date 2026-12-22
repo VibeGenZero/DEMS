@@ -30,6 +30,43 @@ test('"Weiter" without a title stays on step 1 and says why', async () => {
     assert.equal(element('wstep-1').classList.contains('has-error'), false);
 });
 
+test('validation keeps input and hints, links errors and focuses the first invalid field', async () => {
+    const { app, element } = await openWizard();
+    const title = element('event-title');
+    const banner = element('event-banner-url');
+    banner.setAttribute('aria-describedby', 'event-banner-url-hint');
+    banner.value = 'keine Adresse';
+    app.wizardNext();
+    assert.equal(title.getAttribute('aria-invalid'), 'true');
+    assert.equal(title.getAttribute('aria-describedby'), 'event-title-feedback');
+    assert.deepEqual(title.calls.at(-1), ['focus']);
+    assert.equal(banner.value, 'keine Adresse');
+    assert.equal(banner.getAttribute('aria-describedby'), 'event-banner-url-hint event-banner-url-feedback');
+    title.value = 'Raid';
+    app.wizardNext();
+    assert.deepEqual(banner.calls.at(-1), ['focus']);
+    assert.equal(title.getAttribute('aria-invalid'), 'false');
+    banner.value = '';
+    app.wizardNext();
+    assert.equal(banner.getAttribute('aria-invalid'), 'false');
+    assert.equal(banner.getAttribute('aria-describedby'), 'event-banner-url-hint');
+});
+
+test('slow role choices do not clear errors already shown in the new event form', async () => {
+    let finish;
+    const { app, element } = await loadFrontendApp({
+        '/api/admin/roles': () => new Promise(resolve => { finish = resolve; })
+    });
+    const opening = app.resetWizard();
+    await new Promise(resolve => setImmediate(resolve));
+    app.wizardNext();
+    assert.equal(element('event-title').getAttribute('aria-invalid'), 'true');
+    finish([]);
+    await opening;
+    assert.equal(element('event-title').getAttribute('aria-invalid'), 'true');
+    assert.equal(element('event-title-feedback').textContent, 'Bitte einen Titel eingeben.');
+});
+
 test('an active event needs a start date before step 3, a draft does not', async () => {
     const { app, element, state } = await openWizard();
     element('event-title').value = 'Raidnacht';

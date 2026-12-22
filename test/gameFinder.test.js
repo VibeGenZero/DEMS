@@ -13,6 +13,8 @@ test('only one member takes the final seat and only the host closes', async () =
     };
     require('../plugins/spielesuche/server').register({
         data,
+        surfaces: { dashboard() {} },
+        media: { list: async () => [] },
         hooks: { on() {} },
         routes: { get() {}, post() {} },
         settings: { get: async () => ({}) },
@@ -42,7 +44,7 @@ test('only fellow players can rate once per round', async () => {
     await assert.rejects(vote('a'));
 });
 
-function fixture(settings = {}, { avatar = '' } = {}) {
+function fixture(settings = {}, { avatar = '', notifications, media } = {}) {
     const tables = {};
     const table = (key) => (tables[key] ||= new Map());
     const data = {
@@ -55,8 +57,9 @@ function fixture(settings = {}, { avatar = '' } = {}) {
     let provider;
     const routes = {};
     const dms = [];
+    const widgets = {};
     require('../plugins/spielesuche/server').register({
-        data,
+        data, notifications, media: media || { list: async () => [] }, surfaces: { dashboard: row => { widgets[row.id] = row.provide; } },
         hooks: { on() {} },
         routes: { get: (k, fn, h) => (routes[k] = h), post: (k, fn, h) => (routes[k] = h) },
         settings: { get: async () => settings },
@@ -68,8 +71,49 @@ function fixture(settings = {}, { avatar = '' } = {}) {
     const play = (action, body = {}, id = 'alice') =>
         routes['/play']({ user: { id, name: id }, body: { action, ...body } });
     const board = (id = 'alice', isAdmin = false) => routes['/board']({ user: { id, isAdmin } });
-    return { snapshot: () => provider(), play, board, provider, dms, routes };
+    return { snapshot: () => provider(), play, board, provider, dms, routes, widgets };
 }
+
+test('the official game board accepts only approved images and scoped moderation closes an open dashboard round', async () => {
+    const cover = { id: '3579609c-20a0-4c8f-b293-27af2b9ec333', alt: 'Titel' };
+    let images = [cover];
+    const { play, board, routes, widgets } = fixture({}, { media: { list: async () => images } });
+    const draft = { game: 'Portal', size: 2, platform: 'PC', style: 'Casual', language: 'Deutsch', coverId: cover.id };
+    await assert.rejects(play('create', { ...draft, coverId: 'private' }), /Bild/);
+    await assert.rejects(play('create', { ...draft, style: 'beliebig' }), /Spielstil/);
+    await play('save', { ...draft, title: 'Freitag' });
+    await play('create', draft);
+    const report = await board();
+    assert.equal(report.templates[0].coverId, cover.id);
+    assert.deepEqual(report.games[0].cover, cover);
+    assert.equal(report.games[0].style, 'Casual');
+    const { id } = report.games[0];
+    const widget = () => widgets.rounds({ userId: 'carol' });
+    assert.match((await widget()).items[0], /Portal.*PC.*Deutsch.*Casual.*1\/2/);
+    images = [];
+    assert.equal((await board()).games[0].cover, undefined);
+    await play('join', { id }, 'bob');
+    assert.equal(await widget(), null);
+    await play('leave', { id }, 'bob');
+    assert.ok(await widget());
+    await assert.rejects(play('close', { id, canModerateGames: true }, 'bob'));
+    const moderate = action => routes['/play']({ user: { id: 'bob', canModerateGames: true }, body: { action, id } });
+    await assert.rejects(moderate('presetDelete'), /Admin/);
+    await moderate('close');
+    assert.equal(await widget(), null);
+});
+
+test('a watched game notifies the intended recipient without bypassing a deferred Discord delivery', async () => {
+    const sent = [];
+    const notifications = { send: async notice => { sent.push(notice); return { immediate: false }; } };
+    const { play, dms, snapshot } = fixture({}, { notifications });
+    await play('watch', { game: 'Portal' }, 'bob');
+    await play('create', { game: 'Portal', size: 2 });
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].userId, 'bob');
+    assert.deepEqual(sent[0].target, { type: 'game', id: (await snapshot())[0].id });
+    assert.equal(dms.length, 0);
+});
 
 test('everyone gets all template slots, 20 watches, color, unlimited server searches and Spotlight', async () => {
     const { snapshot, play, board } = fixture({ rooms: true });

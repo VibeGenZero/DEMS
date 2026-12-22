@@ -191,14 +191,15 @@ test('every sentence checkEventFields can return names the fields it is about', 
         { status: 'active' }, { startDate: '2026-11-21T19:00:00Z', endDate: '2026-11-21T18:00:00Z' },
         { startDate: '2026-11-21T19:00:00Z', registrationDeadline: 'nie', unregisterDeadline: 'nie' },
         { startDate: '2026-11-21T19:00:00Z', registrationDeadline: '2026-11-25T19:00:00Z', unregisterDeadline: '2026-11-25T19:00:00Z' },
-        { description: 'x'.repeat(5001) }, { bannerUrl: 'javascript:alert(1)' }, { accentColor: 'red' }
+        { description: 'x'.repeat(5001) }, { bannerUrl: 'javascript:alert(1)' }, { accentColor: 'red' },
+        { sitePreview: { enabled: 'yes' } }, { program: [{ title: 'Probe', start: -1 }] }
     ];
     const sentences = new Set();
     for (const body of bad) for (const sentence of await checkEventFields({ title: 'T', ...body })) sentences.add(sentence);
     // Tripwire: a new rule in checkEventFields needs an entry in the table of ai/draftFields.js and a body above
     const source = fs.readFileSync(path.join(__dirname, '..', 'middleware', 'validators.js'), 'utf8');
-    assert.equal(source.split('errors.push(').length - 1, 16);
-    assert.equal(sentences.size, 17);
+    assert.equal(source.split('errors.push(').length - 1, 18);
+    assert.equal(sentences.size, 19);
     for (const sentence of sentences) {
         const fields = blameFields(sentence);
         assert.ok(Array.isArray(fields) && fields.length > 0, sentence);
@@ -403,6 +404,13 @@ test('the 61st request within an hour is refused', async () => {
     assert.equal(client.calls.length, 0);
     // Another admin has an own window
     assert.deepEqual(plain((await draftCall({ client, adminId: 'admin-2' })).patch), { title: 'x' });
+});
+
+test('an event idea may be requested for an empty draft without writing an event', async () => {
+    const client = scriptedClient('Lernt gemeinsam ein neues Spiel kennen.');
+    const idea = await rewriteText({ kind: 'event-idea', draft: {}, adminId: 'admin-1', client, now: NOW });
+    assert.match(idea.text, /gemeinsam/);
+    assert.match(client.calls[0].system, /Idee/);
 });
 
 test('rewriteText improves the description and suggests aiNotes as plain text', async () => {

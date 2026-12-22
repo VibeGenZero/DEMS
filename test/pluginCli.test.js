@@ -33,7 +33,7 @@ test('new scaffolds a plugin that builds', async () => {
         assert.ok(fs.existsSync(path.join(cwd, 'demo-plugin', f)), f);
     }
     const manifest = JSON.parse(fs.readFileSync(path.join(cwd, 'demo-plugin', 'plugin.json'), 'utf8'));
-    assert.equal(manifest.sdk, 1.3);
+    assert.equal(manifest.sdk, 1.4);
     const built = await run(['build', 'demo-plugin', '--yes'], cwd);
     assert.equal(built.code, 0, built.err);
     assert.match(built.out, /Gebaut: /);

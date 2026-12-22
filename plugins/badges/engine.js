@@ -135,9 +135,20 @@ function createEngine(ctx) {
     }
 
     /** DM and channel post for a new award, as the settings say. */
-    async function announce(badge, userId) {
+    async function announce(badge, userId, awardedAt) {
         const settings = await ctx.settings.get();
-        if (settings.dmOnAward === true) {
+        let direct = settings.dmOnAward === true;
+        try {
+            const plan = await ctx.notifications?.send({
+                userId, sourceId: badge.id, eventKey: awardedAt, message: `Du hast das Badge „${badge.name}“ erhalten.`,
+                target: { type: 'profile' }, discord: direct
+            });
+            if (plan) direct = direct && plan.immediate;
+        } catch {
+            direct = false;
+            ctx.log.warn('Die persönliche Badge-Nachricht konnte nicht zugestellt werden.');
+        }
+        if (direct) {
             await ctx.discord.sendDM(userId, { text: awardDm(badge), link: { label: 'Zum Profil', url: ctx.siteUrl('profile') } });
         }
         if (settings.announceChannel) {
@@ -163,7 +174,7 @@ function createEngine(ctx) {
             revokedBy: null
         });
         syncRole(userId, badge.roleId);
-        if (notify) effect('Badge-Nachricht', () => announce(badge, userId));
+        if (notify) effect('Badge-Nachricht', () => announce(badge, userId, stored.awardedAt));
         return stored;
     }
 

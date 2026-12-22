@@ -9,7 +9,7 @@ see_also: [auth-session, security]
 ---
 # Request lifecycle (middleware order)
 
-> TL;DR: Every HTTP request passes `server.js` middleware in this exact order: healthz → helmet → cors → rate limits → uploaded banners → body parsers → session → CSRF → static files → plugin client files → (debug log) → routers → misc endpoints → SPA fallback. Mutating `/api/*` calls need the `X-CSRF-TOKEN` header; everything unknown returns `index.html`.
+> TL;DR: Every HTTP request passes `server.js` middleware in this exact order: healthz → helmet → cors → rate limits → uploaded banners → body parsers → session → CSRF validation → static files → plugin client files → role and session checks → CSRF issuance → (debug log) → routers → misc endpoints → SPA fallback. Mutating `/api/*` calls need the `X-CSRF-TOKEN` header; everything unknown returns `index.html`.
 
 ## Order (as registered in `server.js`)
 
@@ -25,13 +25,15 @@ see_also: [auth-session, security]
 | 6 | `express.json()`, `express.urlencoded({ extended: true })` | all | default 100 KB limit |
 | 7 | `req.body ??= {}` shim | all | Express 5 leaves `req.body` undefined without body |
 | 8 | `express-session` (`PersistentSessionStore`, collection `sessions`) | all | cookie `httpOnly`, `sameSite: lax`, `secure` only with `NODE_ENV=production`, 24 h |
-| 9 | CSRF (double submit) | all | mints `req.session.csrfToken` only on `GET /api/csrf-token`, sets cookie `XSRF-TOKEN` when the session has one, rejects POST/PUT/DELETE/PATCH on `/api/*` and `/auth/*` without matching `X-CSRF-TOKEN` / `X-XSRF-TOKEN` header → 403 |
+| 9 | CSRF (double submit) | all | rejects POST/PUT/DELETE/PATCH on `/api/*` and `/auth/*` without matching `X-CSRF-TOKEN` / `X-XSRF-TOKEN` header → 403 |
 | 10 | `express.static('public')` | files | served before routers |
 | 10b | `/plugins` (`createPluginStatic`, `routes/pluginStatic.js`) | `/plugins/<pluginId>/*` | client files of switched-on plugins (allow-list: `client.js`, `client.css`, `assets/<name>`); answers every path below `/plugins` itself (404 for anything else, other methods too); after session and CSRF, before the role refresh; creates no session (`saveUninitialized: false`) |
 | 11 | `createRoleRefresh` | logged-in requests | roles and `isAdmin` re-read from Discord at most every 5 min ([auth-session](../concepts/auth-session.md)) |
+| 11b | `endDepartedSession` | confirmed guild departure | Retires the session with its push grant, clears browser markers and continues anonymously. A transient lookup failure preserves the session. |
+| 11c | CSRF issuance | non-static requests | Mint the token on `GET /api/csrf-token` when necessary. Only the surviving session can supply the readable `XSRF-TOKEN` cookie. |
 | 12 | debug request logger | all | only with `DEBUG_MODE=true`; registered after static, so static files are not logged |
 | 13 | `dev/devAuth` router | `/auth` | only when `DEV_MOCK=true` |
-| 14 | routers | `/auth`, `/api/events`, `/api/polls`, `/api/admin`, `/api/user`, `/api/plugins` (last: client list + dispatcher for plugin routes, `routes/plugins.js`) | see [api-index](../reference/api-index.md) |
+| 14 | routers | `/auth`, `/api/events`, `/api/polls`, `/api/site/media`, `/api/site/editor`, `/api/site`, `/api/admin`, `/api/user`, `/api/plugins` (last: client list + dispatcher for plugin routes, `routes/plugins.js`) | see [api-index](../reference/api-index.md) |
 | 15 | `GET /api/csrf-token`, `/api/maintenance/status`, `/api/server-info`, `/api/updates` | — | defined in `server.js` |
 | 16 | `GET /{*splat}` | everything else | SPA fallback → `public/index.html` (also for unknown `/api/...` GETs) |
 
@@ -39,7 +41,7 @@ see_also: [auth-session, security]
 
 - Errors: `res.status(code).json({ error: '<German message>' })`. The frontend shows `error` in a toast.
 - Handlers wrap their body in `try/catch` and answer 500 themselves; Express 5 would also forward rejected promises to its default handler (HTML 500).
-- Auth failures: 401 `{ error }` (not logged in), 403 `{ error }` (not admin / CSRF).
+- A missing login returns 401. Missing admin rights, delegated permissions or CSRF tokens return 403.
 - `/auth/discord/callback` never returns JSON; it redirects to `/#events` or `/?error=<code>`.
 
 ## Frontend side

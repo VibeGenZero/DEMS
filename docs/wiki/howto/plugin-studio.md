@@ -9,6 +9,8 @@ see_also: [security, docker, run-and-debug, ai-integration]
 ---
 # How to use the plugin studio
 
+The Studio permission comparison and SDK guide include SDK 1.4 calendar ticks, contacts, team snapshots and game handoffs. A local permission declaration cannot grant an official-only capability to a custom plugin. For attendance corrections, register `registration.corrected` alongside `registration.checkedIn` and grant `registrations:read`.
+
 > TL;DR: `npm run plugin -- studio [--port 3100]` starts a local web tool (Monaco editor, live DEMS preview, debug panel, hook buttons, build download) for one plugin folder. It opens your browser on the start link `http://127.0.0.1:<port>/#token=<hex>`; the token is the only key, so a reload needs that link again. Local only, never in production or in the Docker image.
 
 Background: [write-plugin](write-plugin.md) (the plugin itself), [plugin-sdk](../concepts/plugin-sdk.md) (lifecycle, hooks), [dev-mock-mode](../modules/dev-mock-mode.md) (the DEMS the preview runs).

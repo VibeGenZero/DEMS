@@ -69,6 +69,23 @@ test('badge cards escape names and show rule, role, holders and the unsynced war
     assert.doesNotMatch(html, /onclick/i);
 });
 
+test('only the active badge disclosure is expanded and both controls name the details region', async () => {
+    const { view, helpers } = await loadView();
+    const render = details => view.renderBadgeCards([sampleBadge()], META, helpers, details);
+    const closed = render();
+    assert.match(closed, /id="bd-detail-b1"[^>]*hidden/);
+    for (const kind of ['award', 'holders']) {
+        const html = render({ b1: { kind, html: 'Inhalt' } });
+        for (const [action, panel] of [['showAward', 'award'], ['showHolders', 'holders']]) {
+            const button = html.match(new RegExp('<button [^>]+data-click="p:badges:' + action + '"[^>]*>'))[0];
+            assert.match(button, /disclosure-toggle/);
+            assert.match(button, /aria-controls="bd-detail-b1"/);
+            assert.match(button, new RegExp('aria-expanded="' + (kind === panel) + '"'));
+        }
+        assert.match(html, /id="bd-detail-b1"[^>]*>Inhalt<\/div>/);
+    }
+});
+
 test('singular counts, a missing role and no role at all', async () => {
     const { view, helpers } = await loadView();
     const one = view.renderBadgeCards([sampleBadge({ holders: 1, unsynced: 1 })], META, helpers);

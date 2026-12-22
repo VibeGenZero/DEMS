@@ -170,12 +170,57 @@ function emptyReport(buffer) {
     };
 }
 
-function readInstalledVersion(dir) {
-    try {
-        const raw = JSON.parse(fs.readFileSync(path.join(dir, MANIFEST_FILE), 'utf8').replace(BOM, ''));
-        return typeof raw.version === 'string' ? raw.version : '';
-    } catch {
-        return '';
+/** Only compare declarations. Do not copy settings values or secret defaults into the report. */
+function updateReview(report, dir, next) {
+    let previous = { permissions: [], settings: [], sdk: null };
+    if (report.exists) {
+        const file = path.join(dir, MANIFEST_FILE);
+        try {
+            if (!fs.lstatSync(dir).isDirectory() || !fs.lstatSync(file).isFile()) throw new Error();
+            const text = fs.readFileSync(file, 'utf8');
+            previous = JSON.parse(text.replace(BOM, ''));
+            if (previous?.id !== next.id) {
+                report.errors.push('Die installierte Plugin-ID stimmt nicht mit dem Paket überein.');
+                return;
+            }
+            report.installedVersion = typeof previous.version === 'string' ? previous.version : '';
+            report.revision = crypto.createHash('sha256').update(text).digest('hex');
+        } catch {
+            report.errors.push('Die installierte plugin.json konnte nicht geprüft werden.');
+            return;
+        }
+    }
+    const old = Array.isArray(previous.settings) ? previous.settings.filter(isPlainObject) : [];
+    const grants = Array.isArray(previous.permissions) ? previous.permissions.filter(key => typeof key === 'string') : [];
+    const difference = (fields, others) => fields
+        .filter(field => field.required === true && !others.some(other =>
+            other.required === true && field.key === other.key && field.type === other.type &&
+            JSON.stringify(field.options) === JSON.stringify(other.options)))
+        .map(({ key, label, type }) => ({ key, label, type }));
+    report.diff = {
+        previousSdk: typeof previous.sdk === 'number' ? previous.sdk : null,
+        added: [...new Set(next.permissions.filter(key => !grants.includes(key)))],
+        removed: [...new Set(grants.filter(key => !next.permissions.includes(key)))],
+        required: difference(next.settings, old),
+        optional: difference(old, next.settings)
+    };
+    if (old.some(item => item.type === 'secret' && next.settings.some(field => field.key === item.key && field.type !== 'secret'))) {
+        report.errors.push('Eine geheime Einstellung darf kein öffentliches Feld werden.');
+    }
+}
+
+function checkIdentity(report, manifest, expectedId, fileName) {
+    if (expectedId !== undefined && (expectedId !== manifest.id || !report.exists))
+        report.errors.push('Die Plugin-ID des Pakets passt nicht zur ausgewählten Installation.');
+    // Keep accepting legacy unnamed archives. The CLI format, when used, must match exactly.
+    if (fileName !== undefined && ![manifest.id + '.dems', manifest.id + '-' + manifest.version + '.dems'].includes(fileName))
+        report.errors.push('Der Dateiname passt nicht zur Plugin-ID oder Version im Paket.');
+}
+
+/** Read the manifest only on the already selected target, never on a client-supplied path. */
+function checkRevision(report, revision) {
+    if (revision !== undefined && revision !== (report.revision || null)) {
+        throw new PackageError('Das Plugin wurde inzwischen geändert. Bitte prüfe das Paket erneut.');
     }
 }
 
@@ -223,7 +268,7 @@ function prepareEntries(buffer) {
  * @param {{ officialIds: Set<string>, customDir: string }} context
  * @returns {object} -> Report with `ok`, `errors`, manifest summary, sizes, permission comparison and install state.
  */
-function checkPackage(buffer, { officialIds, customDir }) {
+function checkPackage(buffer, { officialIds, customDir, expectedId, fileName }) {
     const report = emptyReport(buffer);
     const { errors, entries } = prepareEntries(buffer);
     report.errors.push(...errors);
@@ -266,7 +311,8 @@ function checkPackage(buffer, { officialIds, customDir }) {
 
     const installed = path.join(customDir, manifest.id);
     report.exists = fs.existsSync(installed);
-    if (report.exists) report.installedVersion = readInstalledVersion(installed);
+    checkIdentity(report, manifest, expectedId, fileName);
+    updateReview(report, installed, manifest);
     report.manifest = {
         id: manifest.id,
         name: manifest.name,
@@ -299,10 +345,11 @@ async function removeQuietly(target) {
  * @returns {Promise<{ id: string, replaced: boolean }>}
  * @throws {PackageError} -> The first check error, or „Das Plugin ist schon installiert.“.
  */
-async function installPackage(buffer, { officialIds, customDir, replace }) {
+async function installPackage(buffer, { officialIds, customDir, replace, revision }) {
     const report = checkPackage(buffer, { officialIds, customDir });
     if (!report.ok) throw new PackageError(report.errors[0]);
     if (report.exists && !replace) throw new PackageError('Das Plugin ist schon installiert.');
+    checkRevision(report, revision);
 
     const id = report.manifest.id;
     const { entries } = prepareEntries(buffer);

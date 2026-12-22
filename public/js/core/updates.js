@@ -7,6 +7,7 @@
  */
 import { registerActions } from './actions.js';
 import { toggleElement } from './ui.js';
+import { placeNavMarker } from './tab-glider.js';
 import { celebrateUpdate } from './update-effects.js';
 import { normalizeReleases, popupEntries, renderNewsPopup } from '../pages/news-view.js';
 
@@ -53,8 +54,12 @@ export function getNews() {
  * @returns {void}
  */
 export function updateNewsBadge(version) {
-    const badge = document.getElementById('nav-info-badge');
-    if (badge) toggleElement(badge, Boolean(version) && readKey(READ_KEY) !== version);
+    const unread = Boolean(version) && readKey(READ_KEY) !== version;
+    for (const id of ['nav-info-badge', 'nav-more-notice']) {
+        const badge = document.getElementById(id);
+        if (badge) toggleElement(badge, unread);
+    }
+    placeNavMarker(false);
 }
 
 /**

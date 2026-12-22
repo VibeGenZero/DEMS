@@ -4,7 +4,7 @@
  * All texts are fixed examples, no user data.
  */
 import { registerActions } from '../core/actions.js';
-import { avatar, emptyState } from '../core/components.js';
+import { avatar, dialogFooter, emptyState, fieldHint, loadError, statusChip, tableSkeleton } from '../core/components.js';
 import { renderCapacity, renderDateTile } from '../events/cards.js';
 import { showConfirmDialog, showToast, TOAST_ICONS } from '../core/ui.js';
 
@@ -23,6 +23,25 @@ const block = (id, title, classes, body) => `
         <div class="glass-card p-4 mb-4">${body}</div>
     </section>`;
 const row = (label, content) => `<div class="sg-row"><div class="sg-label">${label}</div><div class="sg-samples">${content}</div></div>`;
+
+function densityBlock() {
+    const sample = (value, label) => `
+        <div class="col-md-6" data-density="${value}">
+            <h6>${label}</h6>
+            <div class="glass-card card-padded">
+                <label class="form-label" for="sg-event-${value}">Eventname</label>
+                <input class="form-control mb-2" id="sg-event-${value}" value="Spieleabend">
+                <button type="button" class="btn btn-secondary" data-click="sgShowDialog">Dialog öffnen</button>
+                <table class="data-table mt-2" aria-label="Termine (${label})">
+                    <thead><tr><th scope="col">Tag</th><th scope="col">Beginn</th></tr></thead>
+                    <tbody><tr><td>Freitag</td><td>19 Uhr</td></tr><tr><td>Samstag</td><td>21 Uhr</td></tr></tbody>
+                </table>
+            </div>
+        </div>`;
+    return block('density', 'Dichte und Tastaturfokus', 'data-density="comfortable" | "compact"', `
+        <div class="row g-3">${sample('comfortable', 'Komfort')}${sample('compact', 'Kompakt')}</div>
+        <p class="text-secondary mt-3 mb-0">Mit der Tab-Taste kannst du den Fokusrahmen prüfen. Auf Touchscreens bleiben Eingabefelder und Buttons gleich groß.</p>`);
+}
 
 function buttonBlock() {
     const variants = ['btn-primary', 'btn-secondary', 'btn-ghost', 'btn-danger', 'btn-danger-soft', 'btn-discord'];
@@ -96,7 +115,7 @@ function tabsBlock() {
 }
 
 function dialogBlock() {
-    return block('dialog', 'Dialog', '.modal mit .modal-content, -header, -body, -footer', `
+    return block('dialog', 'Dialog', '.modal mit .modal-content, -header, -body, dialogFooter({ cancelLabel, action })', `
         <div class="modal sg-modal-static mb-3" tabindex="-1">
             <div class="modal-dialog">
                 <div class="modal-content">
@@ -105,10 +124,7 @@ function dialogBlock() {
                         <button type="button" class="btn-close" aria-label="Schließen"></button>
                     </div>
                     <div class="modal-body">„Raid: Nachtfestung“ und alle 14 Anmeldungen werden endgültig entfernt.</div>
-                    <div class="modal-footer">
-                        <button type="button" class="btn btn-secondary">Abbrechen</button>
-                        <button type="button" class="btn btn-danger">Löschen</button>
-                    </div>
+                    ${dialogFooter({ action: '<button type="button" class="btn btn-danger">Löschen</button>' })}
                 </div>
             </div>
         </div>
@@ -163,6 +179,29 @@ function skeletonBlock() {
             </div>
         </div>`
     ].join(''));
+}
+
+function feedbackBlock() {
+    return block('feedback', 'Hinweise und Fehler', 'fieldHint · markFieldError · statusChip · tableSkeleton · loadError', `
+        <div class="row g-3">
+            <div class="col-md-6">
+                <label for="sg-reminder" class="form-label">Erinnerungen</label>
+                <input class="form-control" id="sg-reminder" value="24, 1" aria-describedby="sg-reminder-hint">
+                ${fieldHint('sg-reminder-hint', 'Gib die Stunden vor dem Event an. Trenne mehrere Werte mit Kommas.')}
+            </div>
+            <div class="col-md-6">
+                <label for="sg-deadline" class="form-label">Anmeldeschluss</label>
+                <input class="form-control is-invalid" id="sg-deadline" value="Mittwoch, 22 Uhr" aria-invalid="true" aria-describedby="sg-deadline-error">
+                ${fieldHint('sg-deadline-error', 'Wähle einen Anmeldeschluss vor dem Ende des Events.', { invalid: true })}
+            </div>
+        </div>
+        <div class="mt-3">${row('Eventstatus', statusChip('Läuft gerade', { tone: 'danger', icon: 'broadcast' }) + statusChip('Vorbei'))}</div>
+        <div class="my-3">${tableSkeleton({ label: 'Events werden geladen …', rows: 1 })}</div>
+        ${loadError({
+            title: 'Anmeldungen konnten nicht geladen werden',
+            text: 'Versuche es noch einmal. Deine Suche und Sortierung bleiben erhalten.',
+            action: '<button type="button" class="btn btn-secondary btn-sm" data-click="sgRetryList">Erneut versuchen</button>'
+        })}`);
 }
 
 function avatarBlock() {
@@ -301,13 +340,14 @@ function assistantBlock() {
  */
 export function renderDebugComponents(container) {
     container.innerHTML = [
-        buttonBlock(), cardBlock(), chipBlock(), tabsBlock(), dialogBlock(),
-        toastBlock(), emptyStateBlock(), skeletonBlock(), avatarBlock(), dateTileBlock(), capacityBlock(),
+        densityBlock(), buttonBlock(), cardBlock(), chipBlock(), tabsBlock(), dialogBlock(),
+        toastBlock(), emptyStateBlock(), skeletonBlock(), feedbackBlock(), avatarBlock(), dateTileBlock(), capacityBlock(),
         dataTableBlock(), menuBlock(), settingsNavBlock(), assistantBlock(), helpersBlock()
     ].join('');
 }
 
 registerActions({
+    sgRetryList: () => showToast('Die Anmeldungen sind wieder verfügbar.', 'success'),
     sgShowDialog: () => showConfirmDialog('„Raid: Nachtfestung“ und alle 14 Anmeldungen werden endgültig entfernt.', 'Löschen'),
     sgShowToast: (el) => showToast(TOAST_TEXTS[el.dataset.type] || 'Hinweis', el.dataset.type)
 });

@@ -16,7 +16,7 @@ see_also: [deployment, dev-mock-mode, write-plugin]
 | Stage | Base | Content |
 |---|---|---|
 | `build-base` | node:24-bookworm-slim | python3/make/g++ (fallback build of better-sqlite3), `package*.json` |
-| `deps` | build-base | `npm ci --omit=dev` |
+| `deps` | build-base | `npm ci --omit=dev` includes the platform-specific Sharp and libvips packages for MiniPage uploads. Keep optional dependencies enabled. |
 | `dev` | build-base | `npm ci` (incl. nodemon), `COPY . .`, `NODE_ENV=development`, `CMD npx nodemon --legacy-watch dev/start.js` |
 | `runtime` (last = default) | node:24-bookworm-slim | prod `node_modules` from `deps` and app files, both owned by root (no `--chown`: a process that could rewrite `/app/plugins` would turn any code execution into an official plugin that runs without confirmation; pinned by `test/composeFiles.test.js`), only `/app/data` belongs to `node`, `USER node`, `VOLUME /app/data`, `HEALTHCHECK` on `/healthz`, build args `DEMS_CHANNEL`, `DEMS_COMMIT` → env of the same name (set by the publish job; `edge` turns the update check off), `CMD node server.js` |
 

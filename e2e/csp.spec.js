@@ -64,6 +64,7 @@ test('an admin walks through every page without one refused style', async ({ pag
 
     // Admin: audit log, event wizard with editor, date picker and role chips, announce dialog
     await navigate(page, 'admin');
+    await page.locator('#admin-tools-toggle').click();
     await page.locator('[data-click="loadAuditLog"]').click();
     await expect(page.locator('#audit-log-entries .chip').first()).toBeVisible();
     await page.locator('[data-click="showCreateEvent"]').first().click();

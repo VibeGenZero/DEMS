@@ -9,7 +9,7 @@ const { db, doc, getDoc, updateDoc } = require('../firebaseAdmin');
 const { withEventLock } = require('./eventLock');
 const { notifyRegistrationsChanged } = require('./announcementRefresh');
 const { TENTATIVE_STATUS } = require('./capacity');
-const { isEventOver, isRegistrationClosed, REGISTRATION_CLOSED_MESSAGE } = require('./eventListing');
+const { isEventOver, isHiddenEvent, isRegistrationClosed, REGISTRATION_CLOSED_MESSAGE } = require('./eventListing');
 const { getSlots, findSlot, decideStatus } = require('./slotService');
 const { loadEventRegistrations } = require('./eventUtils');
 const {
@@ -25,7 +25,7 @@ const NOT_TENTATIVE_MESSAGE = 'Du stehst nicht auf der Ersatzbank.';
  * @param {string} userId -> Discord user ID of the member.
  * @returns {Promise<Object>} -> `{ ok: true, event, registration, status, slotId }` or a failure.
  */
-async function confirmLocked(eventId, userId) {
+async function confirmLocked(eventId, userId, roles) {
     const eventSnap = await getDoc(doc(db, 'events', eventId));
     if (!eventSnap.exists()) return buildFailure(REGISTRATION_ERROR.NOT_FOUND, 'Event nicht gefunden');
     const event = eventSnap.data();
@@ -36,11 +36,13 @@ async function confirmLocked(eventId, userId) {
         return buildFailure(REGISTRATION_ERROR.NOT_TENTATIVE, NOT_TENTATIVE_MESSAGE);
     }
     // Same closing rules as a new registration; the answer stays on the bench
-    if (event.status && event.status !== 'active') {
+    if (isHiddenEvent(event) || (event.status && event.status !== 'active')) {
         return buildFailure(REGISTRATION_ERROR.INACTIVE, 'Dieses Event akzeptiert keine Anmeldungen.');
     }
     if (isEventOver(event)) return buildFailure(REGISTRATION_ERROR.ENDED, 'Das Event ist schon vorbei.');
     if (isRegistrationClosed(event)) return buildFailure(REGISTRATION_ERROR.CLOSED, REGISTRATION_CLOSED_MESSAGE);
+    const refusal = await require('./eventRequirements').eligibilityError(event, { id: userId, roles });
+    if (refusal) return buildFailure(REGISTRATION_ERROR.MISSING_ROLE, refusal);
 
     const slots = getSlots(event);
     const preferredSlot = findSlot(slots, registration.preferredSlotId);
@@ -68,8 +70,8 @@ async function confirmLocked(eventId, userId) {
  * @example
  * const result = await confirmTentativeRegistration({ eventId: 'abc', userId: '1234' });
  */
-async function confirmTentativeRegistration({ eventId, userId }) {
-    const outcome = await withEventLock(eventId, () => confirmLocked(eventId, userId));
+async function confirmTentativeRegistration({ eventId, userId, roles }) {
+    const outcome = await withEventLock(eventId, () => confirmLocked(eventId, userId, roles));
     if (!outcome.ok) return outcome;
 
     const { event, registration, status, slotId } = outcome;

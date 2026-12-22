@@ -3,7 +3,7 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('http');
 const { createClient } = require('./helpers');
-const { PLUGIN, IDLE_PLUGIN, OFFICIAL_PLUGIN, startPluginServer, loginAt, enableCustom } = require('./pluginTestServer');
+const { bundledPluginIds, PLUGIN, IDLE_PLUGIN, OFFICIAL_PLUGIN, startPluginServer, loginAt, enableCustom } = require('./pluginTestServer');
 const { PERSONAS } = require('../dev/mockGuild');
 
 let server;
@@ -199,7 +199,9 @@ test('safe mode shows in the admin list and refuses switching a plugin', async (
     assert.equal(list.status, 200);
     const body = await list.json();
     assert.equal(body.safeMode, true);
-    assert.deepEqual(body.plugins.map(plugin => [plugin.id, plugin.status]), [['badges', 'safe'], ['custom-design', 'safe'], ['event-feedback', 'safe'], [OFFICIAL_PLUGIN, 'safe'], ['spielesuche', 'safe'], [PLUGIN, 'safe'], [IDLE_PLUGIN, 'safe']]);
+    const official = bundledPluginIds();
+    assert.deepEqual(body.plugins.map(plugin => [plugin.id, plugin.status]),
+        [...official, PLUGIN, IDLE_PLUGIN].map(id => [id, 'safe']));
 
     const res = await admin.send('PUT', `/api/admin/plugins/${IDLE_PLUGIN}/enabled`, { enabled: true, trust: true, password: 'dev' });
     assert.equal(res.status, 409);

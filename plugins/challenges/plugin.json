@@ -1,0 +1,15 @@
+{
+  "id": "challenges",
+  "name": "Gemeinsame Ziele",
+  "version": "1.0.0",
+  "sdk": 1.4,
+  "description": "Gemeinsame Check-ins und bestätigte Teilnahmen im gewählten Zeitraum verfolgen.",
+  "author": "DEMS",
+  "server": "server.js",
+  "client": "client.js",
+  "permissions": ["events:read", "registrations:read", "ui:extend", "discord:channel"],
+  "settings": [
+    { "key": "successChannel", "type": "channel", "label": "Kanal für erreichte Community-Ziele",
+      "help": "Optional. Die Nachricht wird für jedes Ziel einzeln aktiviert." }
+  ]
+}

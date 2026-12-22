@@ -6,7 +6,8 @@
  */
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, escapeMarkdown } = require('discord.js');
 const { buildEventUrl } = require('../utils/eventUrl');
-const { db, doc, getDoc } = require('../firebaseAdmin');
+const { isHiddenEvent } = require('../utils/eventListing');
+const { loadMemberEvent } = require('./memberEvents');
 const { checkInMember, isCheckinRunning, listCheckinInvitees, markInvited } = require('../utils/checkin');
 const { withEventLock } = require('../utils/eventLock');
 const { debugLog } = require('../utils/debugLog');
@@ -82,6 +83,9 @@ async function closeInvitation(interaction, eventId, line) {
  * @returns {Promise<void>}
  */
 async function handleCheckinButton(interaction, eventId) {
+    if (!await loadMemberEvent(eventId)) {
+        return interaction.reply({ content: REFUSALS.not_found.content, flags: MessageFlags.Ephemeral });
+    }
     const result = await checkInMember({ eventId, userId: interaction.user.id, requireRunning: true });
     if (result.ok) {
         const message = String(result.event.checkinMessage || '').trim();
@@ -115,6 +119,7 @@ async function handleCheckinButton(interaction, eventId) {
 function inviteToCheckin(eventId, event, { now = new Date(), send = sendDM, startRecipients = new Set() } = {}) {
     return withEventLock(`checkin:${eventId}`, async () => {
         const invited = new Set();
+        if (isHiddenEvent(event)) return invited;
         for (const { id, userId, guestId } of await listCheckinInvitees(eventId)) {
             await markInvited(id, now, guestId);
             invited.add(userId);
@@ -139,9 +144,9 @@ function inviteToCheckin(eventId, event, { now = new Date(), send = sendDM, star
 async function sendCheckinInvitations(eventId) {
     if (!state.isReady) return 0;
     try {
-        const eventSnap = await getDoc(doc(db, 'events', eventId));
-        if (!eventSnap.exists() || !isCheckinRunning(eventSnap.data())) return 0;
-        return (await inviteToCheckin(eventId, eventSnap.data())).size;
+        const event = await loadMemberEvent(eventId);
+        if (!event || !isCheckinRunning(event)) return 0;
+        return (await inviteToCheckin(eventId, event)).size;
     } catch (err) {
         console.error('Check-in invitations error:', err.message);
         return 0;

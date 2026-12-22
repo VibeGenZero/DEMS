@@ -1,0 +1,11 @@
+{
+  "id": "event-gallery",
+  "name": "Eventgalerie",
+  "version": "1.0.0",
+  "sdk": 1.4,
+  "description": "Bilder zu Terminen einreichen, nach Prüfung mit Mitgliedern teilen und wieder zurückziehen.",
+  "author": "DEMS",
+  "server": "server.js",
+  "client": "client.js",
+  "permissions": ["events:read", "registrations:read", "media:upload"]
+}

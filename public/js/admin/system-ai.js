@@ -14,7 +14,7 @@ import { addSystemCategory, markCategoryDirty } from './system-nav.js';
 
 addSystemCategory({ id: 'ai', label: 'KI', subtitle: 'Anbieter, Assistenten', icon: 'bi-stars' }, 'security');
 
-const SWITCHES = ['memberWeb', 'memberDiscord', 'teaserEnabled', 'adminAssistant'];
+const SWITCHES = ['memberWeb', 'communityAssistant', 'memberDiscord', 'teaserEnabled', 'adminAssistant'];
 const TEXTS = ['assistantName', 'teaserText', 'extraInstructions'];
 const NUMBERS = ['memberQuestionsPerHour', 'dailyQuestionLimit'];
 const EXTRA_MAX = 1000;

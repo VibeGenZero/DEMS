@@ -20,8 +20,8 @@ sources: [scripts/wiki-graph.js, docs/wiki/graph.json, CLAUDE.md]
 
 | Type | Nodes |
 |---|---|
-| overview | [architecture](overview/architecture.md) · [directory-map](overview/directory-map.md) · [request-lifecycle](overview/request-lifecycle.md) |
-| module | [server](modules/server.md) · [routes-auth](modules/routes-auth.md) · [routes-events](modules/routes-events.md) · [routes-admin](modules/routes-admin.md) · [routes-user](modules/routes-user.md) · [routes-polls](modules/routes-polls.md) · [bot](modules/bot.md) · [data-layer](modules/data-layer.md) · [middleware](modules/middleware.md) · [utils](modules/utils.md) · [frontend-app](modules/frontend-app.md) · [frontend-markup](modules/frontend-markup.md) · [dev-mock-mode](modules/dev-mock-mode.md) · [landing-page](modules/landing-page.md) |
+| overview | [DEMS 4.0](overview/dems-4.md) · [architecture](overview/architecture.md) · [directory-map](overview/directory-map.md) · [request-lifecycle](overview/request-lifecycle.md) |
+| module | [server](modules/server.md) · [routes-auth](modules/routes-auth.md) · [routes-events](modules/routes-events.md) · [routes-admin](modules/routes-admin.md) · [routes-user](modules/routes-user.md) · [site-editor](modules/site-editor.md) · [community](modules/community.md) · [community-app](modules/community-app.md) · [routes-polls](modules/routes-polls.md) · [bot](modules/bot.md) · [data-layer](modules/data-layer.md) · [middleware](modules/middleware.md) · [utils](modules/utils.md) · [frontend-app](modules/frontend-app.md) · [frontend-markup](modules/frontend-markup.md) · [dev-mock-mode](modules/dev-mock-mode.md) · [landing-page](modules/landing-page.md) |
 | concept | [data-model](concepts/data-model.md) · [registration-flow](concepts/registration-flow.md) · [form-fields](concepts/form-fields.md) · [auth-session](concepts/auth-session.md) · [maintenance-mode](concepts/maintenance-mode.md) · [discord-integration](concepts/discord-integration.md) · [reminders-presence](concepts/reminders-presence.md) · [event-lifecycle](concepts/event-lifecycle.md) · [security](concepts/security.md) · [role-slots](concepts/role-slots.md) · [date-polls](concepts/date-polls.md) · [ai-integration](concepts/ai-integration.md) · [plugin-sdk](concepts/plugin-sdk.md) · [service-status](concepts/service-status.md) |
 | ops | [configuration](ops/configuration.md) · [docker](ops/docker.md) · [deployment](ops/deployment.md) · [testing](ops/testing.md) · [load-testing](ops/load-testing.md) · [ci](ops/ci.md) |
 | howto | [add-api-endpoint](howto/add-api-endpoint.md) · [add-event-field](howto/add-event-field.md) · [add-form-field-type](howto/add-form-field-type.md) · [add-bot-feature](howto/add-bot-feature.md) · [add-collection](howto/add-collection.md) · [run-and-debug](howto/run-and-debug.md) · [write-plugin](howto/write-plugin.md) · [plugin-studio](howto/plugin-studio.md) |
@@ -32,6 +32,9 @@ sources: [scripts/wiki-graph.js, docs/wiki/graph.json, CLAUDE.md]
 | I want to ... | Read |
 |---|---|
 | understand the system quickly | architecture → directory-map |
+| find the 4.0 features and upgrade from 3.10.0 | [dems-4](overview/dems-4.md), deployment, testing |
+| update the version, news dialog and release notes | dems-4, frontend-app, deployment, ci |
+| fix MiniPage design inheritance, custom CSS or preview | site-editor, plugin-sdk, frontend-markup |
 | add or change an endpoint | add-api-endpoint, api-index, the router node |
 | change how registrations work | registration-flow, data-model, utils |
 | role slots, line-ups, live announcements | role-slots, registration-flow, discord-integration |
@@ -43,7 +46,11 @@ sources: [scripts/wiki-graph.js, docs/wiki/graph.json, CLAUDE.md]
 | touch registration forms | form-fields, add-form-field-type |
 | change Discord behaviour | bot, discord-integration, add-bot-feature |
 | reminders / bot status / presence | reminders-presence |
-| login, sessions, admin rights | auth-session, routes-auth |
+| login, sessions, admin rights, delegated permissions | auth-session, routes-auth, middleware |
+| MiniPage, page editor, media library, draft history | site-editor, frontend-app, data-model |
+| member profiles, directory, articles and interactions | community, routes-user, data-model |
+| personal dashboard, inbox, message deletion | routes-user, frontend-app, data-model |
+| admin role matrix and templates | routes-admin, auth-session, frontend-app |
 | maintenance / panic mode | maintenance-mode |
 | service status, outage notice (Discord, OAuth, bot, database, AI) | service-status |
 | frontend UI change | frontend-app, frontend-markup |
@@ -68,7 +75,22 @@ sources: [scripts/wiki-graph.js, docs/wiki/graph.json, CLAUDE.md]
 | `routes/auth.js` | routes-auth, auth-session |
 | `routes/events.js` | routes-events, registration-flow, event-lifecycle |
 | `routes/admin.js` | routes-admin, event-lifecycle, maintenance-mode |
-| `routes/user.js` | routes-user |
+| `routes/user.js`, `routes/notifications.js` | routes-user, api-index |
+| `routes/communityApp.js`, `routes/offlineEvents.js`, `routes/webPush.js`, `utils/webPush.js`, `utils/pushTransport.js` | community-app, configuration, data-model |
+| `public/manifest.webmanifest`, `public/service-worker.js`, `public/offline.*`, `public/js/core/community-app.js`, `public/js/core/offline-store.js`, `public/js/pages/browser-push.js` | community-app, frontend-app |
+| `routes/siteEditor.js`, `routes/site.js`, `utils/sitePages.js` | site-editor, data-model, api-index |
+| `routes/siteMedia.js`, `utils/siteMedia.js`, `utils/siteCommon.js` | site-editor, data-model, api-index |
+| `public/js/pages/minipage.js`, `public/js/pages/site-editor.js`, `public/js/pages/site-media.js`, `public/js/pages/site-history.js` | site-editor, frontend-app, frontend-markup |
+| `public/js/pages/home.js` | frontend-app, frontend-markup, routes-user |
+| `public/js/core/mobile-navigation.js` | frontend-app, frontend-markup |
+| `utils/siteBlocks.js`, `utils/siteLive.js`, `utils/siteSignals.js`, `utils/siteDesign.js`, `routes/siteDesign.js` | site-editor, data-model, api-index |
+| `public/css/site.css`, `public/js/pages/site-{blocks,fields,live,design}.js` | site-editor, frontend-app, frontend-markup |
+| `routes/community*.js`, `utils/community*.js`, `public/js/pages/community*.js`, `public/js/pages/directory.js` | community, data-model, api-index |
+| `utils/dashboard.js` | routes-user, utils |
+| `utils/inbox.js` | routes-user, utils, data-model |
+| `utils/keyedLock.js` | utils |
+| `routes/adminPermissionRoles.js`, `utils/permissionRoles.js`, `public/js/admin/system-roles.js` | routes-admin, auth-session, data-model, frontend-app |
+| `utils/permissions.js` | auth-session, middleware, utils, data-model |
 | `plugin-sdk/*.js` | plugin-sdk, write-plugin |
 | `scripts/plugin.js` (plugin CLI: new, check, build, install) | write-plugin |
 | `scripts/studio/*` (plugin studio: server, proxy, files, child, page), `dev/studioEvents.js`, `dev/studioHost.js`, `plugin-sdk/studio.js`, `plugin-sdk/types/` | plugin-studio, write-plugin, dev-mock-mode |
@@ -142,7 +164,9 @@ sources: [scripts/wiki-graph.js, docs/wiki/graph.json, CLAUDE.md]
 | `e2e/*`, `playwright.config.js` | testing |
 | `loadtest/*`, `dev/volume.js`, `dev/volumeData.js` | load-testing, dev-mock-mode |
 | `scripts/style-snapshot.js` | testing |
-| `scripts/release.js` | ci, deployment |
+| `updates.json`, `package.json`, `package-lock.json`, `scripts/release.js` | dems-4, ci, deployment |
+| `public/js/core/updates.js`, `public/js/pages/news*.js`, `public/js/dev/release-tile.js` | dems-4, frontend-app, dev-mock-mode |
+| `docs/releases/4.0.0-*`, `test/releaseCandidate.test.js` | dems-4, testing, deployment |
 | `Dockerfile`, `compose*.yaml` | docker, deployment |
 | `.github/workflows/*`, `.gitlab-ci.yml`, `ci/runner/*` | ci |
 | `.env.example` | configuration |
@@ -154,6 +178,7 @@ sources: [scripts/wiki-graph.js, docs/wiki/graph.json, CLAUDE.md]
 ```mermaid
 flowchart TD
   architecture --> server & bot & dataLayer[data-layer] & frontendApp[frontend-app]
+  dems4[dems-4] --> frontendApp & siteEditor[site-editor] & communityApp[community-app] & deployment
   server --> middleware & routesAuth[routes-auth] & routesEvents[routes-events] & routesAdmin[routes-admin] & routesUser[routes-user]
   routesEvents --> registrationFlow[registration-flow]
   routesAdmin --> eventLifecycle[event-lifecycle] & maintenanceMode[maintenance-mode]

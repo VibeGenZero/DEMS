@@ -80,19 +80,21 @@ async function findAcceptedGuestRegistration(eventId, userId) {
  * @returns {Promise<Object|null>} -> `{ before, after }` entries, null when the guest is not listed (any more).
  */
 function updateGuestCheckin(eventId, registrationId, guestId, change) {
-    return withEventLock(eventId, async () => {
-        const snap = await getDoc(doc(db, 'registrations', registrationId));
-        if (!snap.exists() || !isListedGuest(snap.data(), guestId)) return null;
-        const registration = snap.data();
-        const before = guestCheckinOf(registration, guestId);
-        const after = change(before, registration);
-        if (after) {
-            await updateDoc(doc(db, 'registrations', registrationId), {
-                guestCheckins: { ...(registration.guestCheckins || {}), [guestId]: after }
-            });
-        }
-        return { before, after: after || before, registration };
-    });
+    return withEventLock(eventId, () => updateGuestCheckinLocked(registrationId, guestId, change));
+}
+
+async function updateGuestCheckinLocked(registrationId, guestId, change) {
+    const snap = await getDoc(doc(db, 'registrations', registrationId));
+    if (!snap.exists() || !isListedGuest(snap.data(), guestId)) return null;
+    const registration = snap.data();
+    const before = guestCheckinOf(registration, guestId);
+    const after = change(before, registration);
+    if (after) {
+        await updateDoc(doc(db, 'registrations', registrationId), {
+            guestCheckins: { ...(registration.guestCheckins || {}), [guestId]: after }
+        });
+    }
+    return { before, after: after || before, registration };
 }
 
 /**
@@ -101,7 +103,7 @@ function updateGuestCheckin(eventId, registrationId, guestId, change) {
 async function checkInGuest(eventId, registration, userId, now, event) {
     const checkedInAt = now.toISOString();
     // The status is checked again under the lock: a registration that just left „accepted“ gets no check-in
-    const result = await updateGuestCheckin(eventId, registration.id, userId, (entry, current) => (
+    const result = await updateGuestCheckinLocked(registration.id, userId, (entry, current) => (
         entry.checkedIn || current.status !== 'accepted' ? null : { ...entry, checkedIn: true, checkedInAt }
     ));
     if (!result || result.registration.status !== 'accepted') return { ok: false, code: 'no_registration', event };
@@ -147,7 +149,14 @@ async function setGuestCheckin({ registrationId, guestId, checkedIn, now = new D
  *   with code `not_found`, `not_active`, `disabled`, `not_started`, `over` or `no_registration`.
  *   Without an own accepted registration a listed guest of an accepted one is checked in there (#110).
  */
-async function checkInMember({ eventId, userId, now = new Date(), requireRunning = false }) {
+async function checkInMember(options) {
+    return withEventLock(options.eventId, () => checkInMemberLocked(options));
+}
+
+async function checkInMemberLocked({ eventId, userId, now = new Date(), requireRunning = false, reference }) {
+    if (reference !== undefined && !require('./checkinReference').validReference(eventId, reference, now)) {
+        return { ok: false, code: 'expired' };
+    }
     const eventSnap = await getDoc(doc(db, 'events', eventId));
     if (!eventSnap.exists()) return { ok: false, code: 'not_found' };
     const event = eventSnap.data();

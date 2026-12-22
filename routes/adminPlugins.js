@@ -110,6 +110,14 @@ function createAdminPluginsRouter(getHost, {
     /** The context `checkPackage`/`installPackage` need from the host. */
     const packageContext = host => ({ officialIds: host.officialIds(), customDir: host.customDir });
 
+    router.get('/plugins/actions', (req, res) => {
+        try {
+            res.set('Cache-Control', 'private, no-store').json({ actions: getHost().actions() });
+        } catch {
+            res.status(500).json({ error: 'Plugin-Aktionen konnten nicht geladen werden.' });
+        }
+    });
+
     router.get('/plugins/categories', async (req, res) => {
         try {
             const categories = await require('../bot').getGuildCategories(process.env.DISCORD_GUILD_ID);
@@ -147,16 +155,19 @@ function createAdminPluginsRouter(getHost, {
         try {
             if (!Buffer.isBuffer(req.body) || req.body.length === 0) return res.status(400).json({ error: MESSAGES.noFile });
             const host = getHost();
-            const report = checkPackage(req.body, packageContext(host));
+            const { revision, diff, ...report } = checkPackage(req.body, {
+                ...packageContext(host), expectedId: req.get('X-Plugin-Id'), fileName: req.get('X-Plugin-File')
+            });
             const id = report.manifest && report.manifest.id;
             const replaces = report.exists
                 ? { version: report.installedVersion, restart: host.wasLoaded(id), enabled: host.isEnabled(id) }
                 : null;
-            const uploadId = report.ok ? store.put(req.sessionID, req.body) : null;
+            const uploadId = report.ok ? store.put(req.sessionID, req.body, revision) : null;
             res.json({
                 uploadId,
                 report: {
                     ...report,
+                    diff: diff ? { ...diff, added: labelled(diff.added), removed: labelled(diff.removed) } : null,
                     permissions: labelled(report.permissions),
                     missing: labelled(report.missing),
                     unused: labelled(report.unused),
@@ -178,21 +189,28 @@ function createAdminPluginsRouter(getHost, {
             const { uploadId, password, replace } = req.body || {};
             if (typeof uploadId !== 'string' || typeof replace !== 'boolean') return res.status(400).json({ error: MESSAGES.badInput });
             if (!isResetPassword(password)) return res.status(401).json({ error: MESSAGES.password });
-            const buffer = store.take(req.sessionID, uploadId);
-            if (!buffer) return res.status(410).json({ error: MESSAGES.uploadExpired });
+            const checked = store.take(req.sessionID, uploadId, true);
+            if (!checked) return res.status(410).json({ error: MESSAGES.uploadExpired });
+            const { buffer, revision } = checked;
             const host = getHost();
             const context = packageContext(host);
             const report = checkPackage(buffer, context);
             if (!report.ok) return res.status(400).json({ error: report.errors[0] });
             if (report.exists && !replace) return res.status(409).json({ error: MESSAGES.alreadyInstalled });
+            if ((report.revision || null) !== revision)
+                return res.status(409).json({ error: 'Das Plugin wurde inzwischen geändert. Bitte prüfe das Paket erneut.' });
+            if (report.exists && report.diff.added.length && (!Array.isArray(req.body.approved) ||
+                report.diff.added.some(key => !req.body.approved.includes(key))))
+                return res.status(409).json({ error: 'Bitte prüfe das Paket erneut und bestätige die neuen Berechtigungen.' });
             const { id, name, version } = report.manifest;
             let replaced = false;
             // On the plugin's switch chain: refused while the plugin is on, a replaced one is stored off
             const plugin = await host.replacePlugin(id, async () => {
-                ({ replaced } = await installPackage(buffer, { ...context, replace }));
+                ({ replaced } = await installPackage(buffer, { ...context, replace, revision }));
             });
             await addAuditLog('PLUGIN_UPLOAD', req.session.user.id,
-                `Plugin „${name}“ ${version} ${replaced ? 'ersetzt' : 'hochgeladen'}`, id);
+                `Plugin „${name}“ ${version} ${replaced ? 'ersetzt' : 'hochgeladen'}` +
+                (replaced && report.diff.added.length ? ' · Berechtigungen ergänzt ' + report.diff.added.join(', ') : ''), id);
             res.json({ plugin });
         } catch (err) {
             if (err instanceof PluginHostError) return res.status(409).json({ error: err.message });
@@ -224,6 +242,7 @@ function createAdminPluginsRouter(getHost, {
             }
             const adminId = req.session.user.id;
             const plugin = await host.setEnabled(id, enabled, { adminId });
+            if (id === 'support-tickets' && current.official) await require('../bot').refreshSupportCommands();
             await addAuditLog(enabled ? 'PLUGIN_ENABLE' : 'PLUGIN_DISABLE', adminId,
                 `Plugin „${plugin.name}“ ${enabled ? 'eingeschaltet' : 'ausgeschaltet'}`, id);
             res.json({ plugin });

@@ -60,12 +60,13 @@ export function register(ui) {
     function draw() {
         const page = view.shown ? element('ef-page') : null;
         if (!page) return;
+        const back = view.eventId ? '<div><a class="btn btn-back" href="#p/event-feedback"><i class="bi bi-arrow-left" aria-hidden="true"></i> Zurück zum Feedback</a></div>' : '';
         if (view.error) {
-            page.innerHTML = ui.helpers.emptyState({ icon: 'chat-heart', title: view.error, text: '' });
+            page.innerHTML = back + ui.helpers.emptyState({ icon: 'chat-heart', title: view.error, text: '' });
             return;
         }
         if (view.eventId && view.entry) {
-            page.innerHTML = renderForm(view.entry, ui.helpers, { rating: view.rating });
+            page.innerHTML = back + renderForm(view.entry, ui.helpers, { rating: view.rating });
             return;
         }
         const head = isAdmin ? renderAdminSwitch(view.tab) : '';

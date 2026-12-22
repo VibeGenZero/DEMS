@@ -70,7 +70,6 @@ export function register(ui) {
         warnings: [],
         draftError: '',
         saveState: 'idle',
-        previewOn: false,
         busy: false,
     };
 
@@ -119,9 +118,7 @@ export function register(ui) {
             view.draftError = res?.draft?.error || '';
             view.saveState = 'saved';
             syncStatusDom();
-            if (view.previewOn && !ui.theme.isStandardMode()) {
-                ui.theme.showPreview();
-            }
+            ui.theme.showPreview({ refreshOnly: true });
             return res;
         } catch (err) {
             view.saveState = 'failed';
@@ -192,6 +189,7 @@ export function register(ui) {
         if (next !== 'tokens' && next !== 'css') return;
         view.tab = next;
         draw();
+        document.getElementById('cd-tab-' + next)?.focus();
     }
 
     function setColor(element) {
@@ -228,6 +226,7 @@ export function register(ui) {
         if (!isSchemeKey(scheme, key)) return;
         view.source.tokens[scheme][key] = '';
         draw();
+        document.getElementById(`cd-hex-${scheme}-${key}`)?.focus();
         scheduleChange();
     }
 
@@ -254,7 +253,6 @@ export function register(ui) {
         if (ui.theme.isStandardMode()) return;
         try {
             await saver.flush();
-            view.previewOn = true;
             ui.theme.showPreview();
         } catch (err) {
             toastError(err);
@@ -272,7 +270,6 @@ export function register(ui) {
             view.published = res?.published
                 ? cloneSource(res.published)
                 : cloneSource(view.source);
-            view.previewOn = false;
             view.saveState = 'idle';
             ui.theme.hidePreview();
             ui.theme.reload();
@@ -285,7 +282,6 @@ export function register(ui) {
         return once(async () => {
             saver.cancel();
             await ui.api.delete('/draft');
-            view.previewOn = false;
             view.saveState = 'idle';
             ui.theme.hidePreview();
             const data = await ui.api.get('/');
@@ -309,7 +305,6 @@ export function register(ui) {
             view.warnings = [];
             view.draftError = '';
             view.saveState = 'idle';
-            view.previewOn = false;
             ui.theme.hidePreview();
             ui.theme.reload();
             draw();

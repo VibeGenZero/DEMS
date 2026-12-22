@@ -273,7 +273,7 @@ async function getGuildChannels(guildId) {
  * @example
  * const channels = await getPublicGuildChannels(process.env.DISCORD_GUILD_ID);
  */
-async function getPublicGuildChannels(guildId) {
+async function getPublicGuildChannels(guildId, { postsOnly = false } = {}) {
     if (!state.isReady) return [];
     try {
         const guild = await state.client.guilds.fetch(guildId);
@@ -283,6 +283,7 @@ async function getPublicGuildChannels(guildId) {
         return channels
             .filter(channel => channel
                 && SELECTABLE_CHANNEL_TYPES.includes(channel.type)
+                && (!postsOnly || [ChannelType.GuildText, ChannelType.GuildAnnouncement].includes(channel.type))
                 && channel.permissionsFor(everyone)?.has(PermissionsBitField.Flags.ViewChannel))
             .sort((a, b) => a.name.localeCompare(b.name))
             .map(channel => ({

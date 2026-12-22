@@ -92,7 +92,6 @@ export function renderReleaseList(releases) {
             + `<span class="chip chip-accent">v${escapeHtml(release.version)}</span>`
             + `<span class="news-release-date">${escapeHtml(formatReleaseDate(release.date))}</span>`
             + `<span class="news-release-count">${count} ${count === 1 ? 'Neuerung' : 'Neuerungen'}</span>`
-            + '<i class="bi bi-chevron-down news-release-marker" aria-hidden="true"></i>'
             + '</summary>'
             + `<div class="news-release-body">${release.news.map(renderEntry).join('')}</div>`
             + '</details>';

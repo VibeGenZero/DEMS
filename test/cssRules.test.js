@@ -9,9 +9,9 @@ const CSS_DIR = path.join(REPO_ROOT, 'public', 'css');
 const INDEX_HTML = fs.readFileSync(path.join(REPO_ROOT, 'public', 'index.html'), 'utf8');
 // Stylesheets that build on the tokens and must not contain raw values
 // The dev panel's stylesheets follow the same rules (paths relative to public/css)
-const STYLED = ['components.css', 'style.css', 'dev-panel.css', '../../dev/console/console.css'].filter(name => fs.existsSync(path.join(CSS_DIR, name)));
+const STYLED = ['components.css', 'style.css', 'site.css', 'offline.css', 'dev-panel.css', '../../dev/console/console.css'].filter(name => fs.existsSync(path.join(CSS_DIR, name)));
 // Stylesheets in the order index.html must load them
-const LOAD_ORDER = ['/vendor/bootstrap/bootstrap.min.css', '/css/tokens.css?v=3', '/css/components.css?v=3', '/css/style.css?v=3'];
+const LOAD_ORDER = ['/vendor/bootstrap/bootstrap.min.css', '/css/tokens.css?v=4', '/css/components.css?v=4', '/css/style.css?v=4', '/css/site.css?v=5', '/css/offline.css'];
 
 const rulesOf = (name) => parseRules(readCss(name)).map(rule => ({ ...rule, file: name }));
 const allRules = () => STYLED.flatMap(rulesOf);
@@ -68,7 +68,7 @@ const IMPORTANT_BUDGET = 29;
 // Emojis in index.html and the modules. Symbols are Bootstrap Icons (bi-*);
 // lower the number when a page drops some, never raise it. Emojis that users
 // type in (slot emojis) are data, not source, and do not count.
-const EMOJI_BUDGET = 23;
+const EMOJI_BUDGET = 20;
 const EMOJI = /\p{Extended_Pictographic}/gu;
 
 test('index.html loads Bootstrap, the tokens and the DEMS styles in this order', () => {

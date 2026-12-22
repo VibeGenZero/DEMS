@@ -5,6 +5,7 @@
  */
 import { registerActions } from '../core/actions.js';
 import { contrastRatio, parseColor } from '../core/contrast.js';
+import { prefersReducedMotion } from '../core/motion.js';
 import { escapeHtml } from '../core/ui.js';
 import { renderDebugComponents } from './debug-components.js';
 import { renderBadgeList, renderUpcomingRow } from './profile-view.js';
@@ -19,10 +20,11 @@ const TOKEN_GROUPS = [
     { title: 'Schrift', kind: 'text', match: /^--font-(body|logo)$/ },
     { title: 'Schriftgrößen', kind: 'font-size', match: /^--font-size-/ },
     { title: 'Abstände', kind: 'space', match: /^--space-/ },
+    { title: 'Dichte und Fokus', kind: 'text', match: /^--(density-|focus-)/ },
     { title: 'Radien', kind: 'radius', match: /^--radius/ },
     { title: 'Schatten', kind: 'shadow', match: /^--shadow-/ },
     { title: 'Ebenen', kind: 'text', match: /^--z-/ },
-    { title: 'Bewegung', kind: 'text', match: /^--(duration-|ease-|transition)/ }
+    { title: 'Bewegung', kind: 'text', match: /^--(duration-|ease-|transition|motion-)/ }
 ];
 // CSS property that shows a token on its sample element
 const SAMPLE_PROPERTY = { color: 'background', 'font-size': 'font-size', space: 'width', radius: 'border-radius', shadow: 'box-shadow' };
@@ -192,7 +194,7 @@ export function showDebugSection() {
     renderTokens(document.getElementById('sg-tokens'));
     renderDebugComponents(document.getElementById('sg-components'));
     renderLegacy();
-    if (typeof gsap !== 'undefined') {
+    if (typeof gsap !== 'undefined' && !prefersReducedMotion()) {
         gsap.from('.sg-section-title', { y: 15, opacity: 0, duration: 0.3, stagger: 0.05, ease: 'power3.out' });
     }
 }
@@ -209,7 +211,7 @@ export function refreshStyleguideTokens() {
 }
 
 export function sgRunAnimation(index) {
-    if (ANIMATIONS[index]) ANIMATIONS[index].run();
+    if (ANIMATIONS[index] && !prefersReducedMotion()) ANIMATIONS[index].run();
 }
 
 registerActions({

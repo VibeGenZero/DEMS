@@ -6,11 +6,13 @@
  * reset password). API: routes/adminPlugins.js.
  */
 import { registerActions } from '../core/actions.js';
+import { setPluginPageEnabled } from '../core/plugins.js';
 import { checkPermissions } from '../core/discordPermissions.js';
 import { emptyState } from '../core/components.js';
 import { state } from '../core/state.js';
 import { escapeHtml, showConfirmDialog, showToast, toggleElement } from '../core/ui.js';
 import { permissionCheckLines } from './plugin-upload.js';
+import { compatibilityLabel, filterCards } from './plugin-library.js';
 import { textChannelOptions } from './bot-control.js';
 import { addSystemCategory } from './system-nav.js';
 
@@ -207,7 +209,7 @@ function settingsHtml(view, lists) {
 export function renderPluginCard(view, { safeMode = false, channels = [], categories = [], roles = [], uploadEnabled = false, readOnly = false } = {}) {
     const id = escapeHtml(view.id);
     const orphaned = view.status === 'orphaned';
-    const meta = [view.version ? `Version ${view.version}` : '', view.author].filter(Boolean).join(' · ');
+    const meta = [view.id, view.version ? `Version ${view.version}` : 'Version unbekannt', view.author].filter(Boolean).join(' · ');
     const canDelete = !readOnly && view.status !== 'on' && view.status !== 'safe';
     const canRemove = !readOnly && uploadEnabled && !view.official && !view.enabled && view.status !== 'on' && view.status !== 'orphaned';
     const removeButton = canRemove
@@ -215,8 +217,12 @@ export function renderPluginCard(view, { safeMode = false, channels = [], catego
                 <i class="bi bi-x-circle me-1" aria-hidden="true"></i>Entfernen
             </button>`
         : '';
-    const deleteButton = canDelete || canRemove
+    const canUpdate = !readOnly && uploadEnabled && !safeMode && !view.official && !orphaned;
+    const deleteButton = canDelete || canRemove || canUpdate
         ? `<div class="setup-actions">
+            ${canUpdate ? `<button type="button" class="btn btn-outline-primary btn-sm" data-click="openPluginUpload" data-plugin-id="${id}">
+                <i class="bi bi-arrow-up-circle me-1" aria-hidden="true"></i>Update prüfen
+            </button>` : ''}
             ${canDelete ? `<button type="button" class="btn btn-outline-danger btn-sm" data-click="deletePluginData" data-plugin-id="${id}">
                 <i class="bi bi-trash me-1" aria-hidden="true"></i>Daten löschen
             </button>` : ''}${removeButton}
@@ -230,7 +236,7 @@ export function renderPluginCard(view, { safeMode = false, channels = [], catego
             </div>
             ${readOnly || orphaned ? '' : switchHtml(view, safeMode)}
         </div>
-        <div class="plugin-chips">${originChip(view)}${chip(view.statusText || view.status, STATUS_TONES[view.status] || '')}</div>
+        <div class="plugin-chips">${originChip(view)}${chip(view.statusText || view.status, STATUS_TONES[view.status] || '')}${chip(compatibilityLabel(view), view.compatibility === 'supported' ? '' : 'warning')}</div>
         ${view.description ? `<p class="text-secondary mb-0">${escapeHtml(view.description)}</p>` : ''}
         ${orphaned ? '' : `<div>
             <h5 class="plugin-section-title">Berechtigungen</h5>
@@ -276,6 +282,7 @@ function drawCard(index) {
     if (!slot || !view) return;
     slot.innerHTML = cardOf(index);
     fillSettings(view);
+    filterCards(panel.views);
     void checkPermissions('plugins');
 }
 
@@ -288,6 +295,7 @@ function drawList() {
         ? emptyState({ icon: 'puzzle', title: 'Keine Plugins gefunden', text: 'Offizielle Plugins liegen im Ordner plugins/, eigene in PLUGINS_DIR.' })
         : panel.views.map((view, index) => `<div id="plugin-slot-${index}">${cardOf(index)}</div>`).join('');
     list.innerHTML = safe + cards;
+    filterCards(panel.views);
     // A read-only duplicate draws no fields, so filling by id only reaches the owner's
     panel.views.forEach((view, index) => { if (viewIndex(view.id) === index) fillSettings(view); });
 }
@@ -361,6 +369,7 @@ async function sendEnabled(id, body) {
             return false;
         }
         const plugin = { ...data.plugin, settingsValues: current.settingsValues };
+        setPluginPageEnabled(id, plugin.status === 'on', plugin.surfaces);
         panel.views[index] = plugin;
         drawCard(index);
         if (plugin.status === 'error') showToast(`Plugin ${quoted(plugin.name)} konnte nicht gestartet werden: ${plugin.lastError}`, 'warning');
@@ -521,4 +530,5 @@ async function deletePluginData(element) {
     }
 }
 
-registerActions({ togglePlugin, pluginTrustInput, confirmPluginTrust, savePluginSettings, deletePluginData });
+registerActions({ togglePlugin, pluginTrustInput, confirmPluginTrust, savePluginSettings, deletePluginData,
+    filterPluginList: () => filterCards(panel.views) });

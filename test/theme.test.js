@@ -11,6 +11,43 @@ const RECENT_BOOT = { dems_boot_ts: String(Date.now()) };
 
 const scheme = (root) => root.getAttribute('data-bs-theme');
 
+test('compact spacing applies immediately and survives a reload', async () => {
+    const { app, root, localStorage } = await loadFrontendApp({});
+    app.initTheme();
+    assert.equal(root.getAttribute('data-density'), 'comfortable');
+    app.setDensityChoice('compact');
+    assert.equal(root.getAttribute('data-density'), 'compact');
+    const next = await loadFrontendApp({}, { storage: { dems_density: localStorage.getItem('dems_density') } });
+    next.app.initTheme();
+    assert.equal(next.root.getAttribute('data-density'), 'compact');
+});
+
+test('density and motion use safe defaults with unknown values or blocked storage', async () => {
+    for (const storage of ['throws', { dems_density: 'packed', dems_motion: 'always' }]) {
+        const { app, root, element, state } = await loadFrontendApp({ '/api/user/profile': {} }, { storage });
+        app.initTheme();
+        assert.equal(root.getAttribute('data-density'), 'comfortable');
+        assert.equal(root.getAttribute('data-motion'), 'system');
+        app.setDensityChoice('compact');
+        app.setMotionChoice('reduce');
+        state.currentUser = MEMBER;
+        await app.showProfileSection();
+        assert.equal(element('density-choice-compact').checked, true);
+        assert.equal(element('motion-choice').value, 'reduce');
+        app.setDensityChoice('???');
+        app.setMotionChoice('???');
+        assert.equal(root.getAttribute('data-density'), 'comfortable');
+        assert.equal(root.getAttribute('data-motion'), 'system');
+    }
+});
+
+test('a blocked storage cannot interrupt routing before or after login', async () => {
+    const { app, state } = await loadFrontendApp({}, { storage: 'throws' });
+    assert.doesNotThrow(() => app.rememberPendingRoute('event/e1'));
+    state.currentUser = MEMBER;
+    assert.doesNotThrow(() => app.restorePendingRoute());
+});
+
 test('normalizeThemeChoice keeps the three choices and turns anything else into system', async () => {
     const { app } = await loadFrontendApp({});
     for (const choice of ['light', 'dark', 'system']) assert.equal(app.normalizeThemeChoice(choice), choice);
@@ -106,15 +143,16 @@ test('onThemeChange listeners hear every applied scheme', async () => {
  *
  * @param {string|null|'throws'} stored -> Value of localStorage.dems_theme; 'throws' blocks the storage.
  * @param {boolean} prefersLight -> Answer of prefers-color-scheme: light.
- * @returns {string|null} -> data-bs-theme the script set on <html>.
+ * @param {Object} preferences -> Additional values from localStorage.
+ * @returns {Map<string, string>} -> Attributes the script set on <html>.
  */
-function runBootScript(stored, prefersLight) {
+function runBootScript(stored, prefersLight, preferences = {}) {
     const attributes = new Map();
     const context = vm.createContext({
         localStorage: {
             getItem: (key) => {
                 if (stored === 'throws') throw new Error('SecurityError');
-                return key === 'dems_theme' ? stored : null;
+                return key === 'dems_theme' ? stored : preferences[key] ?? null;
             }
         },
         matchMedia: (query) => ({ matches: /prefers-color-scheme:\s*light/.test(query) ? prefersLight : !prefersLight }),
@@ -122,15 +160,26 @@ function runBootScript(stored, prefersLight) {
     });
     context.window = context;
     vm.runInContext(BOOT_SCRIPT, context);
-    return attributes.get('data-bs-theme') ?? null;
+    return attributes;
 }
+
+test('density and motion are set before the first paint, even if storage is blocked', () => {
+    const saved = runBootScript('system', false, { dems_density: 'compact', dems_motion: 'reduce' });
+    assert.equal(saved.get('data-density'), 'compact');
+    assert.equal(saved.get('data-motion'), 'reduce');
+    for (const stored of [null, 'throws']) {
+        const defaults = runBootScript(stored, false, { dems_density: 'bad', dems_motion: 'bad' });
+        assert.equal(defaults.get('data-density'), 'comfortable');
+        assert.equal(defaults.get('data-motion'), 'system');
+    }
+});
 
 test('boot script and module resolve the same scheme', async () => {
     const { app } = await loadFrontendApp({});
     for (const stored of ['light', 'dark', 'system', 'blue', null, 'throws']) {
         for (const prefersLight of [true, false]) {
             const expected = app.resolveTheme(app.normalizeThemeChoice(stored === 'throws' ? null : stored), prefersLight);
-            assert.equal(runBootScript(stored, prefersLight), expected, `${stored} / light system: ${prefersLight}`);
+            assert.equal(runBootScript(stored, prefersLight).get('data-bs-theme'), expected, `${stored} / light system: ${prefersLight}`);
         }
     }
 });
@@ -178,6 +227,22 @@ test('opening the profile marks the stored choice', async () => {
     assert.equal(element('theme-choice-dark').checked, true);
     assert.equal(element('theme-choice-light').checked, false);
     assert.equal(element('theme-choice-system').checked, false);
+});
+
+test('a full store cannot undo a new colour choice when opening the profile or changing system theme', async () => {
+    const { app, root, localStorage, element, setSystemLight } = await loadFrontendApp({}, { storage: { dems_theme: 'system' } });
+    app.initTheme();
+    const write = localStorage.setItem;
+    localStorage.setItem = () => { throw new Error('QuotaExceededError'); };
+    app.setThemeChoice('light');
+    setSystemLight(false);
+    app.syncThemeRadios();
+    assert.equal(scheme(root), 'light');
+    assert.equal(element('theme-choice-light').checked, true);
+    localStorage.setItem = write;
+    app.setThemeChoice('dark');
+    assert.equal(app.readThemeChoice(), 'dark');
+    assert.equal(localStorage.getItem('dems_theme'), 'dark');
 });
 
 test('with blocked storage a choice holds until the reload', async () => {

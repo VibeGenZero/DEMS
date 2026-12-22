@@ -60,7 +60,8 @@ test('with reduced motion a card opens its page directly', async () => {
 test('the overview card carries the flight action and its event id', async () => {
     const modules = await loadFrontendModules(path.join(EVENTS_DIR, 'cards.js'), vm.createContext({ URL }));
     const html = modules.get('cards.js').renderEventCard({ id: 'e1', title: 'Raid', startDate: '2026-10-20T19:00:00.000Z' }, new Date('2026-10-17T12:00:00.000Z'));
-    assert.match(html, /<a class="glass-card event-card"[^>]* data-click="openEventCard"/);
+    assert.match(html, /<a class="event-card"[^>]* data-click="openEventCard"/);
+    assert.match(html, /<div class="glass-card event-card-surface">/);
     assert.match(html, /data-event-id="e1"/);
     assert.match(html, /href="#event\/e1"/);
 });

@@ -1,5 +1,5 @@
 /**
- * Chat bubble of the event page: a round button bottom right, a hint that
+ * Chat on the event page: a sidebar or mobile action, a hint that
  * pops up once per browser, and the chat panel that asks the event assistant
  * (POST /api/events/:id/ask, streamed). The markup is static in index.html
  * (#event-assistant); detail.js mounts it for an event and the router's
@@ -16,8 +16,6 @@ const HISTORY_TURNS = 6;
 const DEFAULT_NAME = 'Event-Assistent';
 const GREETING = 'Hi! Ich beantworte Fragen zu diesem Event. Was möchtest du wissen?';
 const SEND_FAILED = 'Die Frage konnte nicht gesendet werden. Bitte versuche es noch einmal.';
-// Below this width the panel fills the screen (components.css, block ASSISTANT)
-const PHONE_QUERY = '(max-width: 575.98px)';
 
 // The event the bubble belongs to: { eventId, title }; null while unmounted
 let mounted = null;
@@ -59,8 +57,6 @@ function isPanelOpen() {
     return !!panel && panel.style.display !== 'none' && !panel.classList.contains('is-hidden');
 }
 
-const isPhone = () => typeof window.matchMedia === 'function' && window.matchMedia(PHONE_QUERY).matches;
-
 /**
  * Show the bubble on an event page.
  *
@@ -100,6 +96,7 @@ export function mountEventAssistant(event) {
     };
     container.onkeydown = handleKeydown;
     container.style.display = 'block';
+    container.classList.add('is-mounted');
 
     if (info.teaserText && !teaserSeen()) {
         teaserTimer = setTimeout(() => {
@@ -125,6 +122,7 @@ export function unmountEventAssistant() {
     if (!container) return;
     container.style.display = 'none';
     container.classList.remove('is-open');
+    container.classList.remove('is-mounted');
     byId('assistant-panel').style.display = 'none';
     byId('assistant-toggle').setAttribute('aria-expanded', 'false');
     byId('assistant-messages').innerHTML = '';
@@ -143,8 +141,7 @@ function openPanel() {
         greeted = true;
         appendMessage('is-bot', escapeHtml(GREETING));
     }
-    // On a phone the panel covers the page: the focus goes along
-    if (isPhone()) byId('assistant-input').focus();
+    byId('assistant-input').focus();
 }
 
 function closePanel() {
@@ -157,7 +154,7 @@ function closePanel() {
 }
 
 /**
- * Open or close the chat panel (the round button and the close button).
+ * Open or close the chat panel from the event controls.
  *
  * @returns {void}
  */

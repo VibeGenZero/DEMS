@@ -2,7 +2,7 @@
 // system reset through the real server (dev mock mode, fixture plugins).
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { PLUGIN, IDLE_PLUGIN, OFFICIAL_PLUGIN, startPluginServer, loginAt } = require('./pluginTestServer');
+const { bundledPluginIds, MOCK_DEFAULTS, PLUGIN, IDLE_PLUGIN, startPluginServer, loginAt } = require('./pluginTestServer');
 const { PERSONAS } = require('../dev/mockGuild');
 
 const TRUST_SENTENCE = 'Bitte bestätige, dass du dem Code dieses Plugins vertraust.';
@@ -56,12 +56,7 @@ test('the admin list shows every plugin with its status and public setting value
     const body = await res.json();
     assert.equal(body.safeMode, false);
     assert.deepEqual(body.plugins.map(plugin => [plugin.id, plugin.status, plugin.official]), [
-        // Dev mock mode switches the official plugins on
-        ['badges', 'on', true],
-        ['custom-design', 'on', true],
-        ['event-feedback', 'on', true],
-        [OFFICIAL_PLUGIN, 'on', true],
-        ['spielesuche', 'on', true],
+        ...bundledPluginIds().map(id => [id, MOCK_DEFAULTS.includes(id) ? 'on' : 'off', true]),
         [PLUGIN, 'on', false],
         [IDLE_PLUGIN, 'off', false]
     ]);

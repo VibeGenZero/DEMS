@@ -9,7 +9,7 @@ const { defineConfig, devices } = require('@playwright/test');
 
 const PORT = 3123;
 // Specs whose tests change state every other test would see (banners on every page)
-const STATE_CHANGING = /devPanelState\.spec\.js$/;
+const STATE_CHANGING = /(?:State|sitePublish)\.spec\.js$/;
 
 module.exports = defineConfig({
     testDir: 'e2e',
@@ -27,7 +27,7 @@ module.exports = defineConfig({
         { name: 'desktop', testIgnore: STATE_CHANGING, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 }, colorScheme: 'dark' } },
         { name: 'mobile', testIgnore: STATE_CHANGING, use: { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3, colorScheme: 'dark' } },
         // Tests that change the shared server state (dev panel: outage, maintenance) run last, on one viewport
-        { name: 'server-state', testMatch: STATE_CHANGING, dependencies: ['desktop', 'mobile'], use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 }, colorScheme: 'dark' } }
+        { name: 'server-state', testMatch: STATE_CHANGING, workers: 1, dependencies: ['desktop', 'mobile'], use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 }, colorScheme: 'dark' } }
     ],
     webServer: {
         // Own port and a fresh database per run -> never touches data/dems.dev.sqlite

@@ -21,6 +21,47 @@ const build = (events, registrations, range = '90', users = []) =>
 
 // ── Ranges ────────────────────────────────────────────────────
 
+test('completed games and events stay independent with direct and submitted games counted once in joint totals', () => {
+    const eventsById = byId({
+        a: event('Direct', { origin: { plugin: 'spielesuche', ref: 'a' } }),
+        b: event('Via suggestion', { origin: { plugin: 'event-submissions', ref: 'game-b' } }),
+        c: event('Unrelated', { origin: { plugin: 'other', ref: 'c' } }),
+        old: event('Old round', { origin: { plugin: 'spielesuche', ref: 'old' } })
+    });
+    const games = ['a', 'b', 'c', 'old'].map(id => ({ id, start: daysAgo(id === 'old' ? 100 : 6) }));
+    const basic = buildInsights({ eventsById, now: NOW });
+    const full = buildInsights({ eventsById, now: NOW, games });
+    assert.deepEqual(full.activities, { events: 4, rounds: 3, linked: 2, total: 5 });
+    assert.equal(basic.activities, undefined);
+    assert.deepEqual(full.totals, basic.totals);
+});
+
+test('equal insight windows count starts once and compare 80% to 60% in percentage points', () => {
+    const data = build({
+        now: event('Current', { checkinEnabled: true, startDate: daysAgo(30), endDate: daysAgo(29) }),
+        prior: event('Prior', { checkinEnabled: true, startDate: daysAgo(60), endDate: daysAgo(57) }),
+        cancelled: event('Cancelled', { status: 'cancelled' })
+    }, [...crowd('now', 10, 8), ...crowd('prior', 10, 6), ...crowd('cancelled', 50, 20)], '30');
+    assert.equal(data.totals.attendanceRate, 80);
+    assert.deepEqual(data.period, { from: daysAgo(30), to: NOW.toISOString() });
+    assert.equal(data.comparison.from, daysAgo(60));
+    assert.equal(data.comparison.to, data.period.from);
+    assert.equal(data.comparison.totals.attendanceRate, 60);
+    assert.equal(data.comparison.difference.attendanceRate, 20);
+    assert.equal(data.comparison.difference.noShowRate, -20);
+    assert.equal(data.comparison.difference.checkedIn, 2);
+    assert.equal(data.comparison.difference.occupancyRate, null);
+    assert.equal(data.series.reduce((sum, bucket) => sum + bucket.totals.events, 0), 1);
+    assert.equal(data.series[0].totals.attendanceRate, 80);
+});
+
+test('missing comparison basis yields no trend even with current check-ins', () => {
+    const data = build({ only: event('Only') }, crowd('only', 5, 5));
+    assert.equal(data.comparison.totals, null);
+    assert.equal(data.comparison.difference, null);
+    assert.equal(build({}, [], 'all').comparison, null);
+});
+
 test('the ranges are 30, 90, 365 days and everything; 90 is the default', () => {
     assert.deepEqual(Object.keys(RANGES), ['30', '90', '365', 'all']);
     assert.equal(DEFAULT_RANGE, '90');
@@ -215,4 +256,15 @@ test('an event counts as tracked when only a guest checked in', () => {
     const result = build({ guestOnly: event('Nur Gast') }, [host]);
     assert.equal(result.totals.trackedEvents, 1);
     assert.equal(result.events[0].noShows, 1, 'the host did not check in');
+});
+
+test('insights skip participant expansion outside the current and comparison windows', () => {
+    const old = reg('past', 'retired');
+    Object.defineProperty(old, 'guests', { enumerable: true, get() { assert.fail('unnecessary historic guest projection'); } });
+    const dates = {
+        fresh: event('Current'), prior: event('Previous', { startDate: daysAgo(40), endDate: daysAgo(40, 2) }),
+        past: event('History', { startDate: daysAgo(150), endDate: daysAgo(150, 2) })
+    };
+    const people = [reg('fresh', 'member'), reg('prior', 'member', { guests: ['guest'] })];
+    assert.deepEqual(build(dates, [...people, old], '30'), build(dates, people, '30'));
 });

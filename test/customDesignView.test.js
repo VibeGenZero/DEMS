@@ -174,6 +174,24 @@ test('renderDesignPage: both schemes per colour field with the default shown for
     // Empty light accent shows default (#7c3aed) in picker and empty value in hex field
     assert.match(html, /id="cd-color-light-accent"[^>]*value="#7c3aed"/);
     assert.match(html, /id="cd-hex-light-accent"[^>]*value=""/);
+    for (const [scheme, name] of [['light', 'Hell'], ['dark', 'Dunkel']]) {
+        const label = new RegExp(`<label class="cd-scheme" for="cd-color-${scheme}-accent">${name}</label>`);
+        assert.ok(label.test(html), 'label each stacked palette row on narrow devices');
+    }
+});
+
+test('renderDesignPage: CSS help explains all three MiniPage targets and shows the safety limits', async () => {
+    const { view, helpers } = await loadModules();
+    const html = view.renderDesignPage(baseModel({ tab: 'css' }), helpers);
+    for (const name of ['.minipage', '.minipage-title', '#login-minipage', '#member-minipage', '#site-preview',
+        'url()', '@font-face', '@import']) {
+        assert.ok(html.includes('<code>' + name + '</code>'), name);
+    }
+    assert.ok(html.includes('App-Design'));
+    assert.ok(html.includes('href="#website/editor"'));
+    assert.ok(html.includes('aria-controls="cd-panel-css"'));
+    assert.ok(html.includes('aria-labelledby="cd-tab-css"'));
+    assert.ok(html.includes('id="cd-status-area" role="status"'));
 });
 
 test('renderDesignPage: warnings are listed as escaped text', async () => {

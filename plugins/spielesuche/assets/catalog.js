@@ -120,10 +120,11 @@ export function catalogControls(ui, field, view, current) {
     function open(preset, draft) {
         original = preset || null;
         fromDraft = !!draft;
+        field('back-editor').textContent = fromDraft ? 'Zurück zum Rundenentwurf' : 'Zurück zu den Vorlagen';
         const values = preset || draft || { size: 4, duration: '3h' };
         field('editor-heading').textContent = original ? 'Spielvorlage bearbeiten' : 'Neue Spielvorlage';
         field('delete-preset').hidden = !original;
-        for (const key of ['game', 'platform', 'size', 'duration', 'shop', 'note']) edit(key).value = values[key] ?? '';
+        for (const key of ['game', 'platform', 'size', 'duration', 'shop', 'note', 'language', 'style', 'coverId', 'bannerId']) edit(key).value = values[key] ?? '';
         submitted = false;
         appearance.open(values);
         requestError();
@@ -143,6 +144,7 @@ export function catalogControls(ui, field, view, current) {
             case 'newPreset': open(); break;
             case 'editPreset': open(current().presets.find(p => p.game === id)); break;
             case 'fromDraft': open(null, create.draftPreset()); break;
+            case 'backPreset':
             case 'cancelPreset': view(fromDraft ? 'create' : 'catalog'); break;
             case 'addOption': addOption(); break;
             case 'removeOption':
@@ -165,7 +167,7 @@ export function catalogControls(ui, field, view, current) {
             submitted = true;
             const invalid = checkPreset();
             if (invalid) return invalid.focus();
-            for (const key of ['game', 'platform', 'duration', 'shop', 'note']) body[key] = edit(key).value;
+            for (const key of ['game', 'platform', 'duration', 'shop', 'note', 'language', 'style', 'coverId', 'bannerId']) body[key] = edit(key).value;
             Object.assign(body, appearance.collect());
             body.size = Number(edit('size').value);
             body.voice = edit('voice').checked;

@@ -17,14 +17,14 @@ const crypto = require('crypto');
  * @param {number} [options.maxPerSession=3] -> A further put drops the session's oldest upload.
  * @param {number} [options.maxTotal=20] -> A further put drops the oldest upload of any session.
  * @param {() => number} [options.now=Date.now]
- * @returns {{ put: (sessionId: string, buffer: Buffer) => string, take: (sessionId: string, uploadId: unknown) => Buffer|null, size: () => number }}
+ * @returns {{ put: (sessionId: string, buffer: Buffer, revision?: string|null) => string, take: (sessionId: string, uploadId: unknown, withRevision?: boolean) => Buffer|{buffer:Buffer, revision:string|null}|null, size: () => number }}
  * @example
  * const store = createUploadStore();
  * const uploadId = store.put(req.sessionID, buffer);
  * store.take(req.sessionID, uploadId); // the buffer, then null
  */
 function createUploadStore({ ttlMs = 600000, maxPerSession = 3, maxTotal = 20, now = Date.now } = {}) {
-    /** @type {Map<string, { sessionId: string, buffer: Buffer, at: number }>} upload id -> upload, in put order */
+    /** @type {Map<string, { sessionId: string, buffer: Buffer, revision: string|null, at: number }>} upload id -> upload, in put order */
     const uploads = new Map();
 
     /** Drop every expired upload, so idle sessions do not keep their buffers. */
@@ -45,24 +45,24 @@ function createUploadStore({ ttlMs = 600000, maxPerSession = 3, maxTotal = 20, n
         }
     }
 
-    function put(sessionId, buffer) {
+    function put(sessionId, buffer, revision = null) {
         sweep();
         const key = String(sessionId);
         const ofSession = upload => upload.sessionId === key;
         while ([...uploads.values()].filter(ofSession).length >= maxPerSession) dropOldest(ofSession);
         while (uploads.size >= maxTotal) dropOldest(() => true);
         const uploadId = crypto.randomBytes(16).toString('hex');
-        uploads.set(uploadId, { sessionId: key, buffer, at: now() });
+        uploads.set(uploadId, { sessionId: key, buffer, revision, at: now() });
         return uploadId;
     }
 
-    function take(sessionId, uploadId) {
+    function take(sessionId, uploadId, withRevision = false) {
         sweep();
         if (typeof uploadId !== 'string') return null;
         const upload = uploads.get(uploadId);
         if (!upload || upload.sessionId !== String(sessionId)) return null;
         uploads.delete(uploadId);
-        return upload.buffer;
+        return withRevision ? { buffer: upload.buffer, revision: upload.revision } : upload.buffer;
     }
 
     return { put, take, size: () => uploads.size };

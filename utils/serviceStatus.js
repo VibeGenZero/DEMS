@@ -114,7 +114,8 @@ async function runCheck(check, timeoutMs) {
         }
         return result;
     } catch (err) {
-        return { state: 'down', detail: `Prüfung fehlgeschlagen: ${errorCode(err) || (err && err.message) || 'unbekannter Fehler'}` };
+        const code = errorCode(err) || (/^(SQLITE|PG)_[A-Z_]{1,48}$/.test(err?.message) ? err.message : '');
+        return { state: 'down', detail: `Prüfung fehlgeschlagen: ${code || 'unbekannter Fehler'}` };
     } finally {
         clearTimeout(timer);
     }
@@ -134,6 +135,7 @@ function createServiceMonitor({ checks = {}, now = () => new Date(), log = conso
     const entries = new Map(SERVICES.map(service => [service.id, {
         active: { state: checks[service.id] ? 'unknown' : 'ok', detail: '', latencyMs: null },
         checkedAt: null,
+        lastSuccessAt: null,
         failures: [],
         lastFailureDetail: '',
         state: 'unknown',
@@ -204,6 +206,9 @@ function createServiceMonitor({ checks = {}, now = () => new Date(), log = conso
             }));
             lastRun = now().toISOString();
             settle();
+            for (const [id, entry] of entries) {
+                if (checks[id] && entry.state === 'ok') entry.lastSuccessAt = entry.checkedAt;
+            }
         })();
         try {
             await running;
@@ -280,7 +285,13 @@ function createServiceMonitor({ checks = {}, now = () => new Date(), log = conso
         timer = null;
     }
 
-    return { runChecks, report, adminSnapshot, publicSnapshot, start, stop };
+    function diagnostics() {
+        return snapshotEntries().map(({ service, entry, state }) => ({
+            id: service.id, label: service.label, state, lastSuccessAt: entry.lastSuccessAt
+        }));
+    }
+
+    return { runChecks, report, adminSnapshot, publicSnapshot, diagnostics, start, stop };
 }
 
 /**

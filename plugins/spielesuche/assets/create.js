@@ -11,6 +11,7 @@ export function createControls(ui, field, page, current) {
     function plan() {
         const planned = field('plan').checked;
         field('schedule').hidden = !planned;
+        field('weekly-options').hidden = !planned || !field('weekly').checked;
         page().querySelector('[data-action=create]').textContent = planned ? 'Runde planen' : 'Runde starten';
     }
     function quick() {
@@ -42,7 +43,7 @@ export function createControls(ui, field, page, current) {
     function load(t) {
         const data = current();
         if (!t || !data) return;
-        for (const key of ['game', 'size', 'note', 'platform', 'shop', 'duration']) {
+        for (const key of ['game', 'size', 'note', 'platform', 'shop', 'duration', 'language', 'style', 'coverId', 'bannerId']) {
             field(key).value = t[key] || (key === 'duration' ? '3h' : key === 'size' ? 4 : '');
         }
         field('voice').checked = data.rooms && t.voice !== false;
@@ -50,6 +51,8 @@ export function createControls(ui, field, page, current) {
         field('extra-status').textContent = t.note || t.shop ? '· vorausgefüllt' : '';
         field('preset').value = data.presets.includes(t) ? String(data.presets.indexOf(t)) : '';
         field('plan').checked = false;
+        field('weekly').checked = false;
+        field('weeks').value = '4';
         plan();
         field('start').value = '';
         field('choices').innerHTML = (t.options || []).map((o) => `<label>${esc(o.name)}<select class="form-select"><option value="">Offen</option>
@@ -61,6 +64,10 @@ export function createControls(ui, field, page, current) {
             game: value('game'),
             size: Number(value('size')),
             platform: value('platform'),
+            language: value('language'),
+            style: value('style'),
+            coverId: value('coverId'),
+            bannerId: value('bannerId'),
             duration: value('duration'),
             shop: value('shop'),
             note: value('note'),
@@ -76,15 +83,32 @@ export function createControls(ui, field, page, current) {
     function round() {
         const choices = [...field('choices').querySelectorAll('select')].map((e) => e.value).filter(Boolean);
         const fields = gameFields();
+        const weekly = field('plan').checked && field('weekly').checked;
         return {
             ...fields,
             note: [fields.note, ...choices].filter(Boolean).join(' · '),
             invite: field('invite').checked,
             title: value('title'),
-            start: field('plan').checked && value('start') ? new Date(value('start')).toISOString() : ''
+            start: !weekly && field('plan').checked && value('start') ? new Date(value('start')).toISOString() : '',
+            ...(weekly ? { series: { count: Number(value('weeks')), zone: value('series-zone').trim(), localStart: value('start') } } : {})
         };
     }
     function refresh(data, initial) {
+        const artwork = data.images || [];
+        for (const prefix of ['', 'edit-']) {
+            const panel = field(prefix + 'artwork');
+            if (!panel) continue;
+            panel.hidden = !artwork.length;
+            for (const key of ['coverId', 'bannerId']) {
+                const select = field(prefix + key);
+                const before = select.value;
+                const html = option('', 'Kein Bild') + artwork.map(image => option(image.id, image.alt)).join('');
+                if (select.innerHTML !== html) {
+                    select.innerHTML = html;
+                    select.value = before || '';
+                }
+            }
+        }
         if (initial) {
             field('voice').checked = data.rooms;
             field('voice').disabled = !data.rooms;

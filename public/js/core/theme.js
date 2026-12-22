@@ -1,5 +1,5 @@
 /**
- * Colour scheme: light, dark or system (default). The choice lives in this
+ * Browser appearance: colour scheme, density and motion. The scheme lives in this
  * browser only (localStorage.dems_theme); the scheme is the attribute
  * data-bs-theme on <html>, which drives Bootstrap and the tokens in
  * tokens.css. public/theme-boot.js sets it before the first paint with the
@@ -10,10 +10,44 @@ import { registerActions } from './actions.js';
 export const THEME_STORAGE_KEY = 'dems_theme';
 export const THEME_CHOICES = ['light', 'dark', 'system'];
 const LIGHT_QUERY = '(prefers-color-scheme: light)';
+const DENSITY_KEY = 'dems_density';
+const MOTION_KEY = 'dems_motion';
 
 const themeListeners = [];
 // Choice of this page while the storage is blocked; null = none made
 let pageChoice = null;
+
+function readChoice(key) {
+    try {
+        return localStorage.getItem(key);
+    } catch {
+        return null;
+    }
+}
+
+// Keep the current setting on <html> even when storage is unavailable or full.
+function saveChoice(key, value) {
+    try {
+        localStorage.setItem(key, value);
+    } catch {
+        // The next load will use the default or the last saved value.
+    }
+}
+
+const densityOf = value => value === 'compact' ? 'compact' : 'comfortable';
+const motionOf = value => value === 'reduce' ? 'reduce' : 'system';
+
+export function setDensityChoice(choice) {
+    const density = densityOf(choice);
+    document.documentElement.setAttribute('data-density', density);
+    saveChoice(DENSITY_KEY, density);
+}
+
+export function setMotionChoice(choice) {
+    const motion = motionOf(choice);
+    document.documentElement.setAttribute('data-motion', motion);
+    saveChoice(MOTION_KEY, motion);
+}
 
 /**
  * @param {*} value -> Stored or chosen value.
@@ -37,10 +71,12 @@ export function resolveTheme(choice, prefersLight) {
  * @returns {'light'|'dark'|'system'} -> Stored choice; 'system' when nothing or nonsense is stored. With a blocked storage the choice made on this page, else 'system'.
  */
 export function readThemeChoice() {
+    // A full store can still return the previous value after a failed write.
+    if (pageChoice !== null) return pageChoice;
     try {
         return normalizeThemeChoice(localStorage.getItem(THEME_STORAGE_KEY));
     } catch {
-        return pageChoice ?? 'system';
+        return 'system';
     }
 }
 
@@ -53,6 +89,7 @@ export function readThemeChoice() {
 export function saveThemeChoice(choice) {
     try {
         localStorage.setItem(THEME_STORAGE_KEY, normalizeThemeChoice(choice));
+        pageChoice = null;
     } catch {
         // Blocked site data: the choice holds for this page until the next reload
         pageChoice = normalizeThemeChoice(choice);
@@ -101,7 +138,7 @@ export function setThemeChoice(choice) {
 }
 
 /**
- * Check the profile radio of the stored choice.
+ * Sync the profile with the choices active in this browser.
  *
  * @returns {void}
  */
@@ -111,6 +148,14 @@ export function syncThemeRadios() {
         const radio = document.getElementById(`theme-choice-${value}`);
         if (radio) radio.checked = value === choice;
     }
+    const root = document.documentElement;
+    const density = densityOf(root.getAttribute('data-density'));
+    for (const value of ['comfortable', 'compact']) {
+        const radio = document.getElementById(`density-choice-${value}`);
+        if (radio) radio.checked = value === density;
+    }
+    const motion = document.getElementById('motion-choice');
+    if (motion) motion.value = motionOf(root.getAttribute('data-motion'));
 }
 
 /**
@@ -119,6 +164,8 @@ export function syncThemeRadios() {
  * @returns {void}
  */
 export function initTheme() {
+    document.documentElement.setAttribute('data-density', densityOf(readChoice(DENSITY_KEY)));
+    document.documentElement.setAttribute('data-motion', motionOf(readChoice(MOTION_KEY)));
     applyTheme(resolveTheme(readThemeChoice(), systemPrefersLight()));
     if (typeof matchMedia !== 'function') return;
     const query = matchMedia(LIGHT_QUERY);
@@ -129,5 +176,7 @@ export function initTheme() {
 }
 
 registerActions({
-    setThemeChoice: (el) => setThemeChoice(el.value)
+    setThemeChoice: (el) => setThemeChoice(el.value),
+    setDensityChoice: (el) => setDensityChoice(el.value),
+    setMotionChoice: (el) => setMotionChoice(el.value)
 });

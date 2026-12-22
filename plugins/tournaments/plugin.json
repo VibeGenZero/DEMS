@@ -1,0 +1,11 @@
+{
+    "id": "tournaments",
+    "name": "Turniere",
+    "description": "Bestätigte Teams in einer Setzliste ordnen, im K.-o.-System spielen und Ergebnisse freigeben.",
+    "version": "1.0.0",
+    "sdk": 1.4,
+    "author": "DEMS",
+    "server": "server.js",
+    "client": "client.js",
+    "permissions": ["events:teams"]
+}

@@ -59,7 +59,7 @@ function drafts({ check, active, avatar }) {
                 platform: game.platform,
                 shop: game.shop,
                 size: game.size,
-                ...describe({ platform: game.platform, note: note(draft) }),
+                ...describe({ ...game, note: note(draft) }),
                 vacancy: vacancy(1, game.size),
                 scheduled: begin > now + 60000,
                 start: new Date(begin).toISOString(),

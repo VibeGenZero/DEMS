@@ -77,3 +77,11 @@ test('ideas in planning count towards the open-idea limit', async () => {
     assert.equal(countOpenIdeas([{ status: 'open' }, { status: 'planning' }, { status: 'done' }, { status: 'rejected' }]), 2);
     assert.equal(countOpenIdeas(null), 0);
 });
+
+test('mock measurements use the nearest-rank p95 and count the transfer size of actual local requests only', () => {
+    const { summarize } = require('../loadtest/measure.cjs');
+    const timings = Array.from({ length: 20 }, (_, index) => ({ duration: index + 1, bytes: 42 }));
+    const result = summarize(timings.reverse());
+    assert.deepEqual(result, { requests: 20, medianMs: 10, p95Ms: 19, bytes: 840 });
+    assert.throws(() => summarize([]));
+});

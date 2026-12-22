@@ -21,7 +21,8 @@ defineDocumentStoreContract('postgres', async () => {
             await client.end();
         }
     };
-    return { api: createDocumentStore(storage), storage, cleanup };
+    const reopen = () => createDocumentStore(createPostgresStorage({ connectionString: TEST_DATABASE_URL }, { schema }));
+    return { api: createDocumentStore(storage), storage, cleanup, reopen };
 }, { skip: TEST_DATABASE_URL ? false : 'TEST_DATABASE_URL nicht gesetzt' });
 
 test('a connection dropped during a write rejects the write and keeps the process alive', {

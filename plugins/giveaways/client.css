@@ -1,0 +1,33 @@
+#gv-page,
+#gv-list,
+.gv-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-16);
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.gv-card {
+    padding: var(--density-panel-padding);
+    gap: var(--space-8);
+}
+.gv-card :is(p, ul) {
+    margin: 0;
+}
+.gv-card .chip,
+.gv-card > button {
+    align-self: flex-start;
+}
+.gv-fields,
+.gv-actions {
+    display: flex;
+    gap: var(--space-12);
+    flex-wrap: wrap;
+}
+.gv-fields label {
+    min-width: 0;
+    flex: 1 1 15rem;
+}
+.gv-rules {
+    white-space: pre-wrap;
+}

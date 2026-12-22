@@ -190,7 +190,7 @@ test('the mock provider answers JSON and text and streams word by word', async (
     const messages = [{ role: 'user', text: 'alt' }, { role: 'assistant', text: 'x' }, { role: 'user', text: 'Ein Raid am Freitag' }];
 
     const json = await mock.chat({ system: 's', messages, json: true });
-    assert.deepEqual(JSON.parse(json.text), { patch: { title: 'Ein Raid am Freitag' }, reply: 'Entwurf ist im Formular.', questions: [] });
+    assert.deepEqual(JSON.parse(json.text), { patch: { title: 'Ein Raid am Freitag' }, reply: 'Dein Vorschlag ist bereit.', questions: [] });
     assert.deepEqual(json.usage, { inputTokens: 10, outputTokens: 10 });
 
     const long = await mock.chat({ messages: [{ role: 'user', text: 'a'.repeat(100) }], json: true });

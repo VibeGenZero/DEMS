@@ -451,7 +451,7 @@ function compileCss(source) {
     const darkDecls = buildSchemeDeclarations(src, 'dark');
     const darkBlock = formatRuleBlock(
         'Design anpassen: Farben (Dunkel)',
-        ':root:not([data-bs-theme="light"]), [data-bs-theme="dark"]',
+        ':root:where(:not([data-bs-theme="light"])), [data-bs-theme="dark"]',
         darkDecls
     );
     if (darkBlock) blocks.push(darkBlock);

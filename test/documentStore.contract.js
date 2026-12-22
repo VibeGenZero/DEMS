@@ -28,6 +28,16 @@ function defineDocumentStoreContract(label, makeStore, { skip = false } = {}) {
             }
         };
 
+        const upgrades = require('./upgrade.contract');
+        test('a fresh installation starts twice with private defaults', withStore(upgrades.fresh));
+        test('3.10 records survive upgrade, restart, restoration and restart again', withStore(upgrades.upgrade));
+        test('a damaged 3.10 image stops backup preparation without modifying business records', withStore(upgrades.damaged));
+
+        test('a private snapshot restores events, registrations and local images, with a working rollback',
+            withStore(require('./backup.contract').roundTrip));
+        test('incompatible and damaged archives, failed storage, no maintenance and concurrent jobs are safe',
+            withStore(require('./backup.contract').failureCases));
+
         test('setDoc and getDoc round-trip, missing doc reports exists() false', withStore(async ({ api }) => {
             const { db, doc, setDoc, getDoc } = api;
             await setDoc(doc(db, 'events', 'e1'), { title: 'A', n: 1 });

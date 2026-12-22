@@ -16,7 +16,7 @@ const { db, collection, doc, getDoc, getDocs, writeBatch } = require('../firebas
 if (db.__type !== 'sqlite-db') {
     throw new Error('dev/seed.js darf nur die lokale SQLite-Datenbank befüllen, nicht PostgreSQL.');
 }
-const { buildSeedData, buildPluginSeedData, buildGameFinder } = require('./seedData');
+const { buildSeedData, buildPluginSeedData, buildGameFinder, EVENT_BANNERS } = require('./seedData');
 const { readSettings, writeSettings } = require('../plugin-sdk/state');
 const { CHANNEL_ID } = require('./mockGuild');
 
@@ -28,12 +28,13 @@ async function seedGameChannels() {
 }
 
 const { collectionName } = require('../plugin-sdk/data');
+const { optionalPlugins } = require('../plugin-sdk/optional');
 
 // Stored names of the plugin collections the seed writes (plugin:<id>:<coll>)
 const PLUGIN_SEED_COLLECTIONS = Object.entries(buildPluginSeedData())
     .flatMap(([pluginId, collections]) => Object.keys(collections).map(coll => collectionName(pluginId, coll)));
 
-/** Every collection the seed writes -> wiped completely by resetAndSeed(). */
+/** Seed data and records that refer to the mock members, events or game rounds. */
 const SEED_COLLECTIONS = [
     'events',
     'registrations',
@@ -43,10 +44,38 @@ const SEED_COLLECTIONS = [
     'polls',
     'pollVotes',
     'eventTemplates',
+    'eventLibraries',
+    'eventReports',
+    'eventTeams',
+    'discordDeliveries',
+    'discordDigestSettings',
+    'discordGroups',
+    'discordGroupSetup',
+    'notificationOutbox',
+    'pushDevices',
+    'pushQueue',
+    'plugin:spielesuche:catalog',
     'botMessages',
     'botSettings',
+    'permissionRoles',
+    'automationRules',
+    'automationRuns',
+    'memberProfiles',
+    'directorySettings',
+    'communityPosts',
+    'communityComments',
+    'communityConfirmations',
+    'communityReactions',
+    'communityContacts',
+    'communityGroups',
+    'communityGroupEvents',
+    'siteMedia',
+    'siteMediaFiles',
+    'sitePages',
+    'siteHistory',
     'maintenanceSettings',
     'calendarFeeds',
+    'notifications',
     ...PLUGIN_SEED_COLLECTIONS,
     'devMeta'
 ];
@@ -146,7 +175,18 @@ async function seedIfEmpty(now = new Date()) {
 async function resetAndSeed(now = new Date()) {
     await seedGameChannels();
     const batch = writeBatch(db);
-    for (const name of SEED_COLLECTIONS) {
+    const names = new Set(SEED_COLLECTIONS);
+    // Keep activation, settings and third-party data intact. Use only collections
+    // recorded by the host for the bundled 4.x plugins, including disabled ones.
+    for (const record of (await getDocs(collection(db, PLUGIN_STATE_COLLECTION))).docs) {
+        if (!optionalPlugins.has(record.id)) continue;
+        const { collections } = record.data();
+        if (!Array.isArray(collections)) continue;
+        for (const key of collections) {
+            if (typeof key === 'string' && /^[a-z][a-zA-Z0-9]{0,31}$/.test(key)) names.add(collectionName(record.id, key));
+        }
+    }
+    for (const name of names) {
         const snapshot = await getDocs(collection(db, name));
         snapshot.forEach(document => batch.delete(document.ref));
     }
@@ -155,4 +195,19 @@ async function resetAndSeed(now = new Date()) {
     return counts;
 }
 
-module.exports = { seedIfEmpty, resetAndSeed, SEED_COLLECTIONS };
+/** Seed runs before listen(0). Resolve only port-zero placeholders in the local fixtures. */
+async function resolveBannerPort(port) {
+    const batch = writeBatch(db);
+    let changed = false;
+    for (const [id, name] of Object.entries(EVENT_BANNERS)) {
+        const ref = doc(db, 'events', id);
+        const path = '/dev-banners/' + name + '.svg';
+        if ((await getDoc(ref)).data()?.bannerUrl === 'http://localhost:0' + path) {
+            batch.update(ref, { bannerUrl: 'http://localhost:' + port + path });
+            changed = true;
+        }
+    }
+    if (changed) await batch.commit();
+}
+
+module.exports = { seedIfEmpty, resetAndSeed, resolveBannerPort, SEED_COLLECTIONS };

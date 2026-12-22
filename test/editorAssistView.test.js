@@ -57,7 +57,7 @@ test('the panel lives in the assist column and the toggle in the top bar', () =>
     assert.match(HTML, /<aside class="editor-assist is-hidden" id="event-editor-assist"/);
     assert.match(HTML, /id="editor-assist-messages"[^>]*aria-live="polite"/);
     assert.match(HTML, /<textarea[^>]*id="editor-assist-input"[^>]*maxlength="2000"/);
-    assert.match(HTML, /Beschreib dein Event in eigenen Worten – ich fülle das Formular aus\. Gespeichert wird erst, wenn du speicherst\./);
+    assert.match(HTML, /Prüfe den Vorschlag, bevor du ihn übernimmst\./);
     assert.match(HTML, /id="event-editor-assist-toggle"[^>]*data-click="toggleEditorAssist"/);
     assert.match(HTML, /id="event-description-improve"[^>]*data-click="improveDescription"/);
     assert.match(HTML, /id="event-ai-notes-suggest"[^>]*data-click="suggestAiNotes"/);
@@ -113,12 +113,15 @@ test('the history sent is the last six turns', async () => {
     assert.deepEqual(history[0], { role: 'user', text: 'b' });
 });
 
-test('a returned patch changes exactly those fields, marks them and stays on the step', async () => {
+test('a returned patch waits for approval, then changes exactly those fields, marks them and stays on the step', async () => {
     const patch = { title: 'Raid am Samstag', maxParticipants: 20, startDate: '2026-12-05T19:00:00.000Z' };
     const harness = await openEditor({ routes: { [DRAFT_URL]: { patch, reply: 'Entwurf ist im Formular, 3 Felder gefüllt.', questions: [] } } });
     harness.element('event-category').value = 'Raid';
     harness.app.wizardGoTo(2);
     await send(harness, 'Raid am Samstag 20 Uhr, 20 Plätze');
+    assert.equal(harness.element('event-title').value, '');
+    assert.match(message(harness, 2).innerHTML, /Vorher.*Nachher.*Raid am Samstag/s);
+    await harness.app.runAction('acceptEditorSuggestion', {});
     assert.equal(harness.element('event-title').value, 'Raid am Samstag');
     assert.equal(String(harness.element('event-max').value), '20');
     assert.equal(harness.state.startDatePicker.selectedDates[0].toISOString(), '2026-12-05T19:00:00.000Z');
@@ -157,6 +160,7 @@ test('AI_FIELD_INPUTS covers every field the AI may set, and every target exists
 test('typing into a marked field removes its mark', async () => {
     const harness = await openEditor({ routes: { [DRAFT_URL]: { patch: { title: 'KI-Titel', category: 'Raid' }, reply: 'Ok', questions: [] } } });
     await send(harness, 'x');
+    await harness.app.runAction('acceptEditorSuggestion', {});
     harness.element('event-title').dispatch('input');
     assert.ok(!harness.element('event-title').classList.contains('is-ai-filled'));
     assert.equal(harness.element('ai-mark-title'), null);
@@ -167,6 +171,8 @@ test('„Rückgängig" restores the form from before the patch and is offered on
     const harness = await openEditor({ routes: { [DRAFT_URL]: { patch: { title: 'KI-Titel' }, reply: 'Ok', questions: [] } } });
     harness.element('event-title').value = 'Mein Titel';
     await send(harness, 'x');
+    assert.equal(harness.element('event-title').value, 'Mein Titel');
+    await harness.app.runAction('acceptEditorSuggestion', {});
     assert.equal(harness.element('event-title').value, 'KI-Titel');
     await harness.app.runAction('undoEditorAssist', {});
     assert.equal(harness.element('event-title').value, 'Mein Titel');
@@ -235,7 +241,16 @@ test('„Mit KI verbessern" is disabled while the description is empty', async (
     assert.equal(harness.element('event-description-improve').disabled, false);
 });
 
-test('„Mit KI verbessern" replaces the description, marks it and points to the undo', async () => {
+test('a separate event idea offers an editable suggestion even for an empty event', async () => {
+    const harness = await openEditor({ routes: { [TEXT_URL]: { text: 'Spieleabend am See' } } });
+    await harness.app.runAction('suggestEventIdea', {});
+    assert.equal(JSON.parse(posts(harness, TEXT_URL)[0].body).kind, 'event-idea');
+    assert.equal(harness.state.descriptionEditor.value(), '');
+    await harness.app.runAction('acceptEditorSuggestion', {});
+    assert.equal(harness.state.descriptionEditor.value(), 'Spieleabend am See');
+});
+
+test('„Mit KI verbessern" offers a review before replacing the description, marking it and offering undo', async () => {
     const harness = await openEditor({ routes: { [TEXT_URL]: { text: '## Raid\n\nKlarer Text.' } } });
     harness.state.descriptionEditor.value('raid samstag');
     harness.app.editorChanged();
@@ -246,6 +261,8 @@ test('„Mit KI verbessern" replaces the description, marks it and points to the
     const body = JSON.parse(request.body);
     assert.equal(body.kind, 'improve-description');
     assert.equal(body.draft.description, 'raid samstag');
+    assert.equal(harness.state.descriptionEditor.value(), 'raid samstag');
+    await harness.app.runAction('acceptEditorSuggestion', {});
     assert.equal(harness.state.descriptionEditor.value(), '## Raid\n\nKlarer Text.');
     assert.ok(harness.element('event-description-group').classList.contains('is-ai-filled'));
     assert.ok(harness.toasts.includes('Rückgängig über den KI-Assistenten möglich.'));
@@ -258,6 +275,7 @@ test('„Vorschlag von KI" fills the notes for the assistant', async () => {
     await harness.app.runAction('suggestAiNotes', {});
     await settle();
     assert.equal(JSON.parse(posts(harness, TEXT_URL)[0].body).kind, 'suggest-ai-notes');
+    await harness.app.runAction('acceptEditorSuggestion', {});
     assert.equal(harness.element('event-ai-notes').value, 'Gibt es Pausen?\nAntwort: ');
     assert.ok(harness.element('event-ai-notes').classList.contains('is-ai-filled'));
 });
@@ -277,6 +295,7 @@ test('saving clears all marks', async () => {
         routes: { [DRAFT_URL]: { patch: { title: 'KI-Titel' }, reply: 'Ok', questions: [] }, '/api/admin/events': { id: 'neu' } }
     });
     await send(harness, 'x');
+    await harness.app.runAction('acceptEditorSuggestion', {});
     harness.element('event-status').value = 'draft';
     await harness.app.saveEvent();
     assert.ok(harness.toasts.includes('Event erstellt!'), harness.toasts.join(' | '));
@@ -290,10 +309,28 @@ test('the kept draft of the editor contains the applied patch', async () => {
         options: { timers: true }
     });
     await send(harness, 'x');
+    await harness.app.runAction('acceptEditorSuggestion', {});
     await harness.advance(800);
     const kept = JSON.parse(harness.localStorage.getItem('dems_event_draft_new'));
     assert.equal(kept.draft.title, 'KI-Titel');
     assert.equal(String(kept.draft.maxParticipants), '20');
+});
+
+test('an edit while the model is running or after the review invalidates the response', async () => {
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const harness = await openEditor({ routes: { [DRAFT_URL]: () => gate.then(() => ({ patch: { title: 'Alt' } })) } });
+    const pending = send(harness, 'Entwurf');
+    await settle();
+    harness.element('event-title').value = 'Neu';
+    release();
+    await pending;
+    assert.match(message(harness, 2).innerHTML, /geändert/);
+    assert.equal(harness.element('event-title').value, 'Neu');
+    await send(harness, 'Anderer Entwurf');
+    harness.element('event-title').value = 'Manuell';
+    await harness.app.runAction('acceptEditorSuggestion', {});
+    assert.equal(harness.element('event-title').value, 'Manuell');
 });
 
 test('opening another event starts a fresh conversation', async () => {

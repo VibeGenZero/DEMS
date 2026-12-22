@@ -1,0 +1,11 @@
+{
+  "id": "surface-demo",
+  "name": "Spielideen",
+  "version": "1.0.0",
+  "sdk": 1.4,
+  "author": "DEMS",
+  "description": "Beispiel für Startseite, Profil, Menü und MiniPage.",
+  "server": "server.js",
+  "client": "client.js",
+  "permissions": ["ui:extend", "site:publish", "notifications:send", "actions:register"]
+}

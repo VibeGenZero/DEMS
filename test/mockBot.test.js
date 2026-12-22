@@ -153,6 +153,24 @@ test('announcements are refreshed only when the event has stored messages', asyn
     assert.equal(await bot.refreshEventAnnouncements('does-not-exist'), false);
 });
 
+test('private events use a neutral announcement in mock mode and cannot send guest, offer or check-in DMs', async () => {
+    const event = { id: 'hidden-test', title: 'Secret event', status: 'active', visibility: 'private',
+        startDate: new Date(Date.now() - 60000).toISOString(), checkinEnabled: true, checkinCode: '123456',
+        announcements: [{ channelId: CHANNEL_ID.ANNOUNCEMENTS, messageId: '123', intro: 'Secret intro' }] };
+    await setDoc(doc(db, 'events', event.id), event);
+    await setDoc(doc(db, 'registrations', 'hidden-checkin'), { eventId: event.id, userId: 'reader', status: 'accepted' });
+    await setDoc(doc(db, 'registrations', 'hidden-offer'), { eventId: event.id, userId: 'next', status: 'offered',
+        offer: { expiresAt: new Date(Date.now() + 3600000).toISOString() } });
+    const output = await captureLogs(async () => {
+        assert.equal(await bot.refreshEventAnnouncements(event.id), true);
+        assert.equal(await bot.sendGuestInvitation('reader', { displayName: 'Host' }, event, 'hidden-checkin'), false);
+        assert.equal(await bot.sendCheckinInvitations(event.id), 0);
+        assert.equal(await bot.sendWaitlistOffer('hidden-offer'), false);
+    });
+    assert.match(output, /nicht mehr verfügbar/);
+    assert.doesNotMatch(output, /Secret|reader|event_register|next/);
+});
+
 test('deleted Discord messages count as gone', () => {
     assert.equal(bot.isGoneDiscordError({ code: 10008 }), true);
     assert.equal(bot.isGoneDiscordError({ code: 10003 }), true);

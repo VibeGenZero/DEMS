@@ -3,9 +3,9 @@ id: deployment
 title: Deployment — VPS with Docker (Hostinger + Traefik example)
 type: ops
 tags: [deployment, vps, hostinger, traefik, https, docker-hub, production]
-sources: [compose.yaml, compose.build.yaml, Dockerfile, server.js, public/js/pages/discord-guide.js]
+sources: [package.json, updates.json, scripts/release.js, compose.yaml, compose.build.yaml, Dockerfile, server.js, public/js/pages/discord-guide.js, utils/backups.js, utils/backupArchive.js, utils/backupRehearsal.js, test/backup.contract.js, docs/releases/4.0.0-news.de.json, docs/releases/4.0.0-betrieb.de.md]
 depends_on: [docker, configuration]
-see_also: [security, known-issues]
+see_also: [security, known-issues, dems-4]
 ---
 # Deployment — VPS with Docker (Hostinger + Traefik example)
 
@@ -142,3 +142,28 @@ Ordering note: `test/updatesData.test.js` orders the history like SemVer: a rele
 | Traefik 404 | labels not applied / host not resolving | check labels, DNS, `docker ps` networks |
 | wrong client IPs in rate limits (everybody shares one limit) | more than one proxy hop, or a proxy on a public address (some platforms) | set `TRUST_PROXY` (hop count or proxy addresses, [configuration](configuration.md)); the default trusts one proxy on a loopback or private address |
 | proxy on another machine gets no connection | `compose.yaml` publishes the port on `127.0.0.1` only | `DEMS_BIND=0.0.0.0` in `.env` (then keep the port closed to everybody but the proxy) |
+
+## Private recovery
+
+Use System → Sicherungen. Manual copies and schedule changes require the reset password. The daily scheduler is off initially. It uses UTC, catches up once after the chosen time and retains 2–30 copies, plus a pending recovery and the most recent rollback copy. A single process admits one operation at a time. Failed runs never rotate a working copy.
+
+After an index or restore transaction fails, the service reads the private index again. It removes the failed attempt's new archive and newly installed images only if the new copy is absent from the index. If the database cannot confirm the outcome, the files remain available for recovery.
+
+For either database the new logical archive is a gzip-compressed JSON snapshot in `data/backups` (mock mode uses a sibling of the mock database ending in `.backups`). The directory and files are owner-only. One SQL statement reads the document set. Images stored in documents travel with the snapshot. Banner files are immutable, validated and copied for the referenced names. A missing referenced file fails the run. The server persists the compressed file digest, source store, version, counts and creation time in its private index. Each copy is read back before rotation. The in-memory limit is 192 MiB for both compressed and uncompressed bytes. Larger installations should use the database and volume backups above.
+
+Treat the recovery folder as secret. It can contain configuration credentials and personal information. Protect the volume, apply an appropriate retention period and back up the database, volume and any separately installed plugin code off-host. Database loss also loses the stored recovery index. Keep the existing independent operator backups for that case. No archive is available by HTTP. A restore keeps the current recovery policy and maintenance switches. It clears live sessions, push devices and pending push deliveries. These collections are excluded from snapshots.
+
+1. Choose a copy and run **Isoliert prüfen**. The server checks its digest, format, migrations and images and restores a copy into an isolated SQLite worker with a private temporary directory. This does not change application records.
+2. Disable logins and registrations in Wartungsmodus. Confirm the selected copy and enter the reset password. Until the restart, **Vormerkung aufheben** cancels the request.
+3. Restart DEMS with the same volumes. The server checks the maintenance flags and exact selection again. It verifies both the selected snapshot and a new rollback snapshot, installs missing immutable images and atomically restores documents. It consumes the request once. Incompatible, corrupt, incomplete or unwritable data leaves the previous application records active.
+4. Sign in as an administrator. Check the last result, events, participants, images, plugin settings, scheduled tasks and outstanding deliveries. Leave maintenance enabled until verification finishes. To undo, select **Rückfallkopie**, verify it and repeat the confirmation and restart. Re-enable logins and registrations when ready.
+
+The contract tests create independent databases and media folders, restore a changed event, its registration and a deleted banner, then restore the rollback copy. They also cover insufficient disk space, a failed transaction, bad file format, overlapping jobs and retention. Run `node --test test/documentStore.sqlite.test.js test/documentStore.postgres.test.js` with `TEST_DATABASE_URL` pointing at a disposable test instance. The failure test compares the actual recovery folder with the private index after a failed transaction, failed index write and rotation. With retention set to two, only the two verified archives should remain. No production recovery is needed for this test.
+
+The 2026-12-22 rehearsal on isolated SQLite and PostgreSQL 18 restored the event, pending registration and banner bytes. Selecting the rollback copy returned the edited title and removed the registration again. Simulated failures preserved the active data and rotation left exactly two verified files in both test stores.
+
+## 4.0.0 release branch
+
+The [4.0 overview](../overview/dems-4.md) maps the member and admin workflows. The branch carries 4.0.0 in both package files and the newest [update entry](../../../updates.json), dated 2026-12-22. The five German items also feed the generated release notes. The dialog shows the three highlights. If the date changes before merge, edit the existing entry and verify the history again.
+
+Review the [operator guide](../../releases/4.0.0-betrieb.de.md), [acceptance report](../../releases/4.0.0-abnahme.de.md) and [PR draft](../../releases/4.0.0-pr.de.md). Run `node scripts/release.js check 4.0.0`, `node scripts/release.js channel 4.0.0` and `node scripts/release.js notes 4.0.0`. The expected channel is `latest`. Only a subsequent eligible `main` build publishes the image, tag and GitHub release in the normal merge workflow.

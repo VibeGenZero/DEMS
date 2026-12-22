@@ -42,6 +42,7 @@ for (const persona of PERSONAS) {
             await navigate(page, 'admin');
             await expect(page.locator('#admin-events-table .data-table tbody tr').first()).toBeVisible();
             // Audit log opens and closes through actions
+            await page.locator('#admin-tools-toggle').click();
             await page.locator('[data-click="loadAuditLog"]').click();
             await expect(page.locator('#audit-log-container')).toBeVisible();
             await page.locator('#audit-log-container [data-click="hide"]').click();
@@ -87,6 +88,9 @@ test('the raid shows the role picker to the raider and stays locked for others',
     await firstWish.click();
     await expect(firstWish).toHaveClass(/selected/);
 
+    // Stop the previous page's requests before manually replacing its cookie jar.
+    // Otherwise an expected 401 can trigger the revocation flow during the next login.
+    await page.goto('/healthz');
     await page.context().clearCookies();
     await loginAs(page, 'member');
     await page.goto('/#event/dev-event-role');
@@ -97,7 +101,7 @@ test('the raid shows the role picker to the raider and stays locked for others',
 test('logging out leads back to the login page', async ({ page }) => {
     const errors = watchErrors(page);
     await loginAs(page, 'member');
-    await openMenu(page);
+    await openMenu(page, 'account');
     await page.locator('#logout-btn').click();
     await expect(page.locator('#login-section')).toBeVisible();
     expect(errors).toEqual([]);

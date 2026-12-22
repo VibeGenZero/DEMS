@@ -40,13 +40,34 @@ afterEach(async () => {
     console.warn = originalWarn;
 });
 
-test('HOOK_NAMES, EVENT_HOOKS and REGISTRATION_HOOKS list the SDK 1.1 hooks', () => {
+test('HOOK_NAMES, EVENT_HOOKS and REGISTRATION_HOOKS list the SDK 1.4 hooks', () => {
     assert.deepEqual(hooks.HOOK_NAMES, [
         'event.created', 'event.published', 'event.updated', 'event.ended',
-        'event.cancelled', 'event.deleted', 'member.deleted', 'registration.checkedIn'
+        'event.cancelled', 'event.deleted', 'member.deleted', 'registration.checkedIn', 'registration.corrected', 'clock.tick'
     ]);
     assert.deepEqual(hooks.EVENT_HOOKS, hooks.HOOK_NAMES.filter(name => name.startsWith('event.')));
-    assert.deepEqual(hooks.REGISTRATION_HOOKS, ['registration.checkedIn']);
+    assert.deepEqual(hooks.REGISTRATION_HOOKS, ['registration.checkedIn', 'registration.corrected']);
+});
+
+test('clock ticks on startup and every five minutes only for switched-on plugins', async t => {
+    const now = Date.parse('2026-02-20T08:30:00Z');
+    t.mock.timers.enable({ apis: ['Date', 'setInterval'], now });
+    const seen = [];
+    let active = true;
+    hooks.setHookGate(() => active);
+    hooks.onHook('alpha', 'clock.tick', payload => seen.push(payload));
+    const stop = require('../plugin-sdk/clock').startClock();
+    await hooks.whenHooksIdle();
+    active = false;
+    t.mock.timers.tick(300000);
+    await hooks.whenHooksIdle();
+    active = true;
+    t.mock.timers.tick(300000);
+    await hooks.whenHooksIdle();
+    stop();
+    t.mock.timers.tick(300000);
+    await hooks.whenHooksIdle();
+    assert.deepEqual(seen, [{ at: new Date(now).toISOString() }, { at: new Date(now + 600000).toISOString() }]);
 });
 
 test('onHook and emitHook throw on an unknown hook name', () => {

@@ -2,12 +2,16 @@ const crypto = require('crypto');
 const express = require('express');
 const router = express.Router();
 const { getLoginBlockReason } = require('../middleware/maintenance');
+const { sessionReference, setBrowserMarker } = require('../utils/sessionStore');
 const { startUserSession } = require('../middleware/auth');
 const { saveUserProfile } = require('../utils/userProfile');
+const { loadDashboardSettings, dashboardRegistry } = require('../utils/dashboardPreferences');
 const { debugLog } = require('../utils/debugLog');
 const { DISCORD_API, discordFetch } = require('../utils/discordFetch');
 const { privacyStateOf } = require('../middleware/privacy');
 const { isDemsAdmin, isGuildAdministrator } = require('../utils/adminAccess');
+const { canOrganizeEvents } = require('../utils/management');
+const { getEffectivePermissions } = require('../utils/permissions');
 const { reportServiceResult } = require('../utils/serviceStatus');
 
 /**
@@ -167,20 +171,36 @@ router.get('/discord/callback', async (req, res) => {
 /**
  * GET /auth/me — Get current user
  */
-router.get('/me', async (req, res) => {
+router.get('/session', (req, res) => {
     try {
+        res.set('Cache-Control', 'private, no-store');
+        const user = req.session?.user;
+        res.json(user ? { active: true, reference: sessionReference(user.id, req.sessionID) } : { active: false });
+    } catch {
+        res.status(500).json({ error: 'Der Sitzungsstatus konnte nicht geprüft werden.' });
+    }
+});
+
+router.get('/me', async (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    try {
+        setBrowserMarker(req, res);
         if (!req.session || !req.session.user) {
             return res.status(200).json(null);
         }
         // Consent to the privacy policy (#138): the SPA shows only the dialog while required
         const privacy = await privacyStateOf(req);
+        const permissions = await getEffectivePermissions(req.session.user);
+        const [dashboard, canOrganize] = await Promise.all([
+            loadDashboardSettings(req.session.user.id, dashboardRegistry(req.session.user)), canOrganizeEvents(req.session.user, permissions)
+        ]);
         const { privacyAcceptedVersion, ...user } = req.session.user;
         void privacyAcceptedVersion;
         // Clear isNewUser flag after first read so it only shows once
         if (req.session.user.isNewUser) {
             req.session.user.isNewUser = false;
         }
-        res.json({ ...user, privacyRequired: privacy.required, privacyVersion: privacy.version });
+        res.json({ ...user, ...dashboard, permissions, canOrganize, sessionRef: sessionReference(user.id, req.sessionID), privacyRequired: privacy.required, privacyVersion: privacy.version });
     } catch (err) {
         console.error('Auth me error:', err);
         res.status(500).json({ error: 'Anmeldestatus konnte nicht geladen werden.' });
@@ -198,6 +218,9 @@ router.post('/logout', (req, res) => {
             console.error('Logout error:', err);
             return res.status(500).json({ error: 'Abmelden fehlgeschlagen.' });
         }
+        res.clearCookie('dems-browser');
+        res.clearCookie('connect.sid');
+        res.clearCookie('XSRF-TOKEN');
         res.json({ success: true });
     });
 });

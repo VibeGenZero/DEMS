@@ -23,9 +23,20 @@
   --discord-button-success: #248046;
   --discord-button-danger: #da373c;
 
+  /* Event posters without an image or explicit colour */
+  --banner-violet: linear-gradient(135deg, #6d28d9 0%, #8b5cf6 100%);
+  --banner-blue: linear-gradient(135deg, #1e40af 0%, #3b82f6 100%);
+  --banner-green: linear-gradient(135deg, #065f46 0%, #10b981 100%);
+  --banner-amber: linear-gradient(135deg, #92400e 0%, #f59e0b 100%);
+  --banner-rose: linear-gradient(135deg, #9d174d 0%, #ec4899 100%);
+
   /* Typography */
-  --font-body: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-inter: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-body: var(--font-inter);
   --font-logo: 'Space Grotesk', var(--font-body);
+  --font-icons: bootstrap-icons;
+  --page-title-size: clamp(var(--font-size-2xl), 3vw, var(--font-size-3xl));
+  --font-site-serif: ui-serif, Georgia, serif;
   --font-size-xs: 0.75rem;
   --font-size-sm: 0.875rem;
   --font-size-md: 1rem;
@@ -47,15 +58,27 @@
   --space-48: 3rem;
   --space-64: 4rem;
 
-  /* Radius */
-  --radius-sm: 8px;
-  --radius: 12px;
-  --radius-lg: 16px;
+  /* Keyboard outline: the accent text contrasts with surfaces in both schemes. */
+  --focus-width: 2px;
+  --focus-offset: 2px;
+
+  /* Explicit MiniPage choices use the base values even when a plugin changes the app's radius. */
+  --radius-base-sm: 8px;
+  --radius-base: 12px;
+  --radius-base-lg: 16px;
+  --radius-sm: var(--radius-base-sm);
+  --radius: var(--radius-base);
+  --radius-lg: var(--radius-base-lg);
   --radius-pill: 999px;
 
   /* Height of the fixed navbar: the start value of the desktop navbar; syncNavbarHeight()
-     (core/tab-glider.js) sets the measured height on <html>, because the navbar wraps on medium screens */
+     (core/tab-glider.js) adjusts it for density, type and safe areas */
   --navbar-height: calc(var(--space-64) + var(--space-16));
+  --sidebar-width: 15rem;
+  --sidebar-icon-width: 4.5rem;
+  --mobile-nav-height: 0px;
+  --mobile-action-height: 0px;
+  --keyboard-height: 0px;
 
   /* Layers, aligned with Bootstrap's z-index scale */
   --z-dropdown: 1000;
@@ -72,6 +95,35 @@
   --duration-slow: 600ms;
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
   --transition: all var(--duration-base) var(--ease-standard);
+  --motion-lift: translateY(-2px);
+  --motion-nudge: translateY(-1px);
+  --motion-translate: 0 -2px;
+}
+
+/* Also scoped to a subtree for the two samples in the styleguide. */
+:root,
+[data-density="comfortable"] {
+  --density-panel-padding: var(--space-16);
+  --density-row-padding: var(--space-12);
+  --density-line-height: 1.5;
+  --density-control-height: 2.5rem;
+  --density-control-padding: var(--space-16);
+  --density-field-padding: 0.7rem;
+}
+
+[data-density="compact"] {
+  --density-panel-padding: var(--space-12);
+  --density-row-padding: var(--space-8);
+  --density-line-height: 1.35;
+}
+
+/* Preserve control sizes on small screens and touch devices. */
+@media (min-width: 768px) and (pointer: fine) {
+  [data-density="compact"] {
+    --density-control-height: 2.25rem;
+    --density-control-padding: var(--space-12);
+    --density-field-padding: var(--space-8);
+  }
 }
 
 /* While the scheme switches, every transition finishes at once (core/theme.js) */
@@ -79,6 +131,22 @@
   --duration-fast: 0s;
   --duration-base: 0s;
   --duration-slow: 0s;
+}
+
+:root[data-motion="reduce"] {
+  --transition: none;
+  --motion-lift: none;
+  --motion-nudge: none;
+  --motion-translate: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --transition: none;
+    --motion-lift: none;
+    --motion-nudge: none;
+    --motion-translate: none;
+  }
 }
 
 /* ─── Dark scheme (default) ─── */

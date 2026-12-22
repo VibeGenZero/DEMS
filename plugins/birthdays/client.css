@@ -1,0 +1,48 @@
+.birthday-page,
+.bd-panel,
+.birthday-page .bd-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-16);
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.bd-panel {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    flex: 1 1 24rem;
+    padding: var(--density-panel-padding);
+}
+.birthday-page .bd-actions {
+    align-items: center;
+    gap: var(--space-8);
+}
+.birthday-page #bd-calendar .bd-actions {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    text-align: center;
+}
+.birthday-page :is(h2, h3, p, ul) {
+    margin: 0;
+}
+.bd-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    gap: var(--space-16);
+}
+@media (max-width: 319px) {
+    .bd-fields {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+.birthday-page .bd-list {
+    list-style: none;
+    padding: 0;
+}
+.birthday-page .bd-list li {
+    padding-block: var(--space-8);
+    border-bottom: 1px solid var(--border-subtle);
+}
+#bd-error:empty {
+    display: none;
+}

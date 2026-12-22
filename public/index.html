@@ -3,28 +3,22 @@
 
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
   <title>DEMS — Event Management</title>
   <meta name="description" content="Dein Event-Management-System">
 
   <!-- Colour scheme before the first paint (light, dark or system; core/theme.js) -->
   <script src="/theme-boot.js"></script>
+  <link rel="manifest" href="/manifest.webmanifest">
 
   <!-- All libraries and fonts are served from /vendor (pinned versions, no CDN) -->
 
   <!-- Fonts: Inter + Space Grotesk (Local) -->
   <link rel="stylesheet" href="/vendor/fonts/fonts.css">
 
-  <!-- FontAwesome 6.0.0 for EasyMDE (Local) -->
-  <link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css">
-
   <!-- Bootstrap 5.3.2 + Bootstrap Icons 1.11.2 (Local) -->
   <link href="/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
   <link href="/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-
-  <!-- EasyMDE (Local) -->
-  <link rel="stylesheet" href="/vendor/easymde/easymde.min.css">
-  <script src="/vendor/easymde/easymde.min.js"></script>
 
   <!-- Flatpickr (Local) -->
   <link rel="stylesheet" href="/vendor/flatpickr/flatpickr.min.css">
@@ -37,15 +31,22 @@
   <script src="/vendor/dompurify/purify.min.js"></script>
 
   <!-- DEMS styles: tokens -> components -> page styles (the order matters) -->
-  <link rel="stylesheet" href="/css/tokens.css?v=3">
-  <link rel="stylesheet" href="/css/components.css?v=3">
-  <link rel="stylesheet" href="/css/style.css?v=3">
+  <link rel="stylesheet" href="/css/tokens.css?v=4">
+  <link rel="stylesheet" href="/css/components.css?v=4">
+  <link rel="stylesheet" href="/css/style.css?v=4">
+  <link rel="stylesheet" href="/css/site.css?v=5">
+  <link rel="stylesheet" href="/css/offline.css">
   <link rel="stylesheet" href="/theme.css" id="custom-theme">
   <script src="/design-boot.js"></script>
   <link rel="icon" type="image/svg+xml" href="/logo.svg">
 </head>
 
 <body>
+  <dialog class="offline-panel" id="community-app-dialog" aria-labelledby="community-app-heading">
+    <h2 id="community-app-heading">Meine Termine · Offline</h2>
+    <p>Nur zum Lesen. Anmeldungen und Check-in sind wieder möglich, sobald du online bist.</p>
+    <div id="community-app-list"></div>
+  </dialog>
 
   <!-- ═══════════════════════════════════════════ -->
   <!-- LOADING SCREEN                              -->
@@ -62,62 +63,143 @@
   <div class="is-hidden" id="app">
 
     <!-- NAVBAR -->
-    <nav class="navbar navbar-expand-lg fixed-top" id="main-navbar">
+    <nav class="navbar navbar-expand-lg fixed-top" id="main-navbar" aria-label="Hauptnavigation">
       <div class="container">
         <a class="navbar-brand brand-text" href="#events">
           <i class="bi bi-moon-stars-fill me-2"></i><span id="nav-brand-name">DEMS</span>
         </a>
-        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navContent">
+        <div class="navbar-tools">
+          <button type="button" class="btn btn-ghost btn-icon is-hidden" id="nav-search" data-click="openCommands"
+            title="Schnellsuche (Strg oder Cmd + K)" aria-label="Schnellsuche" aria-keyshortcuts="Control+k Meta+k" aria-haspopup="dialog">
+            <i class="bi bi-search" aria-hidden="true"></i>
+          </button>
+          <a class="btn btn-ghost btn-icon is-hidden" id="nav-inbox" href="#inbox" title="Posteingang" aria-label="Posteingang">
+            <i class="bi bi-bell" aria-hidden="true"></i>
+            <span class="badge rounded-pill text-bg-danger is-hidden" id="inbox-count" aria-hidden="true"></span>
+          </a>
+        </div>
+        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navContent" aria-controls="navContent" aria-expanded="false" aria-label="Menü">
           <span class="navbar-toggler-icon"></span>
         </button>
         <div class="collapse navbar-collapse" id="navContent">
-          <ul class="navbar-nav me-auto">
+          <ul class="navbar-nav me-auto" id="navigation-list">
+            <li class="sidebar-heading">
+              <span>Übersicht</span>
+              <button type="button" class="btn btn-ghost btn-icon" data-click="toggleSidebar" id="sidebar-toggle" aria-label="Seitenleiste einklappen" aria-controls="navigation-list" aria-expanded="true">
+                <i class="bi bi-chevron-double-left" aria-hidden="true"></i>
+              </button>
+            </li>
+            <li class="nav-item is-hidden" id="nav-home">
+              <a class="nav-link" href="#home" data-section="home-section">
+                <i class="bi bi-house-door" aria-hidden="true"></i>Start
+              </a>
+            </li>
             <li class="nav-item is-hidden" id="nav-events">
               <a class="nav-link" href="#events" data-section="events-section">
-                <i class="bi bi-calendar-event me-1"></i>Events
+                <i class="bi bi-calendar-event"></i>Events
               </a>
             </li>
             <li class="nav-item is-hidden" id="nav-polls">
               <a class="nav-link" href="#polls" data-section="polls-section">
-                <i class="bi bi-ui-checks-grid me-1"></i>Abstimmungen
-                <span class="badge rounded-pill text-bg-danger ms-1 is-hidden" id="nav-polls-badge"></span>
+                <i class="bi bi-ui-checks-grid"></i>Abstimmungen
+                <span class="badge rounded-pill text-bg-danger is-hidden" id="nav-polls-badge"></span>
               </a>
             </li>
-            <li class="nav-item is-hidden" id="nav-profile">
-              <a class="nav-link" href="#profile" data-section="profile-section">
-                <i class="bi bi-person me-1"></i>Mein Profil
-              </a>
-            </li>
-            <li class="nav-item is-hidden" id="nav-admin">
-              <a class="nav-link" href="#admin" data-section="admin-section">
-                <i class="bi bi-gear me-1"></i>Admin
-              </a>
-            </li>
-            <li class="nav-item is-hidden" id="nav-debug">
-              <a class="nav-link" href="#debug" data-section="debug-section">
-                <i class="bi bi-bug me-1"></i>Styling Guide
-              </a>
-            </li>
-            <li class="nav-item">
-              <a class="nav-link" href="#info" data-section="info-section">
-                <i class="bi bi-info-circle me-1"></i>Info<span class="nav-dot is-hidden" id="nav-info-badge"><span class="visually-hidden">Neuigkeiten ungelesen</span></span>
-              </a>
+            <li class="nav-item dropdown" id="nav-more">
+              <button type="button" class="nav-link" id="nav-more-toggle" aria-expanded="false"
+                aria-controls="nav-more-menu" data-bs-toggle="dropdown">
+                Mehr<span class="badge rounded-pill text-bg-danger is-hidden" id="nav-plugins-badge"></span>
+                <span class="nav-dot is-hidden" id="nav-more-notice"><span class="visually-hidden">Neuigkeiten ungelesen</span></span>
+                <i class="bi bi-chevron-down nav-chevron" aria-hidden="true"></i>
+              </button>
+              <ul class="dropdown-menu nav-menu" id="nav-more-menu" aria-labelledby="nav-more-toggle">
+                <li id="nav-destinations">
+                  <ul class="list-unstyled mb-0">
+                    <li class="nav-item is-hidden" id="nav-admin">
+                      <span class="nav-group-title">Verwaltung</span>
+                      <a class="nav-link dropdown-item" href="#admin" data-section="admin-section">
+                        <i class="bi bi-gear" aria-hidden="true"></i>Admin
+                      </a>
+                    </li>
+                    <li class="nav-item is-hidden" id="nav-website">
+                      <a class="nav-link dropdown-item" href="#website/editor" data-section="website-section">
+                        <i class="bi bi-window" aria-hidden="true"></i>Website
+                      </a>
+                    </li>
+                    <li class="nav-item is-hidden" id="nav-community">
+                      <span class="nav-group-title">Community</span>
+                      <a class="nav-link dropdown-item" href="#community" data-section="community-section">
+                        <i class="bi bi-newspaper" aria-hidden="true"></i>Community-Beiträge
+                      </a>
+                    </li>
+                    <li class="nav-item is-hidden" id="nav-directory">
+                      <a class="nav-link dropdown-item" href="#directory" data-section="directory-section">
+                        <i class="bi bi-people" aria-hidden="true"></i>Mitgliederverzeichnis
+                      </a>
+                    </li>
+                    <li class="nav-item is-hidden" id="nav-groups">
+                      <a class="nav-link dropdown-item" href="#groups" data-section="groups-section">
+                        <i class="bi bi-collection" aria-hidden="true"></i>Meine Gruppen
+                      </a>
+                    </li>
+                    <li class="nav-group-title" id="nav-help-heading">Hilfe und Info</li>
+                    <li class="nav-item is-hidden" id="nav-debug">
+                      <a class="nav-link dropdown-item" href="#debug" data-section="debug-section">
+                        <i class="bi bi-bug" aria-hidden="true"></i>Styling Guide
+                      </a>
+                    </li>
+                    <li class="nav-item" id="nav-info">
+                      <a class="nav-link dropdown-item" href="#info" data-section="info-section">
+                        <i class="bi bi-info-circle" aria-hidden="true"></i>Info<span class="nav-dot is-hidden" id="nav-info-badge"><span class="visually-hidden">Neuigkeiten ungelesen</span></span>
+                      </a>
+                    </li>
+                  </ul>
+                </li>
+              </ul>
             </li>
             <!-- Underline of the active link; glides between the links (core/tab-glider.js) -->
             <li class="nav-marker is-hidden" id="nav-marker" aria-hidden="true"></li>
           </ul>
-          <div class="d-flex align-items-center" id="auth-area">
-            <!-- Logged in -->
-            <div id="user-info" class="align-items-center gap-2 is-hidden">
-              <span id="user-avatar" class="d-flex"></span>
-              <span id="user-name" class="fw-medium"></span>
-              <button type="button" class="btn btn-sm btn-outline-light ms-2" id="logout-btn" data-click="logout" aria-label="Abmelden">
-                <i class="bi bi-box-arrow-right"></i>
+          <div id="auth-area">
+            <div id="user-info" class="dropdown is-hidden">
+              <button type="button" id="nav-account-toggle" class="btn btn-ghost" data-bs-toggle="dropdown"
+                aria-controls="nav-account-menu" aria-expanded="false">
+                <span class="visually-hidden">Konto von </span>
+                <span id="user-avatar" aria-hidden="true"></span>
+                <span id="user-name"></span>
+                <i class="bi bi-chevron-down nav-chevron" aria-hidden="true"></i>
               </button>
+              <ul class="dropdown-menu dropdown-menu-end nav-menu" id="nav-account-menu" aria-labelledby="nav-account-toggle">
+                <li class="nav-item is-hidden" id="nav-profile">
+                  <a class="nav-link dropdown-item" href="#profile" data-section="profile-section">
+                    <i class="bi bi-person" aria-hidden="true"></i>Mein Profil
+                  </a>
+                </li>
+                <li>
+                  <button type="button" class="dropdown-item" id="logout-btn" data-click="logout">
+                    <i class="bi bi-box-arrow-right" aria-hidden="true"></i>Abmelden
+                  </button>
+                </li>
+              </ul>
             </div>
           </div>
         </div>
       </div>
+    </nav>
+
+    <nav id="mobile-navigation" aria-label="Mobilnavigation">
+      <a href="#home" data-click="followMobileLink" data-mobile-section="home-section">
+        <i class="bi bi-house" aria-hidden="true"></i>Start
+      </a>
+      <a href="#events" data-click="followMobileLink" data-mobile-section="events-section">
+        <i class="bi bi-calendar-event" aria-hidden="true"></i>Events
+      </a>
+      <button type="button" data-click="mobileEventSearch" aria-controls="events-search">
+        <i class="bi bi-search" aria-hidden="true"></i>Suche
+      </button>
+      <button type="button" data-click="openMobileMenu" data-mobile-section="more" aria-controls="mobileMenuModal" aria-haspopup="dialog">
+        <i class="bi bi-three-dots" aria-hidden="true"></i>Mehr
+      </button>
     </nav>
 
     <!-- ERROR BANNER -->
@@ -212,7 +294,7 @@
             <div class="setup-fields" id="setup-server-fields" data-change="setupPermissionChanged"></div>
             <div class="rights-panel mt-3" id="setup-permissions" data-permission-panel="setup"></div>
             <div class="setup-actions">
-              <button type="button" class="btn btn-secondary" data-click="setupBack" data-setup-step="discord">Zurück</button>
+              <button type="button" class="btn btn-back" data-click="setupBack" data-setup-step="discord"><i class="bi bi-arrow-left" aria-hidden="true"></i>Zurück</button>
               <button type="button" class="btn btn-primary" data-click="submitSetupServer">Weiter</button>
             </div>
           </div>
@@ -222,7 +304,7 @@
             <p class="text-secondary">Das Admin-Reset-Passwort schützt den System-Reset, das Beenden des Panik-Modus und das Ändern der Systemeinstellungen. Bewahre es sicher auf; Discord-Admins allein können diese Aktionen dann nicht auslösen.</p>
             <div class="setup-fields" id="setup-security-fields"></div>
             <div class="setup-actions">
-              <button type="button" class="btn btn-secondary" data-click="setupBack" data-setup-step="server">Zurück</button>
+              <button type="button" class="btn btn-back" data-click="setupBack" data-setup-step="server"><i class="bi bi-arrow-left" aria-hidden="true"></i>Zurück</button>
               <button type="button" class="btn btn-primary" data-click="submitSetupSecurity">Weiter</button>
             </div>
           </div>
@@ -238,7 +320,7 @@
               <span class="ms-2" id="setup-ai-test-result" role="status"></span>
             </div>
             <div class="setup-actions">
-              <button type="button" class="btn btn-secondary" data-click="setupBack" data-setup-step="security">Zurück</button>
+              <button type="button" class="btn btn-back" data-click="setupBack" data-setup-step="security"><i class="bi bi-arrow-left" aria-hidden="true"></i>Zurück</button>
               <button type="button" class="btn btn-ghost" data-click="skipSetupAi">Überspringen</button>
               <button type="button" class="btn btn-primary" data-click="submitSetupAi">Weiter</button>
             </div>
@@ -252,7 +334,7 @@
             <p class="setup-hint">Vorschau</p>
             <div class="setup-privacy-preview rendered-markdown" id="setup-privacy-preview"></div>
             <div class="setup-actions">
-              <button type="button" class="btn btn-secondary" data-click="setupBack" data-setup-step="ai">Zurück</button>
+              <button type="button" class="btn btn-back" data-click="setupBack" data-setup-step="ai"><i class="bi bi-arrow-left" aria-hidden="true"></i>Zurück</button>
               <button type="button" class="btn btn-primary" id="setup-complete-submit" data-click="completeSetup">
                 <i class="bi bi-check2-circle me-2" aria-hidden="true"></i>Einrichtung abschließen
               </button>
@@ -276,7 +358,7 @@
     <!-- ── LOGIN SECTION ── -->
     <section id="login-section" class="app-section is-hidden">
       <div class="container">
-        <div class="row justify-content-center align-items-center min-vh-100">
+        <div class="row login-entry justify-content-center align-items-center min-vh-100">
           <div class="col-md-6 text-center">
             <div class="login-card glass-card p-5">
               <div class="login-server-icon" id="login-server-icon"><span class="avatar avatar-xl avatar-initials" title="DEMS">D</span></div>
@@ -310,38 +392,111 @@
               </div>
             </div>
           </div>
+          <aside id="login-minipage" class="col-lg-6 order-lg-first minipage is-hidden" aria-label="Willkommen"></aside>
         </div>
+      </div>
+    </section>
+
+    <section id="inbox-section" class="app-section is-hidden" aria-labelledby="inbox-title">
+      <div class="container section-container">
+        <div class="section-header">
+          <h2 tabindex="-1" id="inbox-title"><i class="bi bi-bell me-2" aria-hidden="true"></i>Posteingang</h2>
+        </div>
+        <div class="glass-card card-padded">
+          <div class="inbox-toolbar">
+            <select id="inbox-filter" class="form-select" aria-label="Kategorie" data-change="filterInbox"></select>
+            <button type="button" id="inbox-read" class="btn btn-outline-light" data-click="readInboxPage" aria-describedby="inbox-scope">Alle als gelesen markieren</button>
+          </div>
+          <p class="text-secondary small mt-2" id="inbox-scope">„Alle“ umfasst die aktuell angezeigten Nachrichten.</p>
+          <div id="inbox-list"></div>
+          <button type="button" id="inbox-more" class="btn btn-outline-light is-hidden" data-click="moreInbox">Weitere anzeigen</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── PERSONAL DASHBOARD ── -->
+    <section id="home-section" class="app-section is-hidden" aria-labelledby="home-title">
+      <div class="container section-container">
+        <div class="section-header page-heading">
+          <h2 id="home-title" tabindex="-1"></h2>
+          <div id="home-actions"></div>
+        </div>
+        <div id="home-content"></div>
+      </div>
     </section>
 
     <!-- ── EVENTS SECTION ── -->
     <section id="events-section" class="app-section is-hidden">
       <div class="container section-container">
-        <div class="section-header">
-          <h2><i class="bi bi-calendar-event me-2"></i>Anstehende Events</h2>
-          <p class="text-secondary">Entdecke Events und registriere dich!</p>
+        <aside id="member-minipage" class="minipage glass-card is-hidden" aria-label="Willkommen"></aside>
+        <div class="section-header page-heading">
+          <div>
+            <h2><i class="bi bi-calendar-event me-2" aria-hidden="true"></i>Anstehende Events</h2>
+            <p class="text-secondary">Entdecke Events und registriere dich!</p>
+          </div>
+          <div class="page-actions shortcut-row">
+            <a href="#event-library" class="btn btn-secondary" aria-label="Merkliste und Verlauf">
+              <i class="bi bi-bookmark" aria-hidden="true"></i><span>Merkliste<span class="shortcut-extra"> und Verlauf</span></span>
+            </a>
+            <a href="#event-reports" class="btn btn-secondary">
+              <i class="bi bi-trophy" aria-hidden="true"></i>Rückblicke
+            </a>
+            <a id="events-manage" href="#event-management" class="btn btn-secondary is-hidden" aria-label="Meine Veranstaltungen verwalten">
+              <i class="bi bi-calendar-check" aria-hidden="true"></i>Verwalten
+            </a>
+          </div>
         </div>
 
         <!-- Search and view switch -->
         <div class="events-toolbar">
           <div class="events-search">
             <i class="bi bi-search events-search-icon" aria-hidden="true"></i>
-            <input type="search" class="form-control" id="events-search" placeholder="Events durchsuchen …"
+            <input type="search" class="form-control" id="events-search" placeholder="Events suchen"
               aria-label="Events durchsuchen" data-input="searchEvents">
           </div>
-          <div class="btn-group" role="group" aria-label="Ansicht">
+          <div class="btn-group view-switcher" role="group" aria-label="Ansicht">
             <button type="button" class="btn btn-outline-light btn-sm active" id="view-grid-btn"
-              data-click="switchView" data-view="grid" title="Karten">
+              data-click="switchView" data-view="grid" title="Karten" aria-label="Karten">
               <i class="bi bi-grid-3x3-gap"></i>
             </button>
+            <button type="button" class="btn btn-outline-light btn-sm" id="view-list-btn"
+              data-click="switchView" data-view="list" title="Kompakte Liste" aria-label="Kompakte Liste">
+              <i class="bi bi-list-ul" aria-hidden="true"></i>
+            </button>
             <button type="button" class="btn btn-outline-light btn-sm" id="view-calendar-btn"
-              data-click="switchView" data-view="calendar" title="Kalender">
+              data-click="switchView" data-view="calendar" title="Kalender" aria-label="Kalender">
               <i class="bi bi-calendar3"></i>
             </button>
           </div>
         </div>
 
-        <!-- Category chips with counts (events/list.js); one line, scrolls sideways on phones -->
-        <div class="category-filter-bar" id="category-filter-bar" role="group" aria-label="Kategorien"></div>
+        <div class="event-filters">
+          <details class="event-filter-panel" id="event-filter-panel">
+            <summary aria-label="Filter und gespeicherte Ansichten"><i class="bi bi-sliders" aria-hidden="true"></i>Filter<span class="filter-label">und gespeicherte Ansichten</span>
+              <span class="chip chip-sm chip-accent is-hidden" id="event-filter-count"></span>
+            </summary>
+            <div class="event-filter-fields">
+              <label>Von<input type="date" class="form-control" id="events-from" data-change="searchEvents"></label>
+              <label>Bis<input type="date" class="form-control" id="events-to" data-change="searchEvents"></label>
+              <label><input type="checkbox" class="form-check-input" id="events-free" data-change="searchEvents"> Freie Plätze</label>
+              <label><input type="checkbox" class="form-check-input" id="events-mine" data-change="searchEvents"> Meine Anmeldungen</label>
+              <button type="button" class="btn btn-secondary btn-sm" data-click="resetEventFilters">Filter zurücksetzen</button>
+            </div>
+            <div class="event-filter-fields">
+              <select class="form-select" id="event-filter-saved" data-change="chooseEventFilter" aria-label="Gespeicherte Filter"></select>
+              <input class="form-control" id="event-filter-name" maxlength="60" placeholder="Filtername" aria-label="Filtername">
+              <button type="button" class="btn btn-secondary btn-sm" data-click="saveEventFilter">Speichern</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="event-filter-rename" data-click="renameEventFilter">Umbenennen</button>
+              <button type="button" class="btn btn-outline-danger btn-sm" id="event-filter-delete" data-click="deleteEventFilter">Entfernen</button>
+            </div>
+          </details>
+          <!-- Category chips with counts (events/list.js); one line, scrolls sideways on phones -->
+          <div class="category-filter-bar" id="category-filter-bar" role="group" aria-label="Kategorien"></div>
+        </div>
+        <div id="events-live-notice" class="text-warning" role="status"></div>
+        <p id="event-filter-limit" class="text-warning is-hidden" role="status">Die Ergebnisse sind unvollständig.
+          <button type="button" class="btn btn-link btn-sm" data-click="showEventsSection">Erneut laden</button>
+        </p>
         <!-- Cards (events/cards.js) -->
         <div class="event-grid" id="events-grid"></div>
         <div class="is-hidden" id="events-calendar"></div>
@@ -351,15 +506,44 @@
     </section>
 
     <!-- ── EVENT DETAIL SECTION ── -->
-    <section id="event-detail-section" class="app-section is-hidden">
+    <section id="event-reports-section" class="app-section is-hidden" aria-labelledby="event-reports-title">
+      <div class="container section-container">
+        <a class="btn btn-back" href="#events"><i class="bi bi-arrow-left" aria-hidden="true"></i>Zur Eventübersicht</a>
+        <h2 tabindex="-1" class="my-3" id="event-reports-title">Rückblicke</h2>
+        <div id="event-reports-content" class="glass-card card-padded d-grid gap-3"></div>
+      </div>
+    </section>
+
+    <section id="event-library-section" class="app-section is-hidden" aria-labelledby="library-title">
+      <div class="container section-container">
+        <a class="btn btn-back" href="#events"><i class="bi bi-arrow-left" aria-hidden="true"></i>Zur Eventübersicht</a>
+        <h2 tabindex="-1" class="my-3" id="library-title">Merkliste und Verlauf</h2>
+        <div id="library-content" class="d-grid gap-3"></div>
+      </div>
+    </section>
+
+    <section id="event-management-section" class="app-section is-hidden" aria-labelledby="event-management-title">
+      <div class="container section-container">
+        <h2 tabindex="-1" id="event-management-title">Veranstaltungen verwalten</h2>
+        <div id="event-management-content" class="d-grid gap-3 text-break"></div>
+      </div>
+    </section>
+
+    <section id="event-detail-section" class="app-section event-detail-page is-hidden">
 
       <!-- Full-width banner (outside container) -->
       <div id="detail-banner-area" class="event-detail-banner-header"></div>
 
       <div class="container section-container event-page-container">
-        <button class="btn btn-sm btn-outline-light mb-3" data-click="closeEventPage">
-          <i class="bi bi-arrow-left me-1"></i>Zurück zur Übersicht
-        </button>
+        <div class="detail-tools">
+          <button type="button" class="btn btn-back btn-sm" data-click="closeEventPage" aria-label="Zurück zur Übersicht">
+            <i class="bi bi-arrow-left" aria-hidden="true"></i><span>Zurück<span class="detail-tools-extra"> zur Übersicht</span></span>
+          </button>
+          <a id="detail-manage" class="btn btn-sm btn-secondary is-hidden" href="#event-management">Verwalten</a>
+          <button type="button" class="btn btn-sm btn-secondary is-hidden" id="event-share-open" data-click="openEventShare" aria-haspopup="dialog" aria-label="Teilen" title="Teilen">
+            <i class="bi bi-share" aria-hidden="true"></i><span class="detail-share-label">Teilen</span>
+          </button>
+        </div>
         <!-- Areas (D-05): phone head → side → status → main; from 992 px main on the left, side on the right -->
         <div class="event-page">
           <div class="event-page-head" id="detail-head">
@@ -369,6 +553,10 @@
               <span id="detail-status-tag"></span>
             </div>
             <h2 id="detail-title" class="mb-3 fw-bold"></h2>
+            <div id="detail-library-tools" class="page-actions mb-3 is-hidden">
+              <button type="button" id="detail-bookmark" class="btn btn-secondary btn-sm" aria-pressed="false" data-click="toggleEventBookmark">Merken</button>
+              <a id="detail-library" class="btn btn-secondary btn-sm" href="#event-library">Zur Merkliste</a>
+            </div>
             <div id="detail-countdown-area" class="countdown countdown-detail countdown-live mb-3 is-hidden"></div>
           </div>
           <!-- Facts, places and the one action button -->
@@ -385,6 +573,7 @@
                   <div id="sidebar-registration-deadline-row" class="sidebar-detail-row is-hidden"></div>
                   <div id="sidebar-unregister-deadline-row" class="sidebar-detail-row is-hidden"></div>
                   <div id="sidebar-location-row" class="sidebar-detail-row is-hidden"></div>
+                  <div id="sidebar-organizers-row" class="sidebar-detail-row is-hidden"></div>
                   <div id="sidebar-thread-row" class="sidebar-detail-row is-hidden"></div>
                   <div id="sidebar-creator-row" class="sidebar-detail-row is-hidden"></div>
                 </div>
@@ -394,6 +583,7 @@
               <div class="glass-card event-side-card is-hidden" id="sidebar-capacity-panel">
                 <div class="sidebar-section-title">KAPAZITÄT</div>
                 <div id="sidebar-capacity-content"></div>
+                <div id="detail-live-notice" class="text-warning" role="status"></div>
               </div>
 
               <!-- The one action button (D-05): submits its form through the form attribute; on phones a bar at the bottom -->
@@ -411,6 +601,44 @@
                 <button type="button" class="btn w-100 is-hidden" id="sidebar-status-btn" disabled></button>
               </div>
 
+              <!-- Event assistant beside the registration controls, fixed to the action bar on phones -->
+              <div id="event-assistant" class="assistant is-hidden">
+                <button id="assistant-toggle" type="button" class="btn btn-secondary assistant-fab" data-click="toggleAssistant" aria-label="Event-Assistent öffnen" aria-expanded="false" aria-controls="assistant-panel">
+                  <i class="bi bi-chat-dots" aria-hidden="true"></i><span class="d-none d-lg-inline">Event-Assistent</span>
+                </button>
+                <div id="assistant-teaser" class="assistant-teaser is-hidden">
+                  <button type="button" class="btn-close assistant-teaser-close" data-click="closeAssistantTeaser" aria-label="Hinweis schließen"></button>
+                  <strong id="assistant-teaser-name" class="assistant-teaser-name">Event-Assistent</strong>
+                  <span id="assistant-teaser-text"></span>
+                </div>
+                <section id="assistant-panel" class="assistant-panel is-hidden" role="dialog" aria-label="Event-Assistent">
+                  <header class="assistant-head">
+                    <span class="assistant-head-icon" aria-hidden="true"><i class="bi bi-stars"></i></span>
+                    <div class="assistant-head-text">
+                      <strong id="assistant-name">Event-Assistent</strong>
+                      <small id="assistant-event-title" class="assistant-head-event"></small>
+                    </div>
+                    <button type="button" class="btn btn-ghost btn-icon btn-sm assistant-close" data-click="toggleAssistant" aria-label="Event-Assistent schließen">
+                      <i class="bi bi-x-lg" aria-hidden="true"></i>
+                    </button>
+                  </header>
+                  <div id="assistant-messages" class="assistant-messages" aria-live="polite"></div>
+                  <fieldset id="assistant-suggestions" class="assistant-suggestions">
+                    <legend class="visually-hidden">Vorschläge</legend>
+                    <button type="button" class="chip chip-sm" data-click="askSuggestedQuestion" data-question="Wann geht es los?">Wann geht es los?</button>
+                    <button type="button" class="chip chip-sm" data-click="askSuggestedQuestion" data-question="Was sind die Regeln?">Was sind die Regeln?</button>
+                    <button type="button" class="chip chip-sm" data-click="askSuggestedQuestion" data-question="Darf ich mitmachen?">Darf ich mitmachen?</button>
+                  </fieldset>
+                  <form id="assistant-form" class="assistant-form">
+                    <label for="assistant-input" class="visually-hidden">Deine Frage</label>
+                    <input id="assistant-input" type="text" class="form-control assistant-input" maxlength="500" autocomplete="off" placeholder="Frage eingeben …">
+                    <button id="assistant-send" type="button" class="btn btn-primary btn-icon assistant-send" data-click="sendAssistantQuestion" aria-label="Frage senden">
+                      <i class="bi bi-arrow-right" aria-hidden="true"></i>
+                    </button>
+                  </form>
+                  <p class="assistant-note">KI-Antworten können Fehler enthalten. Im Zweifel gilt die Eventbeschreibung.</p>
+                </section>
+              </div>
             </div>
           </div>
           <!-- Own registration, no access, over; check-in box is appended here -->
@@ -505,13 +733,20 @@
           </div>
           <!-- Description, line-up, series, registration details; comments are appended here -->
           <div class="event-page-main" id="detail-main">
+            <nav class="detail-area-links" aria-label="Auf dieser Eventseite">
+              <button type="button" data-click="jumpEventArea" data-target="detail-info" aria-controls="detail-info" class="btn btn-sm btn-ghost">Informationen</button>
+              <button type="button" data-click="jumpEventArea" data-target="detail-participants-section" aria-controls="detail-participants-section" class="btn btn-sm btn-ghost is-hidden" id="detail-link-people">Teilnehmer</button>
+              <button type="button" data-click="jumpEventArea" data-target="comments-section" aria-controls="comments-section" class="btn btn-sm btn-ghost is-hidden" id="detail-link-discussion">Diskussion</button>
+            </nav>
+            <section id="detail-schedule" class="glass-card card-padded mb-3 is-hidden" aria-label="Ablauf"></section>
             <!-- Description -->
-            <div class="glass-card p-4 mb-4">
+            <div class="glass-card p-4 mb-4" id="detail-info" role="region" aria-label="Informationen" tabindex="-1">
               <h6 class="section-label mb-3"><i class="bi bi-text-left me-2"></i>BESCHREIBUNG</h6>
               <div id="detail-description"></div>
             </div>
             <!-- Participants (only shown when logged in) -->
-            <div id="detail-participants-section" class="glass-card p-4 mb-4 is-hidden">
+            <section id="detail-gallery" class="glass-card card-padded mb-3 is-hidden" aria-label="Galerie"></section>
+            <div id="detail-participants-section" class="glass-card p-4 mb-4 is-hidden" role="region" aria-label="Teilnehmer" tabindex="-1">
               <h6 class="section-label mb-3">
                 <i class="bi bi-people me-2"></i><span id="detail-participants-title">TEILNEHMER</span>
               </h6>
@@ -522,6 +757,7 @@
 
             <!-- Series dates (rendered by JS) -->
             <div id="detail-series-section"></div>
+            <section id="detail-similar" class="glass-card card-padded mb-3 is-hidden"></section>
 
             <!-- Registration Form -->
             <div id="detail-register-area">
@@ -568,45 +804,6 @@
           </div>
         </div><!-- /event-page -->
       </div><!-- /container -->
-
-      <!-- Event assistant: chat bubble bottom right (events/assistant.js mounts it for an active event) -->
-      <div id="event-assistant" class="assistant is-hidden">
-        <div id="assistant-teaser" class="assistant-teaser is-hidden">
-          <button type="button" class="btn-close assistant-teaser-close" data-click="closeAssistantTeaser" aria-label="Hinweis schließen"></button>
-          <strong id="assistant-teaser-name" class="assistant-teaser-name">Event-Assistent</strong>
-          <span id="assistant-teaser-text"></span>
-        </div>
-        <button id="assistant-toggle" type="button" class="assistant-fab" data-click="toggleAssistant" aria-label="Event-Assistent öffnen" aria-expanded="false" aria-controls="assistant-panel">
-          <i class="bi bi-chat-dots" aria-hidden="true"></i>
-        </button>
-        <section id="assistant-panel" class="assistant-panel is-hidden" role="dialog" aria-label="Event-Assistent">
-          <header class="assistant-head">
-            <span class="assistant-head-icon" aria-hidden="true"><i class="bi bi-stars"></i></span>
-            <div class="assistant-head-text">
-              <strong id="assistant-name">Event-Assistent</strong>
-              <small id="assistant-event-title" class="assistant-head-event"></small>
-            </div>
-            <button type="button" class="btn btn-ghost btn-icon btn-sm assistant-close" data-click="toggleAssistant" aria-label="Event-Assistent schließen">
-              <i class="bi bi-x-lg" aria-hidden="true"></i>
-            </button>
-          </header>
-          <div id="assistant-messages" class="assistant-messages" aria-live="polite"></div>
-          <fieldset id="assistant-suggestions" class="assistant-suggestions">
-            <legend class="visually-hidden">Vorschläge</legend>
-            <button type="button" class="chip chip-sm" data-click="askSuggestedQuestion" data-question="Wann geht es los?">Wann geht es los?</button>
-            <button type="button" class="chip chip-sm" data-click="askSuggestedQuestion" data-question="Was sind die Regeln?">Was sind die Regeln?</button>
-            <button type="button" class="chip chip-sm" data-click="askSuggestedQuestion" data-question="Darf ich mitmachen?">Darf ich mitmachen?</button>
-          </fieldset>
-          <form id="assistant-form" class="assistant-form">
-            <label for="assistant-input" class="visually-hidden">Deine Frage</label>
-            <input id="assistant-input" type="text" class="form-control assistant-input" maxlength="500" autocomplete="off" placeholder="Frage eingeben …">
-            <button id="assistant-send" type="button" class="btn btn-primary btn-icon assistant-send" data-click="sendAssistantQuestion" aria-label="Frage senden">
-              <i class="bi bi-arrow-right" aria-hidden="true"></i>
-            </button>
-          </form>
-          <p class="assistant-note">KI-Antworten können Fehler enthalten. Im Zweifel gilt die Eventbeschreibung.</p>
-        </section>
-      </div>
     </section>
 
     <!-- ── PROFILE SECTION ── -->
@@ -632,16 +829,62 @@
 
     <section id="poll-detail-section" class="app-section is-hidden">
       <div class="container section-container">
-        <a href="#polls" class="text-secondary small"><i class="bi bi-arrow-left me-1"></i>Zurück zu den Abstimmungen</a>
+        <a class="btn btn-back" href="#polls"><i class="bi bi-arrow-left" aria-hidden="true"></i>Zurück zu den Abstimmungen</a>
         <div id="poll-detail" class="mt-3"></div>
+      </div>
+    </section>
+
+    <section id="community-section" class="app-section is-hidden">
+      <div class="container section-container news-container">
+        <div class="section-header">
+          <h2><i class="bi bi-newspaper me-2" aria-hidden="true"></i>Community</h2>
+        </div>
+        <div id="community-feed"></div>
+      </div>
+    </section>
+
+    <section id="groups-section" class="app-section is-hidden">
+      <div class="container section-container news-container">
+        <div class="section-header">
+          <a class="btn btn-back" href="#profile"><i class="bi bi-arrow-left" aria-hidden="true"></i>Mein Profil</a>
+          <h2 class="mt-3">Meine Gruppen</h2>
+        </div>
+        <div id="groups-root"></div>
+      </div>
+    </section>
+
+    <section id="directory-section" class="app-section is-hidden">
+      <div class="container section-container">
+        <div class="section-header">
+          <a class="btn btn-back" href="#profile"><i class="bi bi-arrow-left" aria-hidden="true"></i>Mein Profil</a>
+          <h2 tabindex="-1" id="directory-title" class="mt-3">Mitgliederverzeichnis</h2>
+          <p>Hier findest du Mitglieder, die ihr Profil freiwillig teilen.</p>
+        </div>
+        <div id="directory-root"></div>
       </div>
     </section>
 
     <section id="profile-section" class="app-section is-hidden">
       <div class="container section-container">
-        <div class="section-header">
-          <h2><i class="bi bi-person me-2"></i>Mein Profil</h2>
+        <div class="section-header page-heading">
+          <div class="profile-heading-row">
+            <h2><i class="bi bi-person me-2" aria-hidden="true"></i>Mein Profil</h2>
+            <button type="button" class="btn btn-secondary btn-sm" id="community-edit" aria-controls="community-editor"
+              aria-expanded="false" data-click="openCommunityEditor" disabled>
+              <i class="bi bi-pencil me-1" aria-hidden="true"></i>Profil bearbeiten
+            </button>
+          </div>
+          <div class="page-actions shortcut-row">
+            <a href="#directory" class="btn btn-secondary" aria-label="Mitgliederverzeichnis">
+              <i class="bi bi-people" aria-hidden="true"></i><span class="shortcut-extra">Mitgliederverzeichnis</span><span class="shortcut-short">Verzeichnis</span>
+            </a>
+            <a href="#groups" class="btn btn-secondary" aria-label="Meine Gruppen">
+              <i class="bi bi-person-badge" aria-hidden="true"></i><span><span class="shortcut-extra">Meine </span>Gruppen</span>
+            </a>
+            <a href="#community" class="btn btn-secondary"><i class="bi bi-newspaper" aria-hidden="true"></i>Community</a>
+          </div>
         </div>
+        <section class="glass-card community-card mb-4 is-hidden" aria-label="Community-Profil bearbeiten" id="community-editor"></section>
 
         <div class="profile-layout">
           <!-- Events: what is coming up, then the history. Rows: pages/profile-view.js -->
@@ -678,11 +921,27 @@
             <ul class="badge-list" id="profile-badges">
               <!-- Rendered dynamically -->
             </ul>
+            <div id="profile-plugin-panels"></div>
           </div>
 
           <!-- Account Settings -->
           <div class="glass-card profile-area-settings profile-panel" id="account-settings-card">
             <h3 class="profile-heading"><i class="bi bi-gear"></i>Einstellungen</h3>
+            <details class="dashboard-options">
+              <summary class="fw-semibold">Startseite anpassen</summary>
+              <fieldset id="dashboard-settings">
+                <label class="fw-semibold mt-3 mb-2" for="dashboard-start">Nach der Anmeldung öffnen</label>
+                <select class="form-select" id="dashboard-start" data-change="setDashboardStart">
+                  <option value="events">Events</option>
+                  <option value="home">Mein Dashboard</option>
+                </select>
+                <p class="small text-muted mt-3 mb-2" id="widget-help">Wähle die sichtbaren Bereiche aus. Ändere die Reihenfolge durch Ziehen oder mit den Pfeilen. Deine Änderungen gelten auf allen Geräten.</p>
+                <span id="dashboard-save-status" class="d-block small fw-semibold mb-2" role="status" aria-atomic="true"></span>
+                <ol class="dashboard-widgets" id="dashboard-widgets" aria-label="Bereiche auf dem Dashboard" aria-describedby="widget-help"></ol>
+                <button id="dashboard-reset" type="button" data-click="resetDashboard" class="btn btn-outline-light btn-sm mt-2">Standard wiederherstellen</button>
+              </fieldset>
+            </details>
+            <hr class="border-secondary">
             <div class="theme-setting">
               <div class="fw-semibold" id="theme-choice-label">Darstellung</div>
               <small class="text-muted d-block">Gilt nur in diesem Browser.</small>
@@ -702,6 +961,36 @@
                   <span class="theme-choice-preview" aria-hidden="true"><span class="theme-choice-half" data-bs-theme="light"><span class="theme-choice-bar"></span><span class="theme-choice-surface"></span></span><span class="theme-choice-half" data-bs-theme="dark"><span class="theme-choice-bar"></span><span class="theme-choice-surface"></span></span></span>
                   <span class="theme-choice-name">System</span>
                 </label>
+              </div>
+              <fieldset class="mt-3">
+                <legend class="fw-semibold fs-6 mb-0">Dichte</legend>
+                <div class="theme-choice density-choice">
+                  <label class="theme-choice-option density-option">
+                    <input class="theme-choice-input" type="radio" name="density-choice" id="density-choice-comfortable" value="comfortable" data-change="setDensityChoice">
+                    Komfort
+                  </label>
+                  <label class="theme-choice-option density-option">
+                    <input class="theme-choice-input" type="radio" name="density-choice" id="density-choice-compact" value="compact" data-change="setDensityChoice">
+                    Kompakt
+                  </label>
+                </div>
+              </fieldset>
+              <div class="density-preview mt-2" id="density-preview">
+                <small class="text-muted">Vorschau</small>
+                <div><i class="bi bi-controller" aria-hidden="true"></i>Spieleabend<span>19 Uhr</span></div>
+                <div><i class="bi bi-headset" aria-hidden="true"></i>Raid<span>21 Uhr</span></div>
+              </div>
+              <label class="fw-semibold mt-3 mb-2" for="motion-choice">Animationen</label>
+              <select class="form-select" id="motion-choice" data-change="setMotionChoice">
+                <option value="system">Systemeinstellung</option>
+                <option value="reduce">Ausschalten</option>
+              </select>
+              <div class="desktop-navigation-setting">
+                <label class="fw-semibold mt-3 mb-2" for="navigation-choice">Desktop-Navigation</label>
+                <select class="form-select" id="navigation-choice" data-change="setNavigationChoice">
+                  <option value="classic">Klassisches Menü</option>
+                  <option value="sidebar">Seitenleiste</option>
+                </select>
               </div>
             </div>
             <hr class="border-secondary">
@@ -749,6 +1038,11 @@
               </div>
             </div>
             <hr class="border-secondary">
+            <details id="delivery-options">
+              <summary class="fw-semibold">Kanäle und Ruhezeiten</summary>
+              <div id="delivery-panel" class="mt-3"></div>
+            </details>
+            <hr class="border-secondary">
             <!-- Calendar subscription (calendar-subscription): public/js/pages/profile-calendar.js fills and toggles it -->
             <div id="calendar-feed-block">
               <div class="fw-semibold">Kalender-Abo</div>
@@ -786,6 +1080,39 @@
               </div>
             </div>
             <hr class="border-secondary">
+            <div id="community-app-options" class="is-hidden">
+              <h4 class="profile-heading">App und Offline-Ansicht</h4>
+              <div class="d-flex flex-wrap gap-2">
+                <button class="btn btn-secondary btn-sm is-hidden mb-2" id="community-app-install" type="button" data-click="installCommunityApp">
+                  <i class="bi bi-download me-1" aria-hidden="true"></i>App installieren
+                </button>
+                <button class="btn btn-secondary btn-sm is-hidden mb-2" id="community-app-update" type="button" data-click="updateCommunityApp">Update vormerken</button>
+              </div>
+              <div class="form-check">
+                <input type="checkbox" class="form-check-input" id="community-app-save" data-change="saveOffline" aria-describedby="community-app-help community-app-status">
+                <label class="form-check-label" for="community-app-save">Eigene Termine offline lesen</label>
+              </div>
+              <p id="community-app-help" class="small text-secondary mb-1">Speichert Titel, Uhrzeit und deinen Anmeldestatus für bis zu sechs Stunden. Wähle dies nur auf einem persönlichen Gerät.</p>
+              <p id="community-app-status" class="small text-secondary" role="status"></p>
+              <div id="browser-push-options" class="is-hidden">
+                <h4 class="profile-heading">Browser-Benachrichtigungen</h4>
+                <p id="browser-push-status" class="small text-secondary mb-2" role="status"></p>
+                <button class="btn btn-secondary btn-sm" type="button" id="browser-push-toggle" data-click="toggleBrowserPush"
+                  aria-describedby="browser-push-status">Push aktivieren</button>
+              </div>
+              <hr class="border-secondary">
+            </div>
+            <div id="device-sessions">
+              <h4 class="profile-heading">Angemeldete Geräte</h4>
+              <p class="text-secondary small">Die Geräteart ist eine Schätzung. Die letzte Aktivität wird in Abständen von zehn Minuten erfasst.</p>
+              <button type="button" class="btn btn-secondary btn-sm" id="sessions-load" data-click="listDevices" aria-controls="sessions-list">
+                <i class="bi bi-laptop me-1" aria-hidden="true"></i>Sitzungen anzeigen
+              </button>
+              <ul id="sessions-list" class="list-unstyled" aria-live="polite"></ul>
+              <button type="button" class="btn btn-outline-danger btn-sm is-hidden" id="sessions-others"
+                data-click="revokeSession" data-reference="others">Alle anderen Geräte abmelden</button>
+            </div>
+            <hr class="border-secondary">
             <div class="d-flex align-items-center justify-content-between gap-3">
               <div>
                 <div class="fw-semibold text-danger">Account löschen</div>
@@ -802,14 +1129,13 @@
         <div class="is-hidden" id="debug-card-wrapper">
           <h5 class="mb-3 mt-4"><i class="bi bi-bug me-2 text-warning"></i>Debug-Informationen</h5>
           <div class="glass-card mb-4">
-            <div class="d-flex align-items-center justify-content-between p-4 cursor-pointer"
-              data-bs-toggle="collapse" data-bs-target="#debug-collapse" aria-expanded="false">
-              <div>
-                <div class="fw-semibold text-warning"><i class="bi bi-bug me-1"></i>Debug Panel</div>
-                <small class="text-muted">Session, User-Daten, Server-Info, Verbose-Logging</small>
-              </div>
-              <i class="bi bi-chevron-down" id="debug-chevron"></i>
-            </div>
+            <button type="button" class="disclosure-toggle panel-toggle"
+              data-bs-toggle="collapse" data-bs-target="#debug-collapse" aria-controls="debug-collapse" aria-expanded="false">
+              <span>
+                <span class="d-block fw-semibold text-warning"><i class="bi bi-bug me-1" aria-hidden="true"></i>Debug-Informationen</span>
+                <small class="text-secondary fw-normal">Sitzung, Benutzerdaten, Server und Protokollierung</small>
+              </span>
+            </button>
             <div class="collapse" id="debug-collapse">
               <div class="p-4 pt-0">
                 <hr class="border-secondary mt-0">
@@ -964,7 +1290,129 @@
       </div>
     </section>
 
+    <!-- MiniPage editor -->
+    <section id="website-section" class="app-section is-hidden" aria-labelledby="site-heading">
+      <div class="container-fluid section-container site-shell">
+        <header class="page-heading">
+          <div>
+            <h2 id="site-heading">Website bearbeiten</h2>
+            <p class="text-secondary mb-0" id="site-status" role="status">Entwurf wird geladen …</p>
+          </div>
+          <div class="page-actions">
+            <button type="button" class="btn btn-ghost" id="site-reload" data-click="siteReload"><i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>Neu laden</button>
+            <button type="button" class="btn btn-secondary" id="site-save" data-click="siteSave" disabled>Entwurf speichern</button>
+            <button type="button" class="btn btn-accent" id="site-publish" data-click="sitePublish" disabled><i class="bi bi-send me-1" aria-hidden="true"></i>Veröffentlichen</button>
+          </div>
+        </header>
+        <p id="site-message" class="site-message" role="alert"></p>
+        <fieldset id="site-workspace" class="is-hidden">
+          <legend class="visually-hidden">MiniPage gestalten</legend>
+          <div class="site-toolbar site-tools">
+            <label class="site-mode">Startseite
+              <select id="site-mode" class="form-select" data-change="siteMode">
+                <option value="classic">Klassisch</option>
+                <option value="public">Öffentlich</option>
+                <option value="members">Nur für Mitglieder</option>
+              </select>
+            </label>
+            <div class="site-actions">
+              <button type="button" class="btn btn-ghost btn-icon" data-click="siteUndo" id="site-undo" title="Rückgängig" aria-label="Rückgängig"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i></button>
+              <button type="button" class="btn btn-ghost btn-icon" data-click="siteRedo" id="site-redo" title="Wiederholen" aria-label="Wiederholen"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i></button>
+              <button type="button" class="btn btn-secondary btn-sm is-hidden" data-click="siteDesignPanel" id="site-design-open" aria-controls="site-design-panel" aria-expanded="false"><i class="bi bi-palette me-1" aria-hidden="true"></i>Design und Vorlagen</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-click="openSiteMedia" id="site-media-open" aria-controls="site-media-panel" aria-expanded="false"><i class="bi bi-images me-1" aria-hidden="true"></i>Medienbibliothek</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-click="siteHistory" id="site-history-open" aria-controls="site-history-panel" aria-expanded="false"><i class="bi bi-clock-history me-1" aria-hidden="true"></i>Versionen</button>
+            </div>
+          </div>
+          <p class="text-secondary" id="site-mode-help"></p>
+          <section class="glass-card site-panel is-hidden mb-3" id="site-design-panel" aria-label="Design und Vorlagen"></section>
+          <div class="glass-card site-panel is-hidden" id="site-history-panel">
+            <h3>Veröffentlichte Versionen</h3>
+            <div id="site-versions" class="site-stack"></div>
+            <button type="button" id="site-withdraw" class="btn btn-danger btn-sm mt-3" data-click="siteWithdraw">Veröffentlichung zurückziehen</button>
+          </div>
+          <section class="glass-card site-panel is-hidden" id="site-media-panel" aria-labelledby="site-media-heading">
+            <div class="site-toolbar">
+              <h3 id="site-media-heading">Medienbibliothek</h3>
+              <button class="btn btn-icon btn-ghost" type="button" data-click="closeSiteMedia" aria-label="Medienbibliothek schließen"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+            </div>
+            <fieldset id="site-media-busy">
+              <legend class="visually-hidden">Bild hochladen oder auswählen</legend>
+              <div class="site-upload">
+                <label>Bild auswählen<input type="file" id="site-media-file" class="form-control" accept="image/png,image/jpeg,image/gif,image/webp"></label>
+                <label>Alternativtext<input type="text" id="site-media-alt" class="form-control" maxlength="300" placeholder="Was zeigt das Bild?"></label>
+                <label>Verwendung<select id="site-media-kind" class="form-select">
+                  <option value="logo">Logo</option><option value="banner">Banner</option>
+                  <option value="gallery">Galeriebild</option><option value="favicon">Favicon</option>
+                </select></label>
+                <label>Freigabe<select class="form-select" id="site-media-visibility">
+                  <option value="private">Nur Redaktion</option><option value="public">Öffentlich per Link</option>
+                </select></label>
+                <button type="button" class="btn btn-accent" data-click="uploadSiteMedia">Hochladen</button>
+              </div>
+              <small class="text-secondary">PNG, JPEG, GIF oder WebP bis 5 MB und 24 Megapixel. Animationen werden als Standbild gespeichert. Öffentliche Bilder sind für alle mit dem Link sichtbar.</small>
+              <div class="site-actions my-3">
+                <input type="search" class="form-control" id="site-media-search" placeholder="Bilder durchsuchen …" data-input="filterSiteMedia" aria-label="Bilder durchsuchen">
+                <button type="button" data-click="refreshSiteMedia" class="btn btn-ghost btn-icon" aria-label="Bilder neu laden"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i></button>
+              </div>
+              <div id="site-media-message" role="status"></div>
+              <div id="site-media-list" class="site-assets"></div>
+            </fieldset>
+          </section>
+          <div class="site-layout">
+            <div class="glass-card site-panel site-stack">
+              <h3>Bausteine</h3>
+              <div class="site-actions">
+                <select id="site-new-type" class="form-select" aria-label="Bausteintyp"></select>
+                <button type="button" class="btn btn-accent btn-icon" data-click="siteAdd" id="site-add" aria-label="Baustein hinzufügen" title="Baustein hinzufügen"><i class="bi bi-plus-lg" aria-hidden="true"></i></button>
+              </div>
+              <ol id="site-blocks" class="site-stack" aria-label="Reihenfolge der Bausteine"></ol>
+            </div>
+            <div class="glass-card site-panel site-stack site-inspector">
+              <h3>Eigenschaften</h3>
+              <div id="site-properties" class="site-stack"></div>
+            </div>
+            <div class="site-canvas">
+              <div class="site-toolbar">
+                <h3>Vorschau</h3>
+                <div class="site-actions" role="group" aria-label="Breite der Vorschau">
+                  <button class="btn btn-ghost btn-icon" type="button" data-click="siteWidth" data-width="phone" aria-pressed="false" aria-label="Handy" title="Handy"><i class="bi bi-phone" aria-hidden="true"></i></button>
+                  <button class="btn btn-ghost btn-icon" type="button" data-click="siteWidth" data-width="tablet" aria-pressed="false" aria-label="Tablet" title="Tablet"><i class="bi bi-tablet" aria-hidden="true"></i></button>
+                  <button class="btn btn-ghost btn-icon" type="button" data-click="siteWidth" data-width="desktop" aria-pressed="false" aria-label="Desktop" title="Desktop"><i class="bi bi-display" aria-hidden="true"></i></button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="site-expand" aria-pressed="false" data-click="siteExpand">Vergrößern</button>
+                </div>
+              </div>
+              <label class="form-check">
+                <input class="form-check-input" type="checkbox" id="site-as-guest" data-change="siteGuest"> Als Gast ansehen
+              </label>
+              <p id="site-scale" class="small text-secondary" role="status"></p>
+              <div id="site-frame">
+                <div id="site-preview" class="minipage" data-width="auto"></div>
+              </div>
+            </div>
+          </div>
+        </fieldset>
+      </div>
+    </section>
+
     <!-- ── ADMIN SECTION ── -->
+    <section id="management-section" class="app-section is-hidden">
+      <div class="container section-container">
+        <div class="section-header">
+          <a id="management-back" class="btn btn-back mb-3 is-hidden" href="#management">
+            <i class="bi bi-arrow-left" aria-hidden="true"></i><span id="management-return">Zur Übersicht</span>
+          </a>
+          <h2><i class="bi bi-grid me-2" aria-hidden="true"></i>Verwaltung</h2>
+        </div>
+        <div class="settings-layout">
+          <nav class="settings-nav" id="management-nav" aria-label="Bereiche der Verwaltung"></nav>
+          <div class="management-panel">
+            <h3 id="management-heading" tabindex="-1"></h3>
+            <div id="management-content"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section id="admin-section" class="app-section is-hidden">
       <div class="container section-container">
         <div class="section-header admin-header">
@@ -987,42 +1435,55 @@
         </div>
 
         <nav class="admin-toolbar" aria-label="Verwaltung">
-          <a class="btn btn-ghost btn-sm" href="#polls">
-            <i class="bi bi-ui-checks-grid me-1"></i>Abstimmungen
+          <a class="btn btn-ghost btn-sm" href="#management">
+            <i class="bi bi-grid" aria-hidden="true"></i>Verwaltung
           </a>
           <a class="btn btn-ghost btn-sm" href="#members">
-            <i class="bi bi-people me-1"></i>Mitglieder
+            <i class="bi bi-people" aria-hidden="true"></i>Mitglieder
           </a>
           <a class="btn btn-ghost btn-sm" href="#insights">
-            <i class="bi bi-graph-up me-1"></i>Auswertungen
-          </a>
-          <a class="btn btn-ghost btn-sm" href="#bot-control">
-            <i class="bi bi-robot me-1"></i>Bot-Zentrale
+            <i class="bi bi-graph-up" aria-hidden="true"></i>Auswertungen
           </a>
           <a class="btn btn-ghost btn-sm" href="#system">
-            <i class="bi bi-sliders me-1"></i>System
+            <i class="bi bi-sliders" aria-hidden="true"></i>System
           </a>
-          <button class="btn btn-ghost btn-sm" data-click="showBotMessagesModal">
-            <i class="bi bi-chat-dots me-1"></i>Bot-Nachrichten
-          </button>
-          <button class="btn btn-ghost btn-sm" data-click="loadAuditLog">
-            <i class="bi bi-journal-text me-1"></i>Audit-Log
-          </button>
-          <div class="dropdown admin-toolbar-danger">
-            <button class="btn btn-danger-soft btn-sm dropdown-toggle" type="button" data-bs-toggle="dropdown">
-              <i class="bi bi-exclamation-triangle-fill me-1"></i>Danger Zone
+          <div class="dropdown">
+            <button type="button" class="btn btn-ghost btn-sm dropdown-toggle disclosure-toggle" id="admin-tools-toggle"
+              data-bs-toggle="dropdown" aria-controls="admin-tools-menu" aria-expanded="false">
+              <i class="bi bi-tools" aria-hidden="true"></i>Werkzeuge
             </button>
-            <ul class="dropdown-menu dropdown-menu-end">
-              <li><a class="dropdown-item" href="#" data-click="showMaintenanceModal">
-                <i class="bi bi-tools me-2"></i>Wartungsmodus
+            <ul class="dropdown-menu" id="admin-tools-menu" aria-labelledby="admin-tools-toggle">
+              <li><a class="dropdown-item" href="#polls">
+                <i class="bi bi-ui-checks-grid me-2" aria-hidden="true"></i>Abstimmungen
               </a></li>
-              <li><a class="dropdown-item" href="#" data-click="showResetModal">
-                <i class="bi bi-trash3 me-2"></i>System Reset
+              <li><a class="dropdown-item" href="#bot-control">
+                <i class="bi bi-robot me-2" aria-hidden="true"></i>Bot-Zentrale
               </a></li>
+              <li><button type="button" class="dropdown-item" data-click="showBotMessagesModal">
+                <i class="bi bi-chat-dots me-2" aria-hidden="true"></i>Bot-Nachrichten
+              </button></li>
+              <li><button type="button" class="dropdown-item" data-click="loadAuditLog">
+                <i class="bi bi-journal-text me-2" aria-hidden="true"></i>Aktivitätsprotokoll
+              </button></li>
+            </ul>
+          </div>
+          <div class="dropdown admin-toolbar-danger">
+            <button class="btn btn-ghost btn-sm dropdown-toggle disclosure-toggle" type="button" id="admin-ops-toggle"
+              data-bs-toggle="dropdown" aria-controls="admin-ops-menu" aria-expanded="false">
+              <i class="bi bi-shield-exclamation" aria-hidden="true"></i>Betrieb
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end" id="admin-ops-menu" aria-labelledby="admin-ops-toggle">
+              <li><button type="button" class="dropdown-item" data-click="showMaintenanceModal">
+                <i class="bi bi-tools me-2" aria-hidden="true"></i>Wartungsmodus
+              </button></li>
               <li><hr class="dropdown-divider"></li>
-              <li><a class="dropdown-item is-danger" href="#" data-click="activatePanicMode">
-                <i class="bi bi-shield-exclamation me-2"></i>PANIC BUTTON
-              </a></li>
+              <li><h3 class="dropdown-header">Kritische Aktionen</h3></li>
+              <li><button type="button" class="dropdown-item is-danger" data-click="showResetModal">
+                <i class="bi bi-trash3 me-2" aria-hidden="true"></i>System zurücksetzen
+              </button></li>
+              <li><button type="button" class="dropdown-item is-danger" data-click="activatePanicMode">
+                <i class="bi bi-shield-exclamation me-2" aria-hidden="true"></i>Notfallsperre aktivieren
+              </button></li>
             </ul>
           </div>
         </nav>
@@ -1041,17 +1502,19 @@
           </div>
         </div>
         <div id="admin-events-table"></div>
+        <aside id="admin-recent-activity" class="mt-4"></aside>
 
         <!-- Audit Log -->
         <div id="audit-log-container" class="mt-4 is-hidden">
           <div class="glass-card p-4">
             <div class="d-flex justify-content-between align-items-center mb-3">
               <h4 class="mb-0"><i class="bi bi-journal-text me-2"></i>Audit-Log</h4>
-              <button class="btn btn-sm btn-outline-light"
+              <button class="btn btn-sm btn-outline-light btn-icon" aria-label="Aktivitätsprotokoll schließen"
                 data-click="hide" data-target="audit-log-container">
                 <i class="bi bi-x-lg"></i>
               </button>
             </div>
+            <a class="btn btn-secondary btn-sm" href="#management/audit">Protokoll durchsuchen und exportieren</a>
             <div id="audit-log-entries">
               <!-- Rendered dynamically -->
             </div>
@@ -1063,12 +1526,12 @@
     <!-- Member overview for admins (W-15): admin/members.js -->
     <section id="members-section" class="app-section is-hidden">
       <div class="container section-container">
+        <a class="btn btn-back mb-3" href="#admin"><i class="bi bi-arrow-left" aria-hidden="true"></i>Zum Dashboard</a>
         <div class="section-header d-flex justify-content-between align-items-center flex-wrap gap-3">
           <div>
             <h2><i class="bi bi-people me-2"></i>Mitglieder</h2>
             <p class="text-secondary mb-0" id="members-count"></p>
           </div>
-          <a class="btn btn-outline-light" href="#admin"><i class="bi bi-arrow-left me-1"></i>Zum Dashboard</a>
         </div>
         <div class="members-toolbar">
           <div class="events-search">
@@ -1077,7 +1540,7 @@
               aria-label="Mitglieder durchsuchen" data-input="searchMembers">
           </div>
         </div>
-        <div id="members-table"></div>
+        <div id="members-table" class="table-viewport"></div>
       </div>
     </section>
 
@@ -1085,12 +1548,12 @@
     <!-- ── SYSTEM SECTION (admin, #138) ── -->
     <section id="system-section" class="app-section is-hidden">
       <div class="container section-container">
+        <a class="btn btn-back mb-3" href="#admin"><i class="bi bi-arrow-left" aria-hidden="true"></i>Zum Dashboard</a>
         <div class="section-header d-flex justify-content-between align-items-center flex-wrap gap-3">
           <div>
             <h2><i class="bi bi-sliders me-2"></i>System</h2>
             <p class="text-secondary mb-0">Einstellungen der Installation. Werte aus .env sind gesperrt und nur dort änderbar.</p>
           </div>
-          <a class="btn btn-outline-light" href="#admin"><i class="bi bi-arrow-left me-1"></i>Zum Dashboard</a>
         </div>
         <div class="settings-layout">
           <nav class="settings-nav" id="system-nav" aria-label="System-Kategorien"></nav>
@@ -1100,6 +1563,13 @@
               <div class="glass-card system-card" id="system-update-card">
                 <h4 class="system-card-title"><i class="bi bi-arrow-repeat me-2" aria-hidden="true"></i>Version</h4>
                 <div id="system-update-body"></div>
+              </div>
+              <div class="glass-card system-card" id="system-data-card">
+                <h4 class="system-card-title"><i class="bi bi-database me-2" aria-hidden="true"></i>Daten und Einstellungen</h4>
+                <div class="d-flex flex-wrap gap-2">
+                  <a class="btn btn-secondary" href="#management/import">Einstellungen übertragen</a>
+                  <a class="btn btn-secondary" href="#management/backup">Sicherungen</a>
+                </div>
               </div>
               <div class="glass-card system-card">
                 <h4 class="system-card-title"><i class="bi bi-activity me-2" aria-hidden="true"></i>Status</h4>
@@ -1134,6 +1604,11 @@
                 </div>
               </div>
               <div class="glass-card system-card" data-permission-panel="discord"></div>
+            </section>
+            <section class="settings-panel is-hidden" id="system-panel-roles" aria-labelledby="system-panel-roles-title">
+              <h3 class="settings-panel-title" id="system-panel-roles-title" tabindex="-1">Rollen und Rechte</h3>
+              <p class="text-secondary mb-0">Mitglieder erhalten die Rechte aller zugeordneten Discord-Rollen. Die Admin-Rolle verwaltest du getrennt unter <a href="#system/discord">Discord</a>.</p>
+              <fieldset id="roles-editor" class="role-editor" aria-label="Rollen bearbeiten"></fieldset>
             </section>
             <section class="settings-panel is-hidden" id="system-panel-server" aria-labelledby="system-panel-server-title">
               <h3 class="settings-panel-title" id="system-panel-server-title" tabindex="-1">Server</h3>
@@ -1213,6 +1688,11 @@
                     <div class="setup-hint">Mitglieder fragen im Event-Fenster.</div>
                   </div>
                   <div class="form-check form-switch setup-field">
+                    <input class="form-check-input" type="checkbox" role="switch" id="ai-communityAssistant" data-change="aiSettingChanged">
+                    <label class="form-check-label" for="ai-communityAssistant">Community-Assistenz auf der Startseite</label>
+                    <div class="setup-hint">Die KI wählt passende Quellen aus sichtbaren Events, Spielrunden, FAQ und Regeln aus. Eigene Termine werden nur auf Wunsch berücksichtigt.</div>
+                  </div>
+                  <div class="form-check form-switch setup-field">
                     <input class="form-check-input" type="checkbox" role="switch" id="ai-memberDiscord" data-change="aiSettingChanged">
                     <label class="form-check-label" for="ai-memberDiscord">In Discord</label>
                     <div class="setup-hint">Der Befehl /frage und der Knopf „Frage stellen“ an Ankündigungen.</div>
@@ -1244,8 +1724,8 @@
                 <div class="setup-fields">
                   <div class="form-check form-switch setup-field">
                     <input class="form-check-input" type="checkbox" role="switch" id="ai-adminAssistant" data-change="aiSettingChanged">
-                    <label class="form-check-label" for="ai-adminAssistant">Assistent im Event-Editor</label>
-                    <div class="setup-hint">Hilft Admins beim Erstellen von Events.</div>
+                    <label class="form-check-label" for="ai-adminAssistant">KI-Entwürfe für die Verwaltung</label>
+                    <div class="setup-hint">Für Events, Website, News, Discord, Feedback und Kennzahlen. Jeder Vorschlag wird vor der Übernahme geprüft.</div>
                   </div>
                 </div>
                 <div class="system-card-head"><h4 class="system-card-title">Verhalten</h4></div>
@@ -1284,6 +1764,22 @@
                   <i class="bi bi-upload me-1" aria-hidden="true"></i>Plugin hochladen
                 </button>
               </div>
+              <div class="row g-2">
+                <div class="col-sm-8">
+                  <label class="form-label" for="plugin-search">Plugins durchsuchen</label>
+                  <input type="search" class="form-control" id="plugin-search" placeholder="Name, ID, Version oder Berechtigung" data-input="filterPluginList" aria-controls="plugins-list">
+                </div>
+                <div class="col-sm-4">
+                  <label class="form-label" for="plugin-filter">Status</label>
+                  <select class="form-select" id="plugin-filter" data-change="filterPluginList" aria-controls="plugins-list">
+                    <option value="">Alle</option>
+                    <option value="on">Aktiv</option>
+                    <option value="inactive">Inaktiv</option>
+                    <option value="check">Prüfung nötig</option>
+                  </select>
+                </div>
+              </div>
+              <p class="setup-hint mb-0" id="plugin-count" role="status"></p>
               <div class="plugin-list" id="plugins-list"></div>
             </section>
             <section class="settings-panel is-hidden" id="system-panel-privacy" aria-labelledby="system-panel-privacy-title">
@@ -1316,8 +1812,8 @@
     <section id="event-editor-section" class="app-section is-hidden">
       <div class="container-fluid section-container editor-page">
         <div class="editor-topbar">
-          <button type="button" class="btn btn-ghost btn-sm" data-click="closeEventEditor" aria-label="Zurück">
-            <i class="bi bi-arrow-left" aria-hidden="true"></i><span class="editor-topbar-label ms-1">Zurück</span>
+          <button type="button" class="btn btn-back btn-sm" data-click="closeEventEditor" aria-label="Zurück">
+            <i class="bi bi-arrow-left" aria-hidden="true"></i><span class="editor-topbar-label">Zurück</span>
           </button>
           <h2 class="editor-title" id="event-editor-title">Neues Event</h2>
           <div class="editor-topbar-actions">
@@ -1333,33 +1829,45 @@
           </div>
         </div>
 
+        <div class="editor-loading" role="status">
+          <p>Event wird geladen …</p>
+          <div class="skeleton skeleton-title" aria-hidden="true"></div>
+          <div class="skeleton skeleton-text" aria-hidden="true"></div>
+          <div class="skeleton skeleton-text is-short" aria-hidden="true"></div>
+        </div>
+
         <!-- Wizard Step Indicator and the switch between editing and preview -->
         <div class="wizard-head">
-          <div class="wizard-nav">
-            <div class="wizard-step-item active" id="wstep-1" data-click="wizardGoTo" data-step="1">
-              <div class="wizard-step-bubble">1</div>
-              <div class="wizard-step-label">Grundlagen</div>
-            </div>
+          <div class="wizard-nav" role="group" aria-label="Schritte der Eventbearbeitung">
+            <button type="button" class="wizard-step-item active" id="wstep-1" data-click="wizardGoTo" data-step="1"
+              aria-label="Schritt 1 von 5, Grundlagen" aria-current="step">
+              <span class="wizard-step-bubble">1</span>
+              <span class="wizard-step-label">Grundlagen</span>
+            </button>
             <div class="wizard-step-connector"></div>
-            <div class="wizard-step-item" id="wstep-2" data-click="wizardGoTo" data-step="2">
-              <div class="wizard-step-bubble">2</div>
-              <div class="wizard-step-label">Datum & Zeit</div>
-            </div>
+            <button type="button" class="wizard-step-item" id="wstep-2" data-click="wizardGoTo" data-step="2"
+              aria-label="Schritt 2 von 5, Datum &amp; Zeit">
+              <span class="wizard-step-bubble">2</span>
+              <span class="wizard-step-label">Datum &amp; Zeit</span>
+            </button>
             <div class="wizard-step-connector"></div>
-            <div class="wizard-step-item" id="wstep-3" data-click="wizardGoTo" data-step="3">
-              <div class="wizard-step-bubble">3</div>
-              <div class="wizard-step-label">Teilnehmer</div>
-            </div>
+            <button type="button" class="wizard-step-item" id="wstep-3" data-click="wizardGoTo" data-step="3"
+              aria-label="Schritt 3 von 5, Teilnehmer">
+              <span class="wizard-step-bubble">3</span>
+              <span class="wizard-step-label">Teilnehmer</span>
+            </button>
             <div class="wizard-step-connector"></div>
-            <div class="wizard-step-item" id="wstep-4" data-click="wizardGoTo" data-step="4">
-              <div class="wizard-step-bubble">4</div>
-              <div class="wizard-step-label">Formular</div>
-            </div>
+            <button type="button" class="wizard-step-item" id="wstep-4" data-click="wizardGoTo" data-step="4"
+              aria-label="Schritt 4 von 5, Formular">
+              <span class="wizard-step-bubble">4</span>
+              <span class="wizard-step-label">Formular</span>
+            </button>
             <div class="wizard-step-connector"></div>
-            <div class="wizard-step-item" id="wstep-5" data-click="wizardGoTo" data-step="5">
-              <div class="wizard-step-bubble">5</div>
-              <div class="wizard-step-label">Erweitert</div>
-            </div>
+            <button type="button" class="wizard-step-item" id="wstep-5" data-click="wizardGoTo" data-step="5"
+              aria-label="Schritt 5 von 5, Erweitert">
+              <span class="wizard-step-bubble">5</span>
+              <span class="wizard-step-label">Erweitert</span>
+            </button>
           </div>
           <div class="nav nav-pills wizard-mode" id="wizard-mode" role="tablist" aria-label="Ansicht des Assistenten">
             <button type="button" class="nav-link active" id="wizard-mode-edit" role="tab" aria-selected="true"
@@ -1400,7 +1908,7 @@
                 </div>
                 <div class="mb-3">
                   <label class="form-label" for="event-title">Titel <span class="text-danger">*</span></label>
-                  <input type="text" class="form-control" id="event-title" maxlength="200" placeholder="Event-Name">
+                  <input type="text" class="form-control" id="event-title" maxlength="200" placeholder="Event-Name" aria-required="true">
                   <div class="invalid-feedback" id="event-title-feedback"></div>
                 </div>
                 <div class="mb-3" id="event-description-group">
@@ -1420,15 +1928,15 @@
                       <i class="bi bi-stars me-1" aria-hidden="true"></i>Vorschlag von KI
                     </button>
                   </div>
-                  <textarea class="form-control" id="event-ai-notes" rows="4" maxlength="4000"></textarea>
+                  <textarea class="form-control" id="event-ai-notes" rows="4" maxlength="4000" aria-describedby="event-ai-notes-hint"></textarea>
                   <div class="invalid-feedback" id="event-ai-notes-feedback"></div>
-                  <div class="form-text">Nur die KI liest dieses Feld und kann die Infos an Mitglieder weitergeben. Keine Geheimnisse eintragen.</div>
+                  <div class="form-text" id="event-ai-notes-hint">Nur die KI liest dieses Feld und kann die Infos an Mitglieder weitergeben. Keine Geheimnisse eintragen.</div>
                 </div>
                 <div class="mb-3">
                   <label class="form-label" for="event-banner-url"><i class="bi bi-image me-1"></i>Banner</label>
                   <div class="input-group">
                     <input type="text" inputmode="url" class="form-control" id="event-banner-url"
-                      placeholder="https://example.com/banner.jpg" data-input="updateBannerPreview">
+                      placeholder="https://example.com/banner.jpg" data-input="updateBannerPreview" aria-describedby="event-banner-url-hint">
                     <button type="button" class="btn btn-outline-danger is-hidden" id="event-banner-clear" data-click="clearBanner"
                       aria-label="Banner entfernen" title="Banner entfernen"><i class="bi bi-x-lg"></i></button>
                     <button type="button" class="btn btn-outline-secondary" id="event-banner-upload" data-click="pickBannerFile"><i class="bi bi-upload me-1"></i>Bild hochladen</button>
@@ -1436,11 +1944,25 @@
                   <input type="file" class="is-hidden" id="event-banner-file" accept="image/png,image/jpeg,image/webp,image/gif"
                     data-change="uploadBanner" aria-label="Banner-Bild auswählen">
                   <div class="invalid-feedback" id="event-banner-url-feedback"></div>
-                  <small class="text-muted">Bild hochladen (PNG, JPEG, WebP, GIF, max. 5 MB) oder direkte URL eintragen</small>
+                  <small class="text-muted" id="event-banner-url-hint">Bild hochladen (PNG, JPEG, WebP, GIF, max. 5 MB) oder direkte URL eintragen</small>
                   <div class="mt-2 is-hidden" id="banner-preview-container">
                     <img id="banner-preview" class="banner-preview" src="" alt="Banner Vorschau">
                   </div>
                 </div>
+                <fieldset class="mb-3 site-item">
+                  <legend>Vorschau auf der MiniPage</legend>
+                  <div class="form-check form-switch">
+                    <input type="checkbox" class="form-check-input" id="event-site-enabled" aria-describedby="event-site-help">
+                    <label class="form-check-label" for="event-site-enabled">Termin öffentlich zeigen</label>
+                  </div>
+                  <p class="form-text" id="event-site-help">Gäste können Titel, Startzeit und Kurztext auch bei eingeschränkter Teilnahme sehen. Details und Anmeldung erfordern weiterhin einen Login.</p>
+                  <label class="form-label" for="event-site-text">Öffentlicher Kurztext</label>
+                  <textarea id="event-site-text" class="form-control mb-2" rows="2" maxlength="320"></textarea>
+                  <div class="form-check">
+                    <input type="checkbox" class="form-check-input" id="event-site-banner">
+                    <label class="form-check-label" for="event-site-banner">Hochgeladenes Banner mitfreigeben (nur lokale Bilder)</label>
+                  </div>
+                </fieldset>
                 <div class="mb-3">
                   <label class="form-label small text-muted"><i class="bi bi-palette me-1"></i>Akzentfarbe (optional)</label>
                   <div class="d-flex align-items-center gap-3">
@@ -1476,6 +1998,7 @@
                       readonly>
                     <div class="invalid-feedback" id="event-end-date-feedback"></div>
                   </div>
+                  <div class="col-12" id="wizard-program"></div>
                 </div>
                 <div class="row g-3 mb-3">
                   <div class="col-md-6">
@@ -1547,18 +2070,18 @@
               <div class="wizard-page is-hidden" id="wizard-page-3">
                 <div class="row g-3 mb-3">
                   <div class="col-md-6">
-                    <label class="form-label">Max. Teilnehmer</label>
+                    <label class="form-label" for="event-max">Max. Teilnehmer</label>
                     <input type="number" class="form-control" id="event-max" min="0" value="0"
-                      placeholder="0 = unbegrenzt">
+                      placeholder="0 = unbegrenzt" aria-describedby="event-max-hint">
                     <div class="invalid-feedback" id="event-max-feedback"></div>
-                    <small class="text-muted">0 = unbegrenzt</small>
+                    <small class="text-muted" id="event-max-hint">0 = unbegrenzt</small>
                   </div>
                   <div class="col-md-6">
                     <label class="form-label" for="event-reminder"><i class="bi bi-alarm me-1"></i>Erinnerungen (Stunden vor Start)</label>
                     <input type="text" class="form-control" id="event-reminder" value="" inputmode="decimal"
-                      placeholder="z. B. 24, 1">
+                      placeholder="z. B. 24, 1" aria-describedby="event-reminder-hint">
                     <div class="invalid-feedback" id="event-reminder-feedback"></div>
-                    <small class="text-muted">Mehrere mit Komma trennen, leer = keine Erinnerung</small>
+                    <small class="text-muted" id="event-reminder-hint">Mehrere mit Komma trennen, leer = keine Erinnerung</small>
                   </div>
                 </div>
                 <div class="mb-3">
@@ -1580,7 +2103,7 @@
                   <div class="col-md-6">
                     <label class="form-label">Zugang</label>
                     <select class="form-select" id="event-access">
-                      <option value="open">Jeder darf teilnehmen</option>
+                      <option value="open">Keine feste Rollengruppe</option>
                       <option value="role-required">Rollen-Requirement</option>
                     </select>
                   </div>
@@ -1608,9 +2131,10 @@
                   </div>
                   <small class="text-muted">Mitglieder können unverbindlich zusagen. Die Ersatzbank belegt keine Plätze und rückt nicht automatisch nach.</small>
                 </div>
+                <div class="mb-3" id="wizard-requirements"></div>
                 <div class="mb-3 is-hidden" id="role-requirement-area">
-                  <label class="form-label">Erforderliche Rollen</label>
-                  <div id="role-checkboxes" class="d-flex flex-wrap gap-2">
+                  <div class="form-label" id="role-checkboxes-label">Erforderliche Rollen</div>
+                  <div id="role-checkboxes" class="d-flex flex-wrap gap-2" role="group" aria-labelledby="role-checkboxes-label" tabindex="-1">
                     <!-- Populated dynamically -->
                   </div>
                   <div class="invalid-feedback" id="role-checkboxes-feedback"></div>
@@ -1621,6 +2145,8 @@
                     <option value="">Keine Rolle zuweisen</option>
                     <!-- Populated dynamically -->
                   </select>
+                  <p class="form-text">Rechte für die Co-Organisation gelten nur für diesen Termin.
+                    Nach dem Speichern kannst du sie unter „Meine Veranstaltungen verwalten“ vergeben.</p>
                 </div>
               </div>
 
@@ -1685,6 +2211,22 @@
                     <option value="">Standard aus der Bot-Zentrale</option>
                   </select>
                   <small class="text-muted d-block mt-1">Wohin „Ankündigen“ dieses Event postet.</small>
+                  <div class="mt-3">
+                    <label class="form-check">
+                      <input class="form-check-input" type="checkbox" id="event-publish-later" data-change="togglePublicationFields">
+                      Freigabe für diesen Entwurf planen
+                    </label>
+                    <p class="form-text" id="event-publish-state"></p>
+                    <div class="is-hidden" id="event-publish-fields">
+                      <label for="event-publish-at">Freigabe vor Eventbeginn · <span id="event-publish-zone"></span></label>
+                      <input type="datetime-local" class="form-control mb-2" id="event-publish-at">
+                      <label class="form-check">
+                        <input type="checkbox" class="form-check-input" id="event-publish-announce">
+                        Anschließend im oben gewählten Textkanal ankündigen
+                      </label>
+                      <small class="form-text">Wähle im zweiten Schritt „Entwurf“. Bei einer neuen Serie gilt die Planung für den ersten Termin. Entferne den Haken und speichere, um die Planung zurückzunehmen.</small>
+                    </div>
+                  </div>
                 </div>
                 <!-- Custom Bot Messages -->
                 <div class="mb-3">
@@ -1736,8 +2278,8 @@
           </div>
           <div class="d-flex flex-wrap justify-content-end gap-2 align-items-center">
             <span class="text-muted small me-2" id="wizard-step-counter">Schritt 1 von 5</span>
-            <button type="button" class="btn btn-outline-secondary is-hidden" id="wizard-btn-back" data-click="wizardBack">
-              <i class="bi bi-arrow-left me-1"></i>Zurück
+            <button type="button" class="btn btn-back is-hidden" id="wizard-btn-back" data-click="wizardBack">
+              <i class="bi bi-arrow-left" aria-hidden="true"></i>Zurück
             </button>
             <button type="button" class="btn btn-accent" id="wizard-btn-next" data-click="wizardNext">
               Weiter<i class="bi bi-arrow-right ms-1"></i>
@@ -1797,14 +2339,16 @@
               <span class="assistant-head-icon" aria-hidden="true"><i class="bi bi-stars"></i></span>
               <div class="assistant-head-text">
                 <strong>KI-Assistent</strong>
-                <small class="assistant-head-event">Füllt das Formular aus, speichert nichts</small>
+                <small class="assistant-head-event">Erstellt Vorschläge für deinen Entwurf</small>
               </div>
               <button type="button" class="btn btn-ghost btn-icon btn-sm" data-click="toggleEditorAssist" aria-label="KI-Assistent schließen">
                 <i class="bi bi-x-lg" aria-hidden="true"></i>
               </button>
             </header>
             <div id="editor-assist-messages" class="assistant-messages" aria-live="polite">
-              <div class="assistant-message is-bot">Beschreib dein Event in eigenen Worten – ich fülle das Formular aus. Gespeichert wird erst, wenn du speicherst.</div>
+              <div class="assistant-message is-bot">Beschreib dein Event in eigenen Worten. Prüfe den Vorschlag, bevor du ihn übernimmst.
+                <button class="btn btn-ghost btn-sm" type="button" id="editor-assist-idea" data-click="suggestEventIdea">Veranstaltungsidee vorschlagen</button>
+              </div>
             </div>
             <div class="editor-assist-form">
               <label for="editor-assist-input" class="visually-hidden">Deine Nachricht an den KI-Assistenten</label>
@@ -1831,16 +2375,19 @@
 
     <section id="insights-section" class="app-section is-hidden">
       <div class="container section-container">
+        <a class="btn btn-back mb-3" href="#admin"><i class="bi bi-arrow-left" aria-hidden="true"></i>Zum Dashboard</a>
         <div class="section-header d-flex justify-content-between align-items-center flex-wrap gap-3">
           <div>
             <h2><i class="bi bi-graph-up me-2"></i>Auswertungen</h2>
-            <p class="text-secondary mb-0">Vergangene Events: Anwesenheit, Auslastung, aktive Mitglieder und Kategorien.</p>
+            <p class="text-secondary mb-0">Anwesenheit und Auslastung bei vergangenen Events im Zeitvergleich.</p>
           </div>
           <ul class="nav nav-pills" id="insights-ranges" role="tablist" aria-label="Zeitraum"></ul>
         </div>
         <div class="stats-grid" id="insights-totals"></div>
+        <div id="insights-comparison" aria-live="polite"></div>
+        <div id="insights-assistant"></div>
         <div class="insights-grid" id="insights-lists">
-          <div class="glass-card p-4">
+          <div class="glass-card p-4" id="insights-members-panel">
             <h3 class="insights-card-title"><i class="bi bi-trophy me-2"></i>Aktivste Mitglieder</h3>
             <div id="insights-members"></div>
           </div>
@@ -1850,13 +2397,13 @@
           </div>
         </div>
         <h3 class="insights-card-title mt-4">Ausgewertete Events</h3>
-        <div id="insights-table"></div>
+        <div id="insights-table" class="table-viewport"></div>
       </div>
     </section>
 
     <section id="member-detail-section" class="app-section is-hidden">
       <div class="container section-container">
-        <a class="btn btn-ghost btn-sm mb-3" href="#members"><i class="bi bi-arrow-left me-1"></i>Alle Mitglieder</a>
+        <a class="btn btn-back mb-3" href="#members"><i class="bi bi-arrow-left" aria-hidden="true"></i>Alle Mitglieder</a>
         <div id="member-detail"></div>
       </div>
     </section>
@@ -1864,12 +2411,12 @@
     <!-- Bot Control Center (Bot-Zentrale) -->
     <section id="bot-control-section" class="app-section is-hidden">
       <div class="container section-container">
+        <a class="btn btn-back mb-3" href="#admin"><i class="bi bi-arrow-left" aria-hidden="true"></i>Zum Dashboard</a>
         <div class="section-header d-flex justify-content-between align-items-center flex-wrap gap-3">
           <div>
             <h2><i class="bi bi-robot me-2"></i>Bot-Zentrale</h2>
             <p class="text-secondary mb-0">Steuere und konfiguriere den Discord Bot.</p>
           </div>
-          <a class="btn btn-outline-light" href="#admin"><i class="bi bi-arrow-left me-1"></i>Zum Dashboard</a>
         </div>
 
         <!-- Bot Status Overview -->
@@ -1887,15 +2434,15 @@
 
         <!-- Bot Settings -->
         <div class="glass-card p-4 mb-4">
-          <h4 class="mb-3"><i class="bi bi-sliders me-2"></i>Bot Einstellungen</h4>
+          <h4 class="mb-3"><i class="bi bi-sliders me-2" aria-hidden="true"></i>Bot-Einstellungen</h4>
           <form id="bot-settings-form">
             <div class="row g-4">
               <!-- Presence Settings -->
               <div class="col-md-6">
                 <div class="bot-settings-group">
-                  <h6 class="bot-settings-group-title"><i class="bi bi-circle-fill me-2"></i>Presence / Status</h6>
+                  <h6 class="bot-settings-group-title"><i class="bi bi-circle-fill me-2" aria-hidden="true"></i>Status und Aktivität</h6>
                   <div class="mb-3">
-                    <label class="form-label">Online-Status</label>
+                    <label class="form-label" for="bot-status-type">Online-Status</label>
                     <select class="form-select" id="bot-status-type">
                       <option value="online">Online</option>
                       <option value="idle">Abwesend (Idle)</option>
@@ -1904,7 +2451,7 @@
                     </select>
                   </div>
                   <div class="mb-3">
-                    <label class="form-label">Aktivitätstyp</label>
+                    <label class="form-label" for="bot-activity-type">Aktivitätstyp</label>
                     <select class="form-select" id="bot-activity-type">
                       <option value="WATCHING">Schaut zu</option>
                       <option value="PLAYING">Spielt</option>
@@ -1913,11 +2460,11 @@
                     </select>
                   </div>
                   <div class="mb-3">
-                    <label class="form-label">Aktivitätstext</label>
+                    <label class="form-label" for="bot-activity-text">Aktivitätstext</label>
                     <input type="text" class="form-control" id="bot-activity-text" placeholder="z.B. {events.list.details}" maxlength="128">
-                    <small class="text-muted">Leer lassen um keine Aktivität anzuzeigen. Variablen werden automatisch ersetzt.</small>
+                    <small class="text-muted">Leer lassen, um keine Aktivität anzuzeigen. Variablen werden automatisch ersetzt.</small>
                     <div class="mt-2">
-                      <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="collapse" data-bs-target="#activity-vars-ref">
+                      <button type="button" class="btn btn-sm btn-outline-secondary disclosure-toggle" data-bs-toggle="collapse" data-bs-target="#activity-vars-ref" aria-expanded="false" aria-controls="activity-vars-ref">
                         <i class="bi bi-code-slash me-1"></i>Verfügbare Variablen
                       </button>
                       <div class="collapse mt-2" id="activity-vars-ref">
@@ -2022,8 +2569,8 @@
 
             <!-- Welcome Message -->
             <div class="mb-3 mt-3">
-              <label class="form-label"><i class="bi bi-chat-heart me-2"></i>Willkommensnachricht (optional)</label>
-              <textarea class="form-control" id="bot-welcome-message" rows="2" placeholder="Nachricht die neuen Teilnehmern per DM gesendet wird..." maxlength="500"></textarea>
+              <label class="form-label" for="bot-welcome-message"><i class="bi bi-chat-heart me-2"></i>Willkommensnachricht (optional)</label>
+              <textarea class="form-control" id="bot-welcome-message" rows="2" placeholder="Willkommen beim Event!" maxlength="500"></textarea>
               <small class="text-muted">Wird einmal gesendet, wenn ein Mitglied zum ersten Mal angenommen wird. Platzhalter: {user.name}, {user.mention}. Leer lassen zum Deaktivieren.</small>
             </div>
 
@@ -2042,11 +2589,11 @@
               <select class="form-select" id="bot-approval-channel">
                 <option value="">Keiner – Freigaben nur auf der Website</option>
               </select>
-              <small class="text-muted">Neue Anfragen erscheinen dort mit Buttons zum Annehmen, Ablehnen und für die Warteliste. Nur Mitglieder mit der Admin-Rolle können entscheiden.</small>
+              <small class="text-muted">Wähle einen geschützten Teamkanal. Nur für den jeweiligen Termin berechtigte Personen können entscheiden.</small>
             </div>
 
-            <div class="d-flex justify-content-end gap-2 mt-4">
-              <button type="button" class="btn btn-outline-light" data-click="loadBotSettings">
+            <div class="page-actions justify-content-end mt-4">
+              <button type="button" class="btn btn-secondary" data-click="loadBotSettings">
                 <i class="bi bi-arrow-clockwise me-1"></i>Zurücksetzen
               </button>
               <button type="submit" class="btn btn-accent">
@@ -2055,6 +2602,7 @@
             </div>
           </form>
         </div>
+        <div id="digest-panel" class="glass-card p-4"></div>
       </div>
     </section>
 
@@ -2314,34 +2862,35 @@
   </div>
 
   <!-- Bot Messages Modal -->
-  <div class="modal fade" id="botMessagesModal" tabindex="-1">
-    <div class="modal-dialog modal-lg modal-dialog-centered">
+  <div class="modal fade" id="botMessagesModal" tabindex="-1" aria-labelledby="msg-title">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
       <div class="modal-content">
         <div class="modal-header border-0">
-          <h5 class="modal-title"><i class="bi bi-chat-dots me-2"></i>Bot-Nachrichten bearbeiten</h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+          <h5 class="modal-title" id="msg-title"><i class="bi bi-chat-dots me-2"></i>Bot-Nachrichten bearbeiten</h5>
+          <button type="button" class="btn-close" aria-label="Schließen" data-bs-dismiss="modal"></button>
         </div>
         <div class="modal-body">
-          <div class="alert alert-secondary small">
-            <strong>Verfügbare Variablen:</strong>
-            <code>{user.id}</code>, <code>{user.name}</code>, <code>{event.title}</code>, <code>{slot.name}</code>, <code>{slot.emoji}</code>
-          </div>
-          <div class="mb-3">
-            <label class="form-label">📋 Eingangsbestätigung</label>
-            <textarea class="form-control" id="msg-registration" rows="3"></textarea>
-          </div>
-          <div class="mb-3">
-            <label class="form-label">✅ Annahme</label>
-            <textarea class="form-control" id="msg-accepted" rows="3"></textarea>
-          </div>
-          <div class="mb-3">
-            <label class="form-label">❌ Ablehnung</label>
-            <textarea class="form-control" id="msg-rejected" rows="3"></textarea>
-          </div>
+          <label for="msg-kind" class="form-label">Vorlage</label>
+          <select class="form-select mb-3" id="msg-kind" data-change="selectBotMessage">
+            <option value="registration">Eingangsbestätigung</option>
+            <option value="accepted">Annahme</option>
+            <option value="rejected">Ablehnung</option>
+            <option value="community">Community-Beitrag</option>
+            <option value="reminder">Erinnerung</option>
+            <option value="change">Änderung</option>
+            <option value="report">Rückblick</option>
+          </select>
+          <label class="form-label" for="msg-template">Nachricht</label>
+          <textarea class="form-control" id="msg-template" rows="5" data-input="editBotMessage" aria-describedby="msg-help msg-variables" maxlength="2000"></textarea>
+          <p id="msg-help" class="form-text">Leer lassen für den Standardtext. Höchstens 2.000 Zeichen mit eingesetzten Werten. Direkte Erwähnungen sind gesperrt.</p>
+          <p id="msg-variables" class="small text-break"></p>
+          <button type="button" class="btn btn-secondary" data-click="previewBotMessage"><i class="bi bi-eye me-2"></i>Vorschau mit Beispieldaten</button>
+          <div id="msg-preview" class="mt-3 text-break" aria-live="polite" tabindex="-1"></div>
+          <p class="mb-0 text-danger" id="msg-error" role="alert" tabindex="-1"></p>
         </div>
         <div class="modal-footer border-0">
           <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Abbrechen</button>
-          <button type="button" class="btn btn-accent" data-click="saveBotMessages">
+          <button type="button" class="btn btn-accent" id="msg-save" data-click="saveBotMessages">
             <i class="bi bi-save me-1"></i>Speichern
           </button>
         </div>
@@ -2386,7 +2935,7 @@
           </div>
           <div id="participant-message-confirm" class="participant-message-confirm is-hidden">
             <span id="participant-message-question"></span>
-            <button type="button" class="btn btn-secondary" data-click="cancelSendParticipantMessage">Zurück</button>
+            <button type="button" class="btn btn-back" data-click="cancelSendParticipantMessage"><i class="bi bi-arrow-left" aria-hidden="true"></i>Zurück</button>
             <button type="button" class="btn btn-accent" id="participant-message-yes" data-click="sendParticipantMessage">
               <i class="bi bi-send me-1"></i>Ja, senden
             </button>
@@ -2418,6 +2967,7 @@
             <textarea class="form-control" id="announce-text" rows="3"
               placeholder="Zusätzlicher Text über dem Embed, z.B. 'Meldet euch schnell an!'"></textarea>
             <small class="text-muted">Wird als Text über dem Embed angezeigt.</small>
+            <div id="announce-assistant"></div>
           </div>
 
           <div class="mb-3">
@@ -2504,6 +3054,82 @@
         <div class="modal-footer border-0">
           <button type="button" class="btn btn-accent px-4" data-bs-dismiss="modal">Alles klar!</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal fade" id="attendanceDialog" tabindex="-1" aria-labelledby="attendance-title">
+    <div class="modal-dialog modal-dialog-scrollable modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h3 class="modal-title" id="attendance-title">Anwesenheit</h3>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schließen"></button>
+        </div>
+        <div class="modal-body">
+          <p role="status" id="attendance-count"></p>
+          <p id="attendance-unavailable" class="is-hidden">QR-Codes sind während eines laufenden Events mit aktiviertem Check-in verfügbar.</p>
+          <div class="d-flex gap-2 flex-wrap">
+            <button type="button" id="attendance-issue" class="btn btn-primary is-hidden" data-click="changeAttendanceQr">QR-Code erstellen</button>
+            <button type="button" id="attendance-revoke" class="btn btn-secondary" data-click="changeAttendanceQr">QR-Code widerrufen</button>
+          </div>
+          <div id="attendance-code" class="d-flex flex-column align-items-center mt-2" role="status"></div>
+          <p class="form-text">Ohne Kamera können Mitglieder den manuellen Code oder Discord verwenden.</p>
+          <ul id="attendance-members" class="list-unstyled"></ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal fade" id="eventShareModal" tabindex="-1" aria-labelledby="event-share-title">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2 class="modal-title fs-5" id="event-share-title">Event teilen</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schließen"></button>
+        </div>
+        <div class="modal-body">
+          <img id="event-share-qr" class="d-block mx-auto img-fluid mb-3" alt="QR-Code zum Event">
+          <label for="event-share-url" class="form-label">Eventlink</label>
+          <input type="text" class="form-control" id="event-share-url" readonly>
+          <small class="text-secondary" id="event-share-feedback" role="status">Zum Öffnen ist eine Anmeldung erforderlich.</small>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary is-hidden" id="event-share-native" data-click="nativeEventShare">Teilen mit …</button>
+          <button type="button" class="btn btn-accent" id="event-share-copy" data-click="copyEventLink">Link kopieren</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal fade" id="commandModal" tabindex="-1" aria-labelledby="command-title">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2 class="modal-title fs-5" id="command-title">Schnellsuche</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schließen"></button>
+        </div>
+        <div class="px-3 pt-2">
+          <label for="command-query" class="visually-hidden">Seiten und Events suchen</label>
+          <input type="search" class="form-control" id="command-query" data-input="searchCommands"
+            placeholder="Seiten und Events suchen …" autocomplete="off" maxlength="160" aria-controls="command-results" aria-describedby="command-help">
+          <small class="text-secondary" id="command-help">Mit den Pfeiltasten auswählen, mit Enter öffnen.</small>
+          <p class="small mb-0 mt-2" role="status" id="command-status"></p>
+        </div>
+        <div class="modal-body pt-2">
+          <ul class="list-unstyled mb-0" id="command-results" aria-label="Treffer"></ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal fade" id="mobileMenuModal" tabindex="-1" aria-labelledby="mobile-menu-title">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2 class="modal-title fs-5" id="mobile-menu-title">Mehr</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schließen"></button>
+        </div>
+        <nav class="modal-body" id="mobile-menu-links" aria-label="Weitere Seiten"></nav>
       </div>
     </div>
   </div>
@@ -2691,6 +3317,7 @@
   <!-- Privacy policy of this installation (#138, pages/privacy.js): public like #info -->
   <section id="privacy-section" class="app-section is-hidden">
     <div class="container section-container privacy-container">
+      <a class="btn btn-back mb-3" href="#info"><i class="bi bi-arrow-left" aria-hidden="true"></i>Zur Info</a>
       <div class="section-header">
         <h2><i class="bi bi-file-earmark-lock me-2"></i>Datenschutz</h2>
         <p class="text-secondary mb-0" id="privacy-updated"></p>
@@ -2786,9 +3413,13 @@
           <p class="text-secondary">Wähle ein Paket (.dems). Es wird erst geprüft und erst nach deiner Bestätigung installiert. Danach schaltest du es selbst ein.</p>
           <p>Ein hochgeladenes Plugin läuft nach dem Einschalten mit vollem Zugriff auf DEMS,
             den Discord-Bot und die Datenbank. Lade nur Pakete hoch, deren Code du vertraust.</p>
-          <label class="form-label" for="plugin-upload-file">Plugin-Paket</label>
+          <label class="form-label" id="plugin-upload-label" for="plugin-upload-file">Plugin-Paket</label>
           <input type="file" class="form-control mb-3" accept=".dems" data-change="pluginUploadFile" id="plugin-upload-file">
           <div class="mb-3" id="plugin-upload-report" aria-live="polite"></div>
+          <div class="form-check mb-3 is-hidden" id="plugin-upload-approval-row">
+            <input id="plugin-upload-approval" class="form-check-input" type="checkbox" data-change="pluginUploadInput">
+            <label for="plugin-upload-approval" class="form-check-label">Ich habe die neuen Berechtigungen geprüft und stimme zu.</label>
+          </div>
           <label class="form-label" for="plugin-upload-password">Admin-Reset-Passwort</label>
           <input type="password" class="form-control" autocomplete="current-password" data-input="pluginUploadInput" id="plugin-upload-password">
         </div>
@@ -2839,6 +3470,7 @@
   <!-- Release notes "Was ist neu" (D-13): pages/news.js; public like #info -->
   <section id="news-section" class="app-section is-hidden">
     <div class="container section-container news-container">
+      <a class="btn btn-back mb-3" href="#info"><i class="bi bi-arrow-left" aria-hidden="true"></i>Zur Info</a>
       <div class="section-header">
         <h2><i class="bi bi-stars me-2"></i>Was ist neu</h2>
         <p class="text-secondary mb-0">Alle Versionen von DEMS, die neueste zuerst.</p>

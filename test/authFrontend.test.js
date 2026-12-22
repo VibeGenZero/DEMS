@@ -57,7 +57,9 @@ test('only admins see the admin link; the admin dashboard opens the member overv
 
     const html = fs.readFileSync(path.join(REPO_ROOT, 'public', 'index.html'), 'utf8');
     assert.match(html, /<a class="btn btn-ghost btn-sm" href="#members">/);
-    assert.match(html, /<a class="btn btn-ghost btn-sm" href="#bot-control">/);
+    const tools = html.match(/<ul [^>]*id="admin-tools-menu"[^>]*>([\s\S]*?)<\/ul>/);
+    assert.ok(tools, 'tools menu');
+    assert.match(tools[1], /<a class="dropdown-item" href="#bot-control">/);
     assert.doesNotMatch(html, /class="nav-link" href="#members"/);
     assert.doesNotMatch(html, /class="nav-link" href="#bot-control"/);
 });

@@ -437,3 +437,19 @@ test('setGuestCheckin refuses a registration that is not accepted any more', asy
     assert.deepEqual([done.checkedIn, done.checkedInAt], [true, NOW.toISOString()]);
     assert.equal(await setGuestCheckin({ registrationId: 'guest-admin-reg', guestId: 'nobody', checkedIn: true, now: NOW }), null);
 });
+
+test('QR, code and Discord share one write for the same participant even when submitted together', async () => {
+    const { issueReference, validReference } = require('../utils/checkinReference');
+    const eventId = 'qr-race';
+    await seedEvent(eventId);
+    await seedRegistration('qr-race-reg', eventId, 'runner');
+    const scan = issueReference(eventId, eventData(), NOW);
+    assert.ok(validReference(eventId, scan.token, NOW));
+    assert.equal(validReference(eventId + '-other', scan.token, NOW), false);
+    assert.equal(validReference(eventId, scan.token, new Date(scan.expiresAt)), false);
+    const submit = params => checkInMember({ eventId, userId: 'runner', now: NOW, ...params });
+    const results = await Promise.all([submit({ requireRunning: true, reference: scan.token }), submit({ requireRunning: true }), submit({})]);
+    assert.ok(results.every(row => row.ok));
+    assert.equal(results.filter(row => !row.alreadyCheckedIn).length, 1);
+    assert.equal((await registrationOf('qr-race-reg')).checkedInAt, NOW.toISOString());
+});

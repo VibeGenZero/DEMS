@@ -5,7 +5,7 @@
  * the answer is a private confirmation and nothing else.
  */
 const { LabelBuilder, MessageFlags, ModalBuilder, StringSelectMenuBuilder, TextDisplayBuilder } = require('discord.js');
-const { db, doc, getDoc } = require('../firebaseAdmin');
+const { loadMemberEvent } = require('./memberEvents');
 const { debugLog } = require('../utils/debugLog');
 const { buildEventUrl } = require('../utils/eventUrl');
 const { isEventOver, isRegistrationClosed, REGISTRATION_CLOSED_MESSAGE } = require('../utils/eventListing');
@@ -18,12 +18,6 @@ const { resolveInteractionRoles, checkRegistrationConditions, ensureUserProfile 
 
 // Custom ID of the wanted role select in the modal
 const WANTED_SLOT_FIELD_ID = 'wanted_slot';
-
-/** Event data, or null when it does not exist. */
-async function loadEvent(eventId) {
-    const snap = await getDoc(doc(db, 'events', eventId));
-    return snap.exists() ? snap.data() : null;
-}
 
 /**
  * Refusal of a „Vielleicht“ for this event before any input, or null.
@@ -141,7 +135,7 @@ async function completeTentative(interaction, { eventId, event, roleIds, formAns
  */
 async function handleTentativeButton(interaction, eventId) {
     debugLog('bot.tentativeButton', { eventId, userId: interaction.user.id });
-    const event = await loadEvent(eventId);
+    const event = await loadMemberEvent(eventId);
     const refusal = tentativeRefusal(event, eventId);
     if (refusal) return interaction.reply({ content: `❌ ${refusal}`, flags: MessageFlags.Ephemeral });
 
@@ -165,7 +159,7 @@ async function handleTentativeButton(interaction, eventId) {
  */
 async function handleTentativeModal(interaction, eventId) {
     debugLog('bot.tentativeModal', { eventId, userId: interaction.user.id });
-    const event = await loadEvent(eventId);
+    const event = await loadMemberEvent(eventId);
     // The event may have changed while the modal was open
     const refusal = tentativeRefusal(event, eventId);
     if (refusal) return interaction.reply({ content: `❌ ${refusal}`, flags: MessageFlags.Ephemeral });

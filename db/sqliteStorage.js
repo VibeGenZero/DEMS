@@ -71,6 +71,13 @@ function createSqliteStorage(filePath) {
     async readAll(collection) {
       return stmtAll.all(collection).map((row) => ({ id: row.id, data: JSON.parse(row.data) }));
     },
+    async measureBytes() {
+      return sqlite.pragma('page_count', { simple: true }) * sqlite.pragma('page_size', { simple: true });
+    },
+    async snapshot() {
+      return sqlite.prepare('SELECT collection, id, data FROM documents ORDER BY collection, id').all()
+        .map(row => ({ ...row, data: JSON.parse(row.data) }));
+    },
     async applyBatch(ops) {
       runBatch(ops);
     },

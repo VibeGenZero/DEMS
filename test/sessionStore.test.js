@@ -135,3 +135,44 @@ test('a broken record gives no session instead of an error', async () => {
     assert.equal(await get('sid-broken'), null);
     assert.equal((await storedDocs()).some(snap => snap.id === sessionDocId('sid-broken')), false);
 });
+
+test('revoking a device ignores in-flight session saves and never discloses a stored id', async () => {
+    const { store, set, get } = openStore();
+    const session = { ...sessionData(), device: 'phone', user: { id: 'alice' } };
+    const owner = 'sid-active';
+    const stale = 'sid-laptop';
+    await set(owner, session);
+    await set(stale, { ...session, device: 'desktop' });
+    await set('sid-other-person', { ...session, user: { id: 'bob' } });
+    const listing = await store.sessionsFor('alice', owner);
+    assert.equal(listing.length, 2);
+    assert.equal(listing[0].current, true);
+    assert.deepEqual(Object.keys(listing[0]).sort(), ['activeAt', 'current', 'device', 'reference']);
+    assert.equal(listing[1].device, 'desktop');
+    assert.doesNotMatch(JSON.stringify(listing), /sid-|csrf|alice|bob|cookie/);
+    const target = listing[1].reference;
+    assert.ok(!JSON.stringify(listing).includes(sessionDocId(stale)));
+    assert.equal(await store.revokeFor('bob', 'sid-other-person', target), 0);
+    const late = await get(stale);
+    assert.equal(await store.revokeFor('alice', owner, target), 1);
+    assert.equal(await store.revokeFor('alice', owner, target), 0);
+    await set(stale, late);
+    assert.equal(await get(stale), null);
+    assert.equal(await openStore().get(stale), null);
+    assert.equal((await get(owner)).user.id, 'alice');
+});
+
+test('bulk revocation protects the caller, even against late writes from a cold session', async () => {
+    const initial = openStore();
+    const session = { ...sessionData(), user: { id: 'carol' } };
+    await initial.set('primary', session);
+    await initial.set('cold', session);
+    const next = openStore();
+    assert.equal(await next.store.revokeFor('carol', 'primary', 'others'), 1);
+    await next.set('cold', session);
+    assert.equal(await next.get('cold'), null);
+    assert.equal((await next.get('primary')).user.id, 'carol');
+    await next.store.destroyAll({ keepAdmins: true });
+    await next.set('primary', session);
+    assert.equal(await openStore().get('primary'), null);
+});

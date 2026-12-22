@@ -287,6 +287,7 @@ async function handleThreadMessage(message) {
         discordMessageId: message.id
     };
     const ref = await addDoc(collection(db, 'comments'), comment);
+    await require('../utils/memberNotices').notifyReply(ref.id, comment);
     return ref.id;
 }
 

@@ -120,6 +120,26 @@ test('checkPackage reports an existing install', async () => {
     assert.equal(report.installedVersion, '1.0.0');
 });
 
+test('update review compares declared grants and required fields, never defaults, and binds the id', async () => {
+    const ctx = { officialIds: new Set(), customDir: tempDir() };
+    const old = { ...GOOD, permissions: ['theme'], settings: [{ type: 'text', key: 'name', label: 'Name', required: true }] };
+    await installPackage(zipOf(old), { ...ctx, replace: false });
+    const next = { ...GOOD, version: '2.0.0', sdk: 1.4, permissions: ['discord:roles'],
+        settings: [{ type: 'secret', key: 'token', label: 'Schlüssel', required: true, default: 'NO-LEAK' }] };
+    const report = checkPackage(zipOf(next), ctx);
+    assert.equal(report.ok, true, report.errors.join());
+    assert.deepEqual(report.diff, { previousSdk: 1, added: ['discord:roles'], removed: ['theme'],
+        required: [{ key: 'token', type: 'secret', label: 'Schlüssel' }], optional: [{ key: 'name', type: 'text', label: 'Name' }] });
+    assert.equal(JSON.stringify(report).includes('NO-LEAK'), false);
+    assert.equal(checkPackage(zipOf(next), { ...ctx, expectedId: 'other' }).ok, false);
+    assert.equal(checkPackage(zipOf(next), { ...ctx, fileName: 'other-2.0.0.dems' }).ok, false);
+    assert.equal(checkPackage(zipOf({ ...next, sdk: 999 }), ctx).ok, false);
+    const manifestFile = path.join(ctx.customDir, 'demo', 'plugin.json');
+    fs.writeFileSync(manifestFile, JSON.stringify({ ...old, id: 'mismatch' }));
+    await assert.rejects(installPackage(zipOf(next), { ...ctx, replace: true }), /ID/);
+    assert.equal(JSON.parse(fs.readFileSync(manifestFile)).version, old.version);
+});
+
 test('installPackage installs, refuses duplicates and replaces without leftovers', async () => {
     const ctx = { officialIds: new Set(), customDir: tempDir() };
     assert.deepEqual(await installPackage(zipOf(GOOD), { ...ctx, replace: false }), { id: 'demo', replaced: false });

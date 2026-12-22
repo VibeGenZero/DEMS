@@ -1,5 +1,6 @@
 // Profile page: one form saved at once. Unsaved changes stay while the board polls.
 import { icon } from './views.js';
+import { scheduleControls } from './schedule.js';
 
 /**
  * Split stored gamertags ("Steam: a · PSN: b") into the platform fields; parts
@@ -29,6 +30,7 @@ export function joinTags(values, platforms, rest = []) {
 
 export function profileControls(ui, field) {
     const { escapeHtml: esc, avatar, showToast, applyStyleData } = ui.helpers;
+    const schedule = scheduleControls(ui, field, markDirty);
     const selected = { watch: [], squad: [] };
     const results = { watch: [], squad: [] };
     let catalog = [];
@@ -131,6 +133,7 @@ export function profileControls(ui, field) {
         for (const key of ['watch', 'squad']) render(key, selected[key], true);
         find(field('watch'));
         field('role-card').hidden = !data.role;
+        schedule.fill(data.availability);
         dirty = false;
         field('dirty').textContent = '';
     }
@@ -148,7 +151,7 @@ export function profileControls(ui, field) {
     function rankings(data) {
         field('leaders').innerHTML = data.rankings.map((rows, i) => {
             const label = ['Spielleitung', 'Teilnahmen', 'Ruf'][i];
-            return `<div class="card sg-box"><h4>${label}</h4>${rows.length
+            return `<div class="glass-card card-padded sg-box"><h4>${label}</h4>${rows.length
                 ? `<table class="sg-table"><thead><tr><th>Platz</th><th>Mitglied</th><th>${['Runden', 'Spiele', 'Punkte'][i]}</th></tr></thead>
                 <tbody>${rows.map((r, j) => `<tr><td>${j + 1}</td><td><span class="sg-identity">${portrait(r)}${esc(r.name)}</span></td><td>${r.value}</td></tr>`).join('')}</tbody></table>`
                 : '<p>Noch keine Einträge.</p>'}</div>`;
@@ -158,11 +161,13 @@ export function profileControls(ui, field) {
         catalog = data.presets.map((p) => p.game);
         summary(data);
         rankings(data);
+        schedule.render(data, initial);
         if (initial || !dirty) fill(data);
     }
     function collect() {
         return {
             action: 'saveProfile',
+            availability: schedule.collect(),
             tags: joinTags(platforms.map((_, i) => field('tag-' + i).value), platforms, rest),
             showTags: field('showTags').checked,
             showStats: field('showStats').checked,
@@ -175,5 +180,5 @@ export function profileControls(ui, field) {
         dirty = false;
         field('dirty').textContent = '';
     }
-    return { refresh, stop, pick, find, swatch, customColor, markDirty, collect, saved };
+    return { refresh, stop, pick, find, swatch, customColor, markDirty, collect, saved, schedule };
 }

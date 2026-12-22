@@ -1,0 +1,74 @@
+#tn-page,
+#tn-games,
+.tn-card,
+.tn-board,
+.tn-board section,
+.tn-board ol,
+.tn-board li {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    min-width: 0;
+    gap: var(--space-16);
+    overflow-wrap: anywhere;
+}
+.tn-card {
+    padding: var(--density-panel-padding);
+}
+.tn-card :is(p, ol) {
+    margin: 0;
+}
+.tn-row {
+    display: flex;
+    gap: var(--space-8);
+    align-items: center;
+    flex-wrap: wrap;
+    margin-block: var(--space-4);
+}
+.tn-row strong {
+    flex: 1;
+    min-width: 0;
+}
+#tn-view {
+    align-self: flex-start;
+}
+.tn-winner {
+    font-size: var(--font-size-lg);
+    color: var(--success);
+}
+.tn-board ol {
+    padding: 0;
+    justify-content: space-around;
+    list-style: none;
+    flex: 1;
+}
+.tn-board li {
+    border: 1px solid var(--border-strong);
+    background: var(--bg-inset);
+    border-radius: var(--radius);
+    padding: var(--density-row-padding);
+    gap: var(--space-8);
+}
+#tn-page .btn {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.tn-tree {
+    flex-direction: row;
+    overflow-x: auto;
+    padding-bottom: var(--space-12);
+}
+.tn-tree section {
+    flex: 1 0 15rem;
+}
+.tn-tree li {
+    position: relative;
+}
+.tn-tree section + section li::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    right: 100%;
+    width: var(--space-16);
+    border-top: 1px solid var(--border-strong);
+}

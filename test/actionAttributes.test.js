@@ -144,7 +144,7 @@ test('the calendar arrows move one month in each direction', async () => {
     state.currentUser = MEMBER;
     const [calendarButton] = elementsWith(INDEX_HTML, 'data-click').filter(e => e.attributes['data-view'] === 'calendar');
     await app.runAction('switchView', actionElement(calendarButton));
-    const month = () => element('events-calendar').innerHTML.match(/<h4>([^<]*)<\/h4>/)[1];
+    const month = () => element('events-calendar').innerHTML.match(/<h4\b[^>]*>([^<]*)<\/h4>/)[1];
     const start = month();
     const back = actionTargets(element('events-calendar').innerHTML, 'shiftCalendarMonth').find(t => t.attributes['data-delta'] === '-1');
     await app.runAction('shiftCalendarMonth', actionElement(back));

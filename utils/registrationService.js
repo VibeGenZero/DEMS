@@ -1,9 +1,11 @@
 const { db, collection, doc, getDoc, addDoc, updateDoc, deleteDoc } = require('../firebaseAdmin');
+const { emitRegistrationCorrected } = require('../plugin-sdk/coreHooks');
 const {
     assignRole, removeRole, parseTemplate, getGuildRoles,
     addParticipantToEventChannels, removeParticipantFromEventChannels, sendGuestInvitation
 } = require('../bot');
 const { sendAutomaticDM, sendWelcomeOnce } = require('./botSettings');
+const { renderMessage } = require('./messageTemplates');
 const { debugLog } = require('./debugLog');
 const { findMissingRequiredFields, sanitizeFormAnswers } = require('./formFields');
 const { buildEventUrl } = require('./eventUrl');
@@ -11,8 +13,9 @@ const { withEventLock } = require('./eventLock');
 const { notifyRegistrationsChanged } = require('./announcementRefresh');
 const { closePendingRequests } = require('./approvalRequests');
 const { wantsDm } = require('./notificationPrefs');
+const { registrationNotice } = require('./memberNotices');
 const { OCCUPYING_STATUSES, TENTATIVE_STATUS, countOccupiedPlaces } = require('./capacity');
-const { isEventOver, isRegistrationClosed, isUnregisterClosed, REGISTRATION_CLOSED_MESSAGE, UNREGISTER_CLOSED_MESSAGE } = require('./eventListing');
+const { isEventOver, isHiddenEvent, isRegistrationClosed, isUnregisterClosed, REGISTRATION_CLOSED_MESSAGE, UNREGISTER_CLOSED_MESSAGE } = require('./eventListing');
 const {
     getSlots, findSlot, formatSlotLabel, sanitizeAltSlotIds, countSlotOccupancy, hasFreePlace, decideStatus
 } = require('./slotService');
@@ -169,10 +172,18 @@ function waitlistDmText(event) {
  * @returns {Promise<void>} -> Resolves once the DM was attempted.
  */
 async function notifyStatusChange({ registration, eventId, event, status, slotId = null }) {
+    let direct = false;
+    if (status !== registration.status) {
+        const { immediate } = await registrationNotice({
+            userId: registration.userId, registrationId: registration.id, eventId, event, status,
+            transition: 'decision:' + (registration.statusRevision || 0)
+        });
+        direct = immediate;
+    }
     try {
         const user = { id: registration.userId, displayName: registration.userName };
         if (status === REGISTRATION_STATUS.WAITLISTED) {
-            if (!(await wantsDm(user.id, 'waitlist'))) return;
+            if (!direct || !(await wantsDm(user.id, 'waitlist'))) return;
             await sendAutomaticDM(user.id, waitlistDmText(event));
             return;
         }
@@ -188,10 +199,12 @@ async function notifyStatusChange({ registration, eventId, event, status, slotId
             const slotLine = slot ? `\n🎯 Dein Slot: **${formatSlotLabel(slot)}**` : '';
             const template = customMessages.accepted || globalTemplates.accepted;
             const message = template
-                ? parseTemplate(template, vars)
+                ? (customMessages.accepted ? parseTemplate(template, vars) : renderMessage('accepted', template, vars))
                 : `✅ Du wurdest für **${event.title}** angenommen! Willkommen dabei!${slotLine}`;
-            await sendAutomaticDM(user.id, message);
-            await sendWelcomeOnce(user, registration.id || null);
+            if (direct) {
+                await sendAutomaticDM(user.id, message);
+                await sendWelcomeOnce(user, registration.id || null);
+            }
             if (event.assignRoleId) {
                 await assignRole(user.id, event.assignRoleId, process.env.DISCORD_GUILD_ID);
             }
@@ -200,15 +213,16 @@ async function notifyStatusChange({ registration, eventId, event, status, slotId
 
         const template = customMessages.rejected || globalTemplates.rejected;
         const message = template
-            ? parseTemplate(template, vars)
+            ? (customMessages.rejected ? parseTemplate(template, vars) : renderMessage('rejected', template, vars))
             : `❌ Leider wurde deine Anfrage für **${event.title}** abgelehnt.`;
-        await sendAutomaticDM(user.id, message);
+        if (direct) await sendAutomaticDM(user.id, message);
     } catch (err) {
         console.error(`[notifyStatusChange] ${status} für ${registration.userId}:`, err.message);
     }
 }
 
 async function notifyRegistration({ user, eventId, event, status, slot = null, isAlt = false, registrationId = null }) {
+    const { immediate } = await registrationNotice({ userId: user.id, registrationId, eventId, event, status });
     try {
         const templateSnap = await getDoc(doc(db, 'botMessages', 'templates'));
         const globalTemplates = templateSnap.exists() ? templateSnap.data() : {};
@@ -218,7 +232,7 @@ async function notifyRegistration({ user, eventId, event, status, slot = null, i
 
         if (status === REGISTRATION_STATUS.WAITLISTED) {
             // Members may switch this DM off (W-16); moving up is always announced
-            if (!(await wantsDm(user.id, 'waitlist'))) return;
+            if (!immediate || !(await wantsDm(user.id, 'waitlist'))) return;
             await sendAutomaticDM(user.id, waitlistDmText(event));
             return;
         }
@@ -226,10 +240,12 @@ async function notifyRegistration({ user, eventId, event, status, slot = null, i
         if (status === REGISTRATION_STATUS.ACCEPTED) {
             const template = customMessages.accepted || globalTemplates.accepted;
             const message = template
-                ? parseTemplate(template, vars)
+                ? (customMessages.accepted ? parseTemplate(template, vars) : renderMessage('accepted', template, vars))
                 : `✅ Du wurdest automatisch für **${event.title}** angenommen!${slotLine}`;
-            await sendAutomaticDM(user.id, message);
-            await sendWelcomeOnce(user, registrationId);
+            if (immediate) {
+                await sendAutomaticDM(user.id, message);
+                await sendWelcomeOnce(user, registrationId);
+            }
 
             if (event.assignRoleId) {
                 await assignRole(user.id, event.assignRoleId, process.env.DISCORD_GUILD_ID);
@@ -242,9 +258,9 @@ async function notifyRegistration({ user, eventId, event, status, slot = null, i
 
         const template = customMessages.registration || globalTemplates.registration;
         const message = template
-            ? parseTemplate(template, vars)
+            ? (customMessages.registration ? parseTemplate(template, vars) : renderMessage('registration', template, vars))
             : `📋 Deine Anfrage für **${event.title}** ist eingegangen. Bitte warte auf die Bestätigung.${slotLine}`;
-        await sendAutomaticDM(user.id, message);
+        if (immediate) await sendAutomaticDM(user.id, message);
     } catch (err) {
         console.error('[registrationService] notifyRegistration failed:', err.message);
     }
@@ -317,7 +333,7 @@ async function createRegistration({ eventId, user, formAnswers: submittedAnswers
 
     const event = eventSnap.data();
 
-    if (event.status && event.status !== 'active') {
+    if (isHiddenEvent(event) || (event.status && event.status !== 'active')) {
         return buildFailure(REGISTRATION_ERROR.INACTIVE, 'Dieses Event akzeptiert keine Anmeldungen.');
     }
     if (tentative && event.allowTentative !== true) {
@@ -336,13 +352,9 @@ async function createRegistration({ eventId, user, formAnswers: submittedAnswers
         return buildFailure(REGISTRATION_ERROR.ALREADY_REGISTERED, 'Du bist bereits registriert.');
     }
 
-    if (event.accessMode === 'role-required' && Array.isArray(event.requiredRoles) && event.requiredRoles.length > 0) {
-        const userRoles = Array.isArray(user.roles) ? user.roles : [];
-        const hasRole = event.requiredRoles.some(roleId => userRoles.includes(roleId));
-        if (!hasRole) {
-            return buildFailure(REGISTRATION_ERROR.MISSING_ROLE, 'Du hast nicht die erforderliche Rolle.');
-        }
-    }
+    const { eligibilityError, hasRequirements } = require('./eventRequirements');
+    const refusal = await eligibilityError(event, user);
+    if (refusal) return buildFailure(REGISTRATION_ERROR.MISSING_ROLE, refusal);
 
     const slots = getSlots(event);
     const rawGuests = Array.isArray(guests) ? guests : [];
@@ -368,6 +380,13 @@ async function createRegistration({ eventId, user, formAnswers: submittedAnswers
         return buildFailure(REGISTRATION_ERROR.INVALID_GUESTS, guestCheck.error);
     }
     const incomingGuests = guestCheck.guests;
+    if (hasRequirements(event)) {
+        for (const guest of incomingGuests) {
+            if (await eligibilityError(event, { id: guest.id })) {
+                return buildFailure(REGISTRATION_ERROR.MISSING_ROLE, 'Ein eingeladener Gast erfüllt die Teilnahmebedingungen nicht.');
+            }
+        }
+    }
 
     let wish = { guestCount: incomingGuests.length };
     if (slots.length > 0) {
@@ -454,6 +473,7 @@ async function registerUserForEvent({ eventId, user, formAnswers = {}, guests = 
 
     // The bench gets nothing in Discord; only the counts in the announcement change (B-17)
     if (registration.status === REGISTRATION_STATUS.TENTATIVE) {
+        await registrationNotice({ userId: user.id, registrationId, eventId, event, status: registration.status, discord: false });
         notifyRegistrationsChanged(eventId);
         return {
             ok: true,
@@ -689,6 +709,7 @@ async function unregisterUserFromEvent({ eventId, userId }) {
             return buildFailure(REGISTRATION_ERROR.UNREGISTER_CLOSED, UNREGISTER_CLOSED_MESSAGE);
         }
         await deleteDoc(doc(db, 'registrations', registration.id));
+        emitRegistrationCorrected(registration.id, { ...registration, status: 'deleted', checkedIn: false, checkedInAt: null });
         return { ok: true, registration };
     });
     if (!outcome.ok) return outcome;
@@ -753,6 +774,9 @@ async function createAdminRegistration({ eventId, member, slotId }) {
     }
 
     const registrations = await loadEventRegistrations(eventId);
+    const { hasRequirements, eligibilityError } = require('./eventRequirements');
+    const refusal = hasRequirements(event) && await eligibilityError(event, { id: member.id });
+    if (refusal) return buildFailure(REGISTRATION_ERROR.MISSING_ROLE, refusal);
     if (isOnRegistrationList(registrations, member.id)) {
         return buildFailure(REGISTRATION_ERROR.ALREADY_REGISTERED, 'Dieses Mitglied ist schon angemeldet.');
     }

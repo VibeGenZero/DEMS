@@ -11,6 +11,9 @@
 const crypto = require('crypto');
 const { db, doc, getDoc, setDoc } = require('../firebaseAdmin');
 
+const withConfigLock = require('./keyedLock').createKeyedLock();
+let revision = crypto.randomUUID();
+
 const CONFIG_DOC = ['systemSettings', 'config'];
 
 /**
@@ -68,6 +71,7 @@ async function readConfig() {
 
 async function writeConfig(next) {
     await setDoc(doc(db, ...CONFIG_DOC), next);
+    revision = crypto.randomUUID();
     cached = { ...next, values: { ...next.values } };
 }
 
@@ -136,7 +140,14 @@ function isLocked(key) {
  * @returns {Promise<{ changed: string[], applies: Set<string> }>} -> Changed keys and their `applies` classes.
  * @throws {SystemConfigError} -> Unknown or locked key.
  */
-async function saveSystemValues(values, { by = null, env = process.env } = {}) {
+function saveSystemValues(values, options = {}) {
+    return withConfigLock('config', () => saveValues(values, options));
+}
+
+async function saveValues(values, { by = null, env = process.env, expectedRevision } = {}) {
+    if (expectedRevision !== undefined && expectedRevision !== revision) {
+        throw new SystemConfigError('stale_revision', '');
+    }
     const entries = Object.entries(values || {});
     for (const [key] of entries) {
         if (!Object.hasOwn(MANAGED_KEYS, key)) throw new SystemConfigError('unknown_key', key);
@@ -212,6 +223,7 @@ function forgetSystemConfig() {
 }
 
 module.exports = {
+    configurationRevision: () => revision,
     MANAGED_KEYS,
     REQUIRED_DISCORD_KEYS,
     SystemConfigError,

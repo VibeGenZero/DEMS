@@ -5,7 +5,7 @@
  * member's participations and events and writes the file (utils/icalendar.js).
  */
 const crypto = require('crypto');
-const { parseDate, eventEndTime } = require('./eventListing');
+const { parseDate, eventEndTime, isHiddenEvent } = require('./eventListing');
 const { buildEventUrl } = require('./eventUrl');
 
 const DEFAULT_BASE_URL = 'http://localhost:3000';
@@ -48,7 +48,7 @@ function uidHost() {
  * @returns {Object|null} -> `{ uid, title, start, end, status, location, url, description, lastModified }`.
  */
 function toFeedEntry(participation, event, now, host) {
-    if (!event || event.status === 'draft' || LEFT_OUT_STATUSES.includes(participation.status)) return null;
+    if (!event || event.status === 'draft' || isHiddenEvent(event) || LEFT_OUT_STATUSES.includes(participation.status)) return null;
     const start = parseDate(event.startDate);
     if (!start || start.getTime() < now.getTime() - PAST_WINDOW_MS) return null;
 

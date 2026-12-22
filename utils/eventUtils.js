@@ -7,7 +7,7 @@ const {
 } = require('./slotService');
 const { withEventLock } = require('./eventLock');
 const { notifyRegistrationsChanged } = require('./announcementRefresh');
-const { isEventOver } = require('./eventListing');
+const { isEventOver, isHiddenEvent } = require('./eventListing');
 const { participationsOf } = require('./participations');
 
 /**
@@ -48,8 +48,16 @@ async function promoteFromWaitlist(eventId, event) {
  * @returns {Promise<Array<Object>>} -> `[{ registrationId, userId, status, slotId, expiresAt? }]`.
  */
 async function promoteFromWaitlistLocked(eventId, event, { now = new Date() } = {}) {
-    if (isEventOver(event)) return [];
-    const registrations = await loadEventRegistrations(eventId);
+    if (isHiddenEvent(event) || isEventOver(event)) return [];
+    let registrations = await loadEventRegistrations(eventId);
+    const { hasRequirements, eligibilityError } = require('./eventRequirements');
+    if (hasRequirements(event)) {
+        const eligible = [];
+        for (const entry of registrations) {
+            if (entry.status !== 'waitlisted' || !(await eligibilityError(event, { id: entry.userId }))) eligible.push(entry);
+        }
+        registrations = eligible;
+    }
     const picked = hasSlots(event)
         ? pickWaitlistPromotions(getSlots(event), registrations)
         : pickCapacityPromotions(event.maxParticipants || 0, registrations)
@@ -84,12 +92,14 @@ async function announcePromotions(eventId, event, promotions) {
     if (promotions.length === 0) return;
 
     for (const promotion of promotions) {
+        const { immediate } = await require('./memberNotices').registrationNotice({
+            ...promotion, eventId, event, transition: 'promotion:' + (promotion.expiresAt || 'direct')
+        });
         try {
             if (promotion.status === 'offered') {
-                // Always announced, also with waitlist DMs off: the member must confirm (B-15)
-                await require('../bot').sendWaitlistOffer(promotion.registrationId);
+                if (immediate) await require('../bot').sendWaitlistOffer(promotion.registrationId);
             } else {
-                await completePromotion(event, promotion);
+                await completePromotion(event, promotion, { announce: immediate, welcome: immediate });
             }
         } catch (err) {
             console.error('Promotion notification failed:', err.message);
@@ -111,7 +121,7 @@ async function announcePromotions(eventId, event, promotions) {
  * @param {boolean} [options.announce] -> Send the "Ein Platz wurde frei" DM.
  * @returns {Promise<void>}
  */
-async function completePromotion(event, promotion, { announce = true } = {}) {
+async function completePromotion(event, promotion, { announce = true, welcome = true } = {}) {
     const slot = findSlot(getSlots(event), promotion.slotId);
     const slotLine = slot ? `\n🎯 Dein Slot: **${formatSlotLabel(slot)}**` : '';
     if (promotion.status === 'accepted') {
@@ -120,7 +130,7 @@ async function completePromotion(event, promotion, { announce = true } = {}) {
                 `🎉 Ein Platz wurde frei! Du wurdest von der Warteliste für **${event.title}** in die Teilnehmerliste aufgenommen!${slotLine}`
             );
         }
-        await sendWelcomeOnce({ id: promotion.userId, displayName: promotion.userName }, promotion.registrationId || null);
+        if (welcome) await sendWelcomeOnce({ id: promotion.userId, displayName: promotion.userName }, promotion.registrationId || null);
         if (event.assignRoleId) {
             await assignRole(promotion.userId, event.assignRoleId, process.env.DISCORD_GUILD_ID);
         }
@@ -143,7 +153,7 @@ const PRIVATE_EVENT_FIELDS = ['checkinCode'];
 
 // Event fields only admins read in an answer (no secret store: the AI may pass them on to members);
 // `origin` is the plugin that created the event („Übernehmen“), members never see it
-const ADMIN_EVENT_FIELDS = ['aiNotes', 'origin'];
+const ADMIN_EVENT_FIELDS = ['aiNotes', 'origin', 'sitePreview', 'coOrganizers', 'requirements', 'announcementFailedAt', 'publication', 'releaseDelivery'];
 
 /**
  * Event data for answers outside the admin area.
@@ -168,10 +178,10 @@ const ADMIN_ONLY_STATUSES = ['draft', 'archived'];
  *
  * @param {Object|undefined} user -> Session user.
  * @param {Object} event -> The event document data.
- * @returns {boolean} -> False for draft and archived events unless the user is an admin.
+ * @returns {boolean} -> False for drafts, archived and explicitly hidden events unless the user is an admin.
  */
 function isEventVisibleTo(user, event) {
-    return !!user?.isAdmin || !ADMIN_ONLY_STATUSES.includes(event.status);
+    return !!user?.isAdmin || (!isHiddenEvent(event) && !ADMIN_ONLY_STATUSES.includes(event.status));
 }
 
 /**

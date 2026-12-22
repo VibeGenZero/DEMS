@@ -45,6 +45,30 @@ async function registrationOf(eventId, name) {
     return (await loadEventRegistrations(eventId)).find(entry => entry.userId === user(name).id);
 }
 
+test('a Discord acceptance reaches the website exactly once, including a retry of the same follow-up', async () => {
+    const { listNotifications } = require('../utils/inbox');
+    const { notifyRegistration, REGISTRATION_SOURCE } = require('../utils/registrationService');
+    const eventId = await createEvent();
+    const person = user('Bell');
+    const result = await registerUserForEvent({ eventId, user: person, source: REGISTRATION_SOURCE.DISCORD });
+    assert.equal(result.status, 'accepted');
+    await notifyRegistration({ user: person, eventId, event: result.event, status: 'accepted', registrationId: result.id });
+    const { items, unread } = await listNotifications(person.id);
+    assert.equal(unread, 1);
+    assert.equal(items.length, 1);
+    assert.equal(items[0].type, 'registration');
+    assert.deepEqual(items[0].target, { type: 'event', id: eventId });
+});
+
+test('inbox failure never rolls back a successful registration', async t => {
+    const failed = t.mock.method(require('../utils/inbox'), 'storeNotification', async () => { throw new Error('inbox offline'); });
+    const eventId = await createEvent();
+    const result = await register(eventId, 'Silent');
+    assert.equal(failed.mock.callCount(), 1);
+    assert.equal(result.status, 'accepted');
+    assert.equal((await registrationOf(eventId, 'Silent')).status, 'accepted');
+});
+
 test('a full main role falls back to the first free alternative, then to the waitlist', async () => {
     const eventId = await createEvent({ slots: SLOTS, maxParticipants: 4 });
 
@@ -305,6 +329,7 @@ test('„Vielleicht“ runs the checks of a registration (B-17)', async () => {
     const codeOf = async (fields, answer = {}) => (await maybe(await createEvent({ allowTentative: true, ...fields }), 'Pia', answer)).code;
 
     assert.equal(await codeOf({ status: 'draft' }), 'event_inactive');
+    assert.equal(await codeOf({ hidden: true }), 'event_inactive');
     assert.equal(await codeOf({ startDate: new Date(Date.now() - 180 * MINUTE).toISOString(), endDate: new Date(Date.now() - MINUTE).toISOString() }), 'event_ended');
     assert.equal(await codeOf({ startDate: inTwoDays, registrationDeadline: new Date(Date.now() - MINUTE).toISOString() }), 'registration_closed');
     assert.equal(await codeOf({ accessMode: 'role-required', requiredRoles: ['raid-role'] }), 'missing_role');

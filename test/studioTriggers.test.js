@@ -33,6 +33,13 @@ async function hooksOf(eventId, count) {
   return names;
 }
 
+test('the studio inspects registered actions before any test event exists', async () => {
+  const triggers = createTriggers({ baseUrl: server.baseUrl });
+  const result = await triggers.run('plugins');
+  assert.equal(result.ok, true);
+  assert.equal(triggers.lastEventId(), null);
+});
+
 test('create, publish and end fire event.created, event.published and event.ended', async () => {
   const triggers = createTriggers({ baseUrl: server.baseUrl });
   const created = await triggers.run('create');
