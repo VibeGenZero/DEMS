@@ -1,8 +1,8 @@
 {
-    "version": "4.0.0",
+    "version": "4.0.0-beta.1",
     "releases": [
         {
-            "version": "4.0.0",
+            "version": "4.0.0-beta.1",
             "date": "2026-12-22",
             "news": [
                 {

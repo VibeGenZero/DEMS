@@ -54,7 +54,7 @@ const RELEASE_ACTIONS = {
     '3.9.1': {
         0: openButton('#news', 'Neuigkeiten öffnen')
     },
-    '4.0.0': {
+    '4.0.0-beta.1': {
         0: openButton('#home', 'Persönliche Startseite öffnen'),
         1: openButton('#website/editor', 'Website bearbeiten (Redaktion)'),
         2: openButton('#event-management', 'Eigene Veranstaltungen verwalten'),

@@ -9,7 +9,7 @@ see_also: [frontend-app, frontend-markup, site-editor, community, community-app,
 ---
 # DEMS 4.0
 
-> TL;DR: Version 4.0.0 adds a personal dashboard, a configurable community website, delegated event management and device preferences. Start with the route table below for the feature, or follow the release entry from updates.json to the news dialog, history and release notes.
+> TL;DR: Version 4.0.0-beta.1 adds a personal dashboard, a configurable community website, delegated event management and device preferences. Start with the route table below for the feature, or follow the release entry from updates.json to the news dialog, history and release notes.
 
 ## Find a feature
 
@@ -32,8 +32,8 @@ For styling issues, check „Design und Vorlagen“ → „Designquelle“ in th
 
 ## Follow an update
 
-1. [updates.json](../../../updates.json) contains the runtime history. The 4.0.0 entry dated 2026-12-22 follows 3.10.0 and adds five German items. Three are marked as highlights. The [editorial copy](../../releases/4.0.0-news.de.json) is a test reference. Keep its item order aligned with the five developer actions in `public/js/dev/release-tile.js`.
+1. [updates.json](../../../updates.json) contains the runtime history. The 4.0.0-beta.1 entry dated 2026-12-22 follows 3.10.0 and adds five German items. Three are marked as highlights. The [editorial copy](../../releases/4.0.0-news.de.json) is a test reference. Keep its item order aligned with the five developer actions in `public/js/dev/release-tile.js`.
 2. `GET /api/updates` serves the file. `getNews()` loads it for the client and `normalizeReleases()` prepares the ordered list. After login, the dialog shows up to three highlights. Opening the public `#news` page shows the whole history and clears the unread indicator. Closing the dialog and reading the history use separate browser keys, `dems_last_seen_version` and `dems_news_read_version`.
-3. `node scripts/release.js check 4.0.0` checks the 4.0.0 build against the package metadata, lockfile and history. `node scripts/release.js notes 4.0.0` renders all five items for GitHub. The [deployment workflow](../ops/deployment.md) publishes eligible versions after a merge to `main`. A feature-branch push only updates that branch.
+3. `node scripts/release.js check 4.0.0-beta.1` checks the beta build against the package metadata, lockfile and history. `node scripts/release.js notes 4.0.0-beta.1` renders all five items for GitHub. The [deployment workflow](../ops/deployment.md) publishes eligible versions after a merge to `main`. A feature-branch push only updates that branch.
 
 For an upgrade from 3.10.0, use the [German operator guide](../../releases/4.0.0-betrieb.de.md) for backups, activation and rollback. The [acceptance report](../../releases/4.0.0-abnahme.de.md) records the browser and database checks, the 76 work items and the limits of the local setup.
