@@ -161,6 +161,14 @@ A saved empty stylesheet has a `draftAt` timestamp and previews as empty. A miss
 
 Admin-side rules (reset password for secrets, audit actions, secrets only as `{ set }`): [security](security.md).
 
+## Bundled plugin behavior in Beta 2
+
+- Event submissions use a separate queue for each proposal. Withdrawal, rejection and event hooks check the current status in that queue. A planned proposal stays linked to its first draft until that draft is deleted. Only the winning decision sends a DM.
+- Custom design serializes reads, saves, publication, discard and reset. A save arriving during publication becomes the next draft.
+- Feedback excludes private and hidden events from member lists, answers and Discord requests. Before sending, the hook rechecks the stored event. Anonymous admin summaries remain available. Community levels check current visibility before showing a historical event title and keep the original points.
+- Group search skips incomplete imported series and accepts statistics without a recent-game list. Background DMs cannot interrupt the round queue. Reputation alerts keep the Components V2 flag and start the 24-hour cooldown only after successful delivery. Rating menus use up to 25 distinct member IDs.
+- An already published giveaway without a pending list has no known deliveries to retry.
+
 ## Official plugin „Badges“ (SDK 1.4, #162)
 
 `plugins/badges/`: `rules.js` (pure: `validateBadge`, `ruleText`, `countFor`, `dueAwards`, `ICONS` — 52 Bootstrap Icons checked against the vendored font — and the German texts with Discord markdown escaped), `engine.js` (two in-memory queues: every write on `serial`, roles and messages afterwards one at a time on a background effects queue), `server.js` (admin routes below `/api/plugins/badges`: `GET/POST /badges`, `PUT/DELETE /badges/:id`, `GET /badges/:id/holders`, `POST /badges/:id/awards`, `DELETE /badges/:id/awards/:userId`, `POST /badges/:id/roles/retry`, `GET /roles/pending`, `POST /roles/retry`, `GET /meta`, `GET /members?q=`; hooks `event.ended` and `registration.checkedIn`; the profile provider), `client.js` + `assets/view.js` + `client.css` (admin tab „Badges“).

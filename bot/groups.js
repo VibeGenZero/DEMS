@@ -287,7 +287,6 @@ async function updateBoard(guild, saved, group, save, trace) {
 }
 
 let inFlight;
-let lastCommands;
 // Keep only the last failed operation per resource, until the next successful reconciliation.
 const denied = new Map();
 function permissionFailures(guildId) {
@@ -311,10 +310,7 @@ async function syncGroups(refresh) {
 async function runSync(refresh) {
     try {
         const enabled = providers();
-        const signature = enabled.map((p) => p.id).join();
-        if (lastCommands !== undefined && lastCommands !== signature)
-            await require('./commands').registerSlashCommands();
-        lastCommands = signature;
+        await require('./commands').registerSlashCommands({ onlyIfChanged: true });
         const wanted = new Map();
         for (const p of enabled) {
             for (const group of await p.provide()) wanted.set(p.id + '_' + group.id, { ...group, plugin: p.id });

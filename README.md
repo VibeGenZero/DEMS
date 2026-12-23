@@ -10,7 +10,7 @@ DEMS plant die Events deiner Discord-Community: Mitglieder melden sich mit Disco
 
 **[DEMS entdecken](https://dems.mori-takahashi.de/)** · [Screenshots](https://dems.mori-takahashi.de/#einblicke) · [Plugin-Studio](https://dems.mori-takahashi.de/#studio)
 
-**[DEMS 4.0 Beta 1 ausprobieren](#beta-testen)** · Persönlicher Start, MiniPage für eure Community und gemeinsame Eventplanung.
+**[DEMS 4.0 Beta 2 ausprobieren](#beta-testen)** · Verbesserungen für Discord, Spielersuche, Support und Eventvorschläge.
 
 ![Event-Übersicht von DEMS](docs/images/events.png)
 
@@ -131,14 +131,14 @@ Danach meldest du dich mit Discord an. Wer auf deinem Discord-Server „Administ
 
 ### Beta testen
 
-[DEMS 4.0 Beta 1](https://github.com/VibeGenZero/DEMS/releases/tag/4.0.0-beta.1) (kurz **4.0-b1**) hat auf [Docker Hub](https://hub.docker.com/r/moritakahashi/dems/tags?name=4.0.0-beta.1) den festen Tag `4.0.0-beta.1`. Mit `beta` holst du beim nächsten Pull die jeweils neueste Vorabversion. `latest` bleibt stabil.
+[DEMS 4.0 Beta 2](https://github.com/VibeGenZero/DEMS/releases/tag/4.0.0-beta.2) (kurz **4.0-b2**) hat auf [Docker Hub](https://hub.docker.com/r/moritakahashi/dems/tags?name=4.0.0-beta.2) den festen Tag `4.0.0-beta.2`. Mit `beta` holst du beim nächsten Pull die jeweils neueste Vorabversion. `latest` bleibt stabil.
 
 **Nimm eine getrennte Testinstanz** mit eigener Discord-Anwendung und eigenem Testserver. So bleiben Bot, Nachrichten und Daten deiner Community getrennt. Starte mit Docker Compose in einem neuen Ordner. Der eigene Projektname trennt die Volumes von der normalen Installation.
 
 ```bash
 mkdir dems-beta && cd dems-beta &&
-curl -fsSLo compose.yaml https://raw.githubusercontent.com/VibeGenZero/DEMS/4.0.0-beta.1/compose.yaml &&
-printf '%s\n' 'COMPOSE_PROJECT_NAME=dems-beta' 'DEMS_TAG=4.0.0-beta.1' 'DEMS_PORT=3100' > .env &&
+curl -fsSLo compose.yaml https://raw.githubusercontent.com/VibeGenZero/DEMS/4.0.0-beta.2/compose.yaml &&
+printf '%s\n' 'COMPOSE_PROJECT_NAME=dems-beta' 'DEMS_TAG=4.0.0-beta.2' 'DEMS_PORT=3100' > .env &&
 docker compose pull &&
 docker compose up -d --wait &&
 docker compose ps &&
@@ -146,6 +146,10 @@ docker compose logs dems | grep Setup-PIN
 ```
 
 Warte, bis `dems` als `healthy` erscheint. Leite eine eigene HTTPS-Testdomain auf `127.0.0.1:3100` weiter und folge mit der PIN dem [Einrichtungsassistenten](#installieren). Prüfe unter **Start** deine Woche und unter **Mehr → Website** die Vorschau der MiniPage. Melde Probleme mit Version und Schritten zur Reproduktion [auf GitHub](https://github.com/VibeGenZero/DEMS/issues/new). Lass PIN, Tokens und Mitgliedsdaten weg.
+
+**Von Beta 1 aktualisieren** – Sichere zuerst die Testinstanz. Setze im bestehenden Testordner in der `.env` nur `DEMS_TAG=4.0.0-beta.2`. Behalte den Projektnamen und die Volumes bei. Führe `docker compose pull dems && docker compose up -d --wait dems` aus. Unter **Neuigkeiten** sollte anschließend Beta 2 stehen.
+
+**Discord prüfen** – Kontrolliere unter **System → Übersicht → Discord-Rechte** die Berechtigungen. Der [Prüfbericht zu allen 15 Plugins](docs/releases/4.0.0-beta.2-tests.de.md) erklärt, wie du mit einem Testbot eine einzelne Nachricht senden und von Discord zurücklesen kannst.
 
 * **Weitere Betas testen** – Ändere im Testordner die Zeile in der `.env` auf `DEMS_TAG=beta`. Führe für jedes Update `docker compose pull dems && docker compose up -d dems` aus.
 * **Test beenden** – Führe im Testordner `docker compose down` aus. Die Testdaten bleiben erhalten. Die stabile Instanz läuft unabhängig weiter.

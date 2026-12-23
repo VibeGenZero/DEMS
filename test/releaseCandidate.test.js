@@ -4,6 +4,27 @@ const { releaseNotes } = require('../scripts/release');
 const { loadFrontendApp } = require('./helpers');
 const updates = require('../updates.json');
 
+test('beta 2 keeps the previous beta pinned and includes every shortcut and the beta images', async () => {
+    const index = updates.releases.findIndex(item => item.version === '4.0.0-beta.2');
+    assert.ok(index >= 0);
+    const release = updates.releases[index];
+    assert.equal(updates.releases[index + 1].version, '4.0.0-beta.1');
+    const notes = releaseNotes({ updates, version: release.version, images: ['moritakahashi/dems'] });
+    assert.ok(notes.includes('docker pull moritakahashi/dems:4.0.0-beta.2'));
+    assert.ok(notes.includes('docker pull moritakahashi/dems:beta'));
+    assert.doesNotMatch(notes, /dems:latest/);
+    const { app } = await loadFrontendApp({
+        '/api/dev/state': { simulations: {}, services: { services: [] }, maintenance: {}, release }
+    }, { devPanel: true });
+    const actions = await app.RELEASE_TILES[0].render();
+    const shortcuts = ['spielesuche', 'support-tickets', 'event-submissions', 'event-feedback', 'custom-design'];
+    assert.equal(release.news.length, shortcuts.length);
+    for (const [i, id] of shortcuts.entries()) {
+        assert.ok(actions.includes('data-hash="#p/' + id + '"'));
+        assert.ok(notes.includes(release.news[i].title));
+    }
+});
+
 test('the 4.0 release in updates.json drives the dialog, GitHub notes and developer panel', async () => {
     const reference = require('../docs/releases/4.0.0-news.de.json');
     const index = updates.releases.findIndex(item => item.version === '4.0.0-beta.1');

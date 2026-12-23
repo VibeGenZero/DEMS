@@ -4,7 +4,7 @@
  * The admin commands /event create and /poll create live in bot/adminCommands.js (B-13),
  * /polls and /event info in bot/infoCommands.js (B-12), /ask in bot/ask.js.
  */
-const { ActionRowBuilder, EmbedBuilder, MessageFlags, REST, Routes, SlashCommandBuilder } = require('discord.js');
+const { ActionRowBuilder, EmbedBuilder, MessageFlags, Routes, SlashCommandBuilder } = require('discord.js');
 const { db, collection, doc, getDoc, getDocs, query, where } = require('../firebaseAdmin');
 const { buildEventUrl } = require('../utils/eventUrl');
 const { isHiddenEvent } = require('../utils/eventListing');
@@ -154,19 +154,33 @@ function buildSlashCommands() {
     ].map(command => command.toJSON());
 }
 
-/**
- * Register slash commands
- */
-async function registerSlashCommands() {
+const commandState = new WeakMap();
+const COMMAND_RETRY_MS = 60_000;
+
+/** Reuse the logged-in client and let the periodic group sync retry failed registrations. */
+async function registerSlashCommands({ onlyIfChanged = false } = {}) {
+    const { client } = state;
+    const guildId = process.env.DISCORD_GUILD_ID;
+    if (!state.isReady || !client?.user?.id || !guildId) return false;
+    let current;
     try {
-        const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_BOT_TOKEN);
-        await rest.put(
-            Routes.applicationGuildCommands(state.client.user.id, process.env.DISCORD_GUILD_ID),
-            { body: [...buildSlashCommands(), ...require('./groups').commands(), ...require('./support').commands()] }
-        );
+        const body = [...buildSlashCommands(), ...require('./groups').commands(), ...require('./support').commands()];
+        const signature = JSON.stringify([guildId, body]);
+        const previous = commandState.get(client);
+        if (onlyIfChanged && previous?.signature === signature) {
+            if (previous.registered || Date.now() < previous.retryAt) return previous.registered;
+        }
+        // A rate-limited PUT can outlast the retry period. Start the delay only after failure.
+        current = { signature, registered: false, retryAt: Infinity };
+        commandState.set(client, current);
+        await client.rest.put(Routes.applicationGuildCommands(client.user.id, guildId), { body });
+        current.registered = true;
         console.log('✅ Slash Commands registriert');
+        return true;
     } catch (err) {
-        console.error('❌ Slash Command Registration Error:', err.message);
+        if (current) current.retryAt = Date.now() + COMMAND_RETRY_MS;
+        console.error('❌ Slash Command Registration Error:', err?.message || 'Unknown error');
+        return false;
     }
 }
 
@@ -180,13 +194,13 @@ async function registerSlashCommands() {
 async function refreshAskFeature() {
     if (!state.isReady) return false;
     try {
-        await registerSlashCommands();
+        const registered = await registerSlashCommands();
         const snapshot = await getDocs(query(collection(db, 'events'), where('status', '==', 'active')));
         for (const eventDoc of snapshot.docs) {
             const { announcements } = eventDoc.data();
             if (Array.isArray(announcements) && announcements.length > 0) await refreshEventAnnouncements(eventDoc.id);
         }
-        return true;
+        return registered;
     } catch (err) {
         console.error('refreshAskFeature failed:', err.message);
         return false;

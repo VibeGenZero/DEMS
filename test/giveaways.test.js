@@ -74,6 +74,15 @@ test('roles, explicit withdrawal, the deadline and admin rights hold on the serv
     assert.equal(app.notices.length, 0);
 });
 
+test('reopening a published result without recorded pending notices never resends to all winners', async () => {
+    const { app, action } = setup();
+    await app.data.set('giveaways', 'old', { ...draft, status: 'drawn', published: true, winners: ['winner'] });
+    await app.data.set('entries', 'winner', { userId: alice.id, giveawayId: 'old' });
+    app.restart();
+    assert.equal((await action('old', 'publish')).published, true);
+    assert.equal(app.notices.length, 0);
+});
+
 test('a deleted account leaves no readable reference and never receives an announcement', async () => {
     const { app, create, list, action, join } = setup();
     const { id } = await create();

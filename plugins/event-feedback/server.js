@@ -24,6 +24,9 @@ const NOT_FOUND = 'Event nicht gefunden.';
 
 const nowIso = () => new Date().toISOString();
 const isDocId = id => typeof id === 'string' && id.length >= 1 && id.length <= MAX_ID_LENGTH && !id.includes('/');
+// Archived events intentionally allow feedback, but explicit privacy always wins.
+const visibleToMembers = event => event && event.status !== 'draft'
+    && !(event.private || event.isPrivate || event.hidden || event.visibility === 'private');
 const newestFirst = (a, b) => String(b.startDate || '').localeCompare(String(a.startDate || ''));
 
 /** Whether an event is over: its end has passed, or it was archived after it started. */
@@ -69,6 +72,7 @@ function register(ctx) {
     /** The event, when the member may give feedback for it at all (a 403 answer otherwise). */
     async function eligibleEvent(eventId, userId) {
         const event = await findEvent(eventId);
+        if (!visibleToMembers(event)) throw ctx.httpError(404, NOT_FOUND);
         if (!feedbackWindow(event) || !(await mayRate(event, userId))) throw ctx.httpError(403, ERRORS.notEligible);
         return event;
     }
@@ -90,13 +94,17 @@ function register(ctx) {
     ctx.hooks.on('event.ended', async ({ event }) => {
         const now = new Date();
         // Archived before it started: it never happened (yet); a real end later asks
-        if (!hasStarted(event, now)) return;
+        if (!visibleToMembers(event) || !hasStarted(event, now)) return;
         if (await ctx.data.get(REQUESTS, event.id)) return;
         const userIds = eligibleIds(event, await ctx.registrations.list({ eventId: event.id }));
         await ctx.data.set(REQUESTS, event.id, { eventId: event.id, sentAt: nowIso(), count: userIds.length });
         const { noDm } = await ctx.settings.get();
         // A window that already closed (archived long after the end) gets no DM, only the record
-        if (noDm !== true && isOpen(event, now)) askPerDm(event, userIds);
+        if (noDm !== true && isOpen(event, now) && userIds.length) {
+            // A queued hook can outlive a visibility change or deletion.
+            const current = await ctx.events.get(event.id);
+            if (visibleToMembers(current) && isOpen(current, now)) askPerDm(current, userIds);
+        }
     });
 
     ctx.hooks.on('event.deleted', async ({ eventId }) => {
@@ -114,7 +122,8 @@ function register(ctx) {
         const own = new Map(registrations.map(entry => [entry.eventId, entry]));
         const answered = new Map(answers.map(answer => [answer.eventId, answer]));
         // Only the member's events in the window; check-in use is read per event only where it matters
-        const candidates = events.filter(event => own.has(event.id) && isOpen(event, now));
+        const visible = events.filter(visibleToMembers);
+        const candidates = visible.filter(event => own.has(event.id) && isOpen(event, now));
         const allowed = new Set();
         for (const event of candidates) {
             const registration = own.get(event.id);
@@ -124,7 +133,7 @@ function register(ctx) {
             if (ok) allowed.add(event.id);
         }
         const open = candidates.filter(event => allowed.has(event.id) && !answered.has(event.id)).sort(newestFirst).map(toEventView);
-        const done = events.filter(event => answered.has(event.id)).sort(newestFirst).map(event => ({
+        const done = visible.filter(event => answered.has(event.id)).sort(newestFirst).map(event => ({
             event: toEventView(event),
             ...plainAnswer(answered.get(event.id)),
             editable: allowed.has(event.id)

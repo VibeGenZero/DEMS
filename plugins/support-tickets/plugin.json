@@ -2,7 +2,7 @@
     "id": "support-tickets",
     "name": "Support",
     "description": "Private Anfragen für Mitglieder und das zuständige Supportteam mit Webverlauf und privaten Discord-Antworten.",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "sdk": 1.4,
     "author": "DEMS",
     "server": "server.js",

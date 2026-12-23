@@ -6,6 +6,14 @@ const { count } = require('./community');
 const day = 24 * hour;
 const offsetDay = (date, offset) => iso(Date.parse(date + 'T00:00:00Z') + offset * day).slice(0, 10);
 
+// Keep incomplete imports for repair, but never let one host block everyone's board.
+function usable(series) {
+    return typeof series?.userId === 'string' && series.userId.length > 0 && !series.userId.includes('/')
+        && typeof series.round?.game === 'string' && Array.isArray(series.dates) && series.dates.length > 0
+        && series.dates.every(date => typeof date?.id === 'string' && /^[a-zA-Z0-9_-]{1,90}$/.test(date.id)
+            && typeof date.start === 'string' && typeof date.end === 'string' && Date.parse(date.end) > Date.parse(date.start));
+}
+
 function validZone(zone) {
     if (typeof zone !== 'string' || zone.length > 64 || !/^[a-zA-Z][\w+./-]*$/.test(zone)) return false;
     try {
@@ -42,11 +50,12 @@ function schedule(ctx, check) {
     async function consume(game) {
         if (!game.weekly) return;
         const series = await db.get('series', game.host);
-        if (series?.dates[0]?.id === game.id) await keep(series, series.dates.slice(1));
+        if (usable(series) && series.dates[0].id === game.id) await keep(series, series.dates.slice(1));
     }
 
     async function sync() {
         for (const series of await db.list('series')) {
+            if (!usable(series)) continue;
             const { userId, name, round } = series;
             if (await db.get('bans', userId)) {
                 await db.delete('series', userId);
@@ -68,7 +77,7 @@ function schedule(ctx, check) {
 
     async function change({ userId, id, action }, games, remove) {
         const series = await db.get('series', userId);
-        const target = series?.dates.find(row => row.id === id);
+        const target = usable(series) && series.dates.find(row => row.id === id);
         check(target, 'Dieser Termin gehört nicht zu deiner Serie.', 403);
         const current = games.find(game => game.id === series.dates[0].id && game.host === userId);
         const stop = action === 'stopSeries';
@@ -85,7 +94,7 @@ function schedule(ctx, check) {
 
     async function forHost(userId) {
         const series = await db.get('series', userId);
-        return series ? { dates: series.dates, zone: series.zone, game: series.round.game } : null;
+        return usable(series) ? { dates: series.dates, zone: series.zone, game: series.round.game } : null;
     }
     return { build, change, consume, forHost, sync };
 }

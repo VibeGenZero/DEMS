@@ -6,6 +6,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { PluginHttpError } = require('../plugin-sdk/errors');
 const { register } = require('../plugins/event-submissions/server');
+const { officialPlugin } = require('./officialPluginHelper');
 
 const LIMIT_SENTENCE = 'Du hast schon 3 offene Vorschläge. Warte, bis das Team sie bearbeitet hat.';
 const STORAGE_DELAY_MS = 5;
@@ -13,6 +14,58 @@ const BLOCKED_AFTER_MS = 1000;
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 const member = (id) => ({ id, name: `Mitglied ${id}`, avatar: '', isAdmin: false, roles: [] });
+
+async function decisions() {
+    const plugin = officialPlugin(register, { events: { url: id => 'https://dems.test/#event/' + id } });
+    const owner = member('tom');
+    const { id } = await plugin.request('post', '/', owner, { title: 'Freitag' });
+    const origin = { plugin: 'event-submissions', ref: id };
+    return {
+        ...plugin,
+        read: () => plugin.data.get('submissions', id),
+        reject: name => plugin.request('post', '/:id/reject', { id: name, isAdmin: true }, { reason: name }, { id }),
+        withdraw: () => plugin.request('delete', '/:id', owner, {}, { id }),
+        publish: eventId => plugin.emit('event.published', { event: { id: eventId, origin } }),
+        plan: eventId => plugin.emit('event.created', { event: { id: eventId, origin } }),
+        remove: eventId => plugin.emit('event.deleted', { eventId, origin })
+    };
+}
+
+test('parallel rejections record one decision, one audit entry and one DM', async () => {
+    const app = await decisions();
+    const results = await Promise.allSettled([app.reject('alex'), app.reject('lea'), app.withdraw()]);
+    assert.deepEqual(results.map(r => r.reason?.status || r.value?.status), ['rejected', 409, 409]);
+    assert.equal((await app.read()).decidedBy, 'alex');
+    assert.equal(app.messages.length, 1);
+    assert.equal(app.audit.length, 1);
+});
+
+test('publication and withdrawal serialize with moderation and planning', async () => {
+    const app = await decisions();
+    const [published, rejected] = await Promise.allSettled([app.publish('event'), app.reject('alex')]);
+    assert.equal(published.status, 'fulfilled');
+    assert.equal(rejected.reason?.status, 409);
+    assert.equal((await app.read()).status, 'accepted');
+    assert.equal(app.messages.length, 1);
+    assert.equal(app.audit.length, 0);
+    const other = await decisions();
+    await Promise.all([other.withdraw(), other.plan('event'), other.publish('event')]);
+    assert.equal(await other.read(), null);
+    assert.equal(other.messages.length, 0);
+});
+
+test('a different draft cannot take over a planned submission and a refused change releases the queue', async () => {
+    const app = await decisions();
+    await app.plan('original');
+    await assert.rejects(app.withdraw(), { status: 409 });
+    await app.publish('copy');
+    assert.equal((await app.read()).status, 'planning');
+    assert.equal(app.messages.length, 0);
+    await app.remove('original');
+    await app.publish('replacement');
+    assert.equal((await app.read()).eventId, 'replacement');
+    assert.equal(app.messages.length, 1);
+});
 
 /**
  * A ctx with the parts `register` touches. `data.where` and `data.add` wait

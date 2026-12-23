@@ -1,7 +1,7 @@
 {
   "id": "event-feedback",
   "name": "Event-Feedback",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "sdk": 1.1,
   "description": "Teilnehmer bewerten Events nach dem Ende – das Team sieht, was gut ankommt.",
   "author": "DEMS",

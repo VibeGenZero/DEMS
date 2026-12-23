@@ -2,7 +2,7 @@
     "id": "community-levels",
     "name": "Community-Level",
     "description": "Eigene Aktivitäten und Punkte nachverfolgen. Die Teilnahme an der Rangliste ist freiwillig.",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "sdk": 1.4,
     "author": "DEMS",
     "server": "server.js",

@@ -51,14 +51,21 @@ test('blocked storage keeps online access and installation is offered on a brows
     await page.addInitScript(() => {
         const original = Storage.prototype.setItem;
         Storage.prototype.setItem = function(key, value) {
-            if (key === 'dems_offline_v1') throw new DOMException('blocked', 'SecurityError');
+            if (key === 'dems_offline_v1') {
+                window.offlineSaveBlocked = true;
+                throw new DOMException('blocked', 'SecurityError');
+            }
             return original.call(this, key, value);
         };
     });
     await loginAs(page, 'member');
     await navigate(page, 'profile');
-    await page.locator('#community-app-save').check();
+    // Saving can fail and roll back before Playwright checks the state of the checkbox.
+    await page.locator('#community-app-save').click();
+    await page.waitForFunction(() => window.offlineSaveBlocked);
     await expect(page.locator('#community-app-save')).not.toBeChecked();
+    await expect(page.locator('#community-app-save')).toBeEnabled();
+    await expect(page.locator('#community-app-status')).toContainText('keine Kopie gespeichert');
     await expect(page.locator('#profile-section')).toBeVisible();
     await expect(page.locator('#community-app-install')).toBeHidden();
     await page.evaluate(() => {

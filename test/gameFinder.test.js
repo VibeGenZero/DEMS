@@ -44,7 +44,7 @@ test('only fellow players can rate once per round', async () => {
     await assert.rejects(vote('a'));
 });
 
-function fixture(settings = {}, { avatar = '', notifications, media } = {}) {
+function fixture(settings = {}, { avatar = '', notifications, media, discord, log } = {}) {
     const tables = {};
     const table = (key) => (tables[key] ||= new Map());
     const data = {
@@ -65,7 +65,8 @@ function fixture(settings = {}, { avatar = '', notifications, media } = {}) {
         settings: { get: async () => settings },
         members: { get: async id => ({ id, name: id, avatar }), search: async () => [] },
         audit: async () => {},
-        discord: { groups: (fn) => (provider = fn), sendDM: async (to, message) => dms.push([to, message]) > 0 },
+        log,
+        discord: { groups: (fn) => (provider = fn), sendDM: async (to, message) => dms.push([to, message]) > 0, ...discord },
         httpError: (_, msg) => new Error(msg)
     });
     const play = (action, body = {}, id = 'alice') =>
@@ -73,6 +74,37 @@ function fixture(settings = {}, { avatar = '', notifications, media } = {}) {
     const board = (id = 'alice', isAdmin = false) => routes['/board']({ user: { id, isAdmin } });
     return { snapshot: () => provider(), play, board, provider, dms, routes, widgets };
 }
+
+test('a failed reputation alert can be sent on the next vote, a delivered one starts the cooldown', async () => {
+    const calls = [];
+    const discord = { sendChannelMessage: async (key, payload) => calls.push({ key, payload }) > 1 };
+    const { play, board } = fixture({ threshold: -1, log: 'moderation' }, { discord });
+    await play('create', { game: 'Portal', size: 4 });
+    const [{ id }] = (await board()).games;
+    for (const player of ['bob', 'carol', 'dave']) {
+        await play('join', { id }, player);
+        await play('down', { id, target: 'alice' }, player);
+    }
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1].key, 'log');
+    assert.deepEqual(calls[1].payload.group, { kind: 'alert', id: 'alice' });
+    assert.match(calls[1].payload.text, /-2 Punkte/);
+});
+
+test('a rejected background DM does not interrupt closing a game or the next board refresh', async () => {
+    const warnings = [];
+    const { play, board } = fixture({}, {
+        discord: { sendDM: async () => { throw new Error('Offline'); } },
+        log: { warn: message => warnings.push(message) }
+    });
+    await play('create', { game: 'Portal', size: 2 });
+    const [{ id }] = (await board()).games;
+    await play('join', { id }, 'bob');
+    await play('close', { id });
+    await new Promise(setImmediate);
+    assert.equal(warnings.length, 2);
+    assert.deepEqual((await board()).games, []);
+});
 
 test('the official game board accepts only approved images and scoped moderation closes an open dashboard round', async () => {
     const cover = { id: '3579609c-20a0-4c8f-b293-27af2b9ec333', alt: 'Titel' };

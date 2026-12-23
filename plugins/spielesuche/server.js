@@ -18,6 +18,11 @@ exports.register = function register(ctx) {
     function check(ok, message, status = 400) {
         if (!ok) throw ctx.httpError(status, message);
     }
+    // Delivery must never block the game queue or reject outside it.
+    async function sendDm(userId, message) {
+        try { await ctx.discord.sendDM(userId, message); }
+        catch { ctx.log.warn('Eine Direktnachricht zur Spielrunde konnte nicht zugestellt werden.'); }
+    }
     const profiles = require('./profile').profiles(ctx, check);
     const series = require('./schedule').schedule(ctx, check);
     // One lookup per member and request; unknown members keep the seat name.
@@ -65,7 +70,7 @@ exports.register = function register(ctx) {
                     until,
                     players: group.players.map(({ userId, name }) => ({ userId, name }))
                 });
-                void ctx.discord.sendDM(p.userId, {
+                void sendDm(p.userId, {
                     group: {
                         kind: 'rating',
                         id: group.id,
@@ -115,12 +120,12 @@ exports.register = function register(ctx) {
             }
             if (game.planned && !game.started && Date.parse(game.start) <= now) {
                 await db.update('games', game.id, { started: true });
-                for (const p of players) void ctx.discord.sendDM(p.userId, { text: game.game + ' startet jetzt.' });
+                for (const p of players) void sendDm(p.userId, { text: game.game + ' startet jetzt.' });
             }
             if (!game.reminded && Date.parse(game.end) - now <= 600000 && Date.parse(game.start) <= now) {
                 await db.update('games', game.id, { reminded: true });
                 for (const p of players)
-                    void ctx.discord.sendDM(p.userId, {
+                    void sendDm(p.userId, {
                         text: game.game + ' endet bald. Die Spielleitung kann über „Verwalten“ oder /runde verlängern weiterspielen.'
                     });
             }
@@ -165,11 +170,11 @@ exports.register = function register(ctx) {
             const { score: total } = await profiles.visible(target);
             const alert = await db.get('alerts', target);
             if (total <= settings.threshold && !(Date.parse(alert?.until) > Date.now())) {
-                await db.set('alerts', target, { userId: target, until: iso(Date.now() + 24 * hour) });
-                await ctx.discord.sendChannelMessage('log', {
+                const sent = await ctx.discord.sendChannelMessage('log', {
                     group: { kind: 'alert', id: target },
                     text: 'Rufwarnung: <@' + target + '> hat ' + total + ' Punkte. Bitte prüfen.'
                 });
+                if (sent) await db.set('alerts', target, { userId: target, until: iso(Date.now() + 24 * hour) });
             }
         }
     }
@@ -321,7 +326,7 @@ exports.register = function register(ctx) {
                     ctx.log?.warn('Eine persönliche Einladung konnte nicht zugestellt werden.');
                     continue;
                 }
-                void ctx.discord.sendDM(recipient, {
+                void sendDm(recipient, {
                     group: { kind: 'invite', id: key },
                     text
                 });

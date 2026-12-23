@@ -72,7 +72,7 @@ exports.register = function register(ctx, now = Date.now) {
         };
     }
 
-    async function deliver(ticket, row, actor, first) {
+    async function deliver(ticket, row, actor) {
         // Persist the source ID before external work. A retry or duplicated modal never sends twice.
         await ctx.data.set('tickets', ticket.id, ticket);
         if (row.internal) return detail(ticket, actor, row);
@@ -84,7 +84,8 @@ exports.register = function register(ctx, now = Date.now) {
                 });
             } catch { /* The private history remains the source of truth. */ }
         }
-        if (first || actor.origin === 'web') {
+        // A member's modal reply is private, so the team needs a neutral signal too.
+        if (row.delivery === 'pending') {
             let post = null;
             try {
                 if (!actor.offline) post = await ctx.support.signal(ticket.id, row.id);
@@ -100,7 +101,7 @@ exports.register = function register(ctx, now = Date.now) {
         const internal = body.internal === true;
         return {
             id: randomUUID(), sourceId: body.requestId, authorId: actor.id, origin: actor.origin,
-            staff, internal, text, createdAt: iso(now()), delivery: internal ? 'note' : actor.origin === 'web' ? 'pending' : 'received'
+            staff, internal, text, createdAt: iso(now()), delivery: internal ? 'note' : staff && actor.origin === 'discord' ? 'received' : 'pending'
         };
     }
     function duplicate(ticket, actor, body, text) {
@@ -127,7 +128,7 @@ exports.register = function register(ctx, now = Date.now) {
         return deliver({
             id: randomUUID(), category: body.category, userId: actor.id, assignedTo: null, status: 'open',
             createdAt: row.createdAt, updatedAt: row.createdAt, publicAt: row.createdAt, messages: [row]
-        }, row, actor, true);
+        }, row, actor);
     }
     async function reply(actor, id, body) {
         fields(body, ['text', 'internal', 'requestId']);
@@ -143,7 +144,7 @@ exports.register = function register(ctx, now = Date.now) {
         ticket.updatedAt = row.createdAt;
         if (!row.internal) ticket.publicAt = row.createdAt;
         if (row.staff) await ctx.audit('reply', actor.id, row.internal ? 'Interne Supportnotiz erstellt' : 'Supportanfrage beantwortet');
-        return deliver(ticket, row, actor, false);
+        return deliver(ticket, row, actor);
     }
     async function change(actor, id, body) {
         fields(body, ['action']);

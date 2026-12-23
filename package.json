@@ -1,6 +1,6 @@
 {
   "name": "dems",
-  "version": "4.0.0-beta.1",
+  "version": "4.0.0-beta.2",
   "description": "Dein Event-Management-System",
   "main": "server.js",
   "engines": {
@@ -14,6 +14,7 @@
     "dev:volume": "node dev/volume.js",
     "test": "node --experimental-vm-modules --disable-warning=ExperimentalWarning --test \"test/**/*.test.js\"",
     "test:e2e": "playwright test",
+    "test:discord": "node scripts/check-discord.js",
     "loadtest:smoke": "k6 run loadtest/smoke.js",
     "loadtest:browse": "k6 run loadtest/browse.js",
     "loadtest:rush": "k6 run loadtest/rush.js",

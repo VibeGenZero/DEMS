@@ -286,7 +286,7 @@ async function publishChannelText({ channelId, messageId, content }) {
 }
 
 async function sendPluginChannelMessage(channelId, payload = {}) {
-    mockLog(`Plugin-Nachricht in ${describeChannel(channelId)}`, payload.content);
+    mockLog(`Plugin-Nachricht in ${describeChannel(channelId)}`, payload.content ?? describePayload(payload));
     return true;
 }
 

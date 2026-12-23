@@ -39,6 +39,14 @@ function adjustFreeCssLineError(message, compiledCss) {
  * @param {object} ctx -> The plugin context of the SDK.
  */
 function register(ctx) {
+    // Keep the theme and its editable source together, even across overlapping admin requests.
+    let tail = Promise.resolve();
+    const serialize = handler => input => {
+        const result = tail.then(() => handler(input));
+        tail = result.catch(() => {});
+        return result;
+    };
+
     async function publishDraft(user, { allowCssChange }) {
         const [draft, prevPublished] = await Promise.all([
             ctx.data.get(COLLECTION, DRAFT_ID),
@@ -84,7 +92,7 @@ function register(ctx) {
         return { published };
     }
 
-    ctx.routes.get('/', { access: 'admin' }, async () => {
+    ctx.routes.get('/', { access: 'admin' }, serialize(async () => {
         const [published, draft] = await Promise.all([
             ctx.data.get(COLLECTION, PUBLISHED_ID),
             ctx.data.get(COLLECTION, DRAFT_ID),
@@ -96,9 +104,9 @@ function register(ctx) {
             defaults: DEFAULTS,
             warnings: contrastWarnings(active),
         };
-    });
+    }));
 
-    ctx.routes.put('/draft', { access: 'admin' }, async ({ user, body }) => {
+    ctx.routes.put('/draft', { access: 'admin' }, serialize(async ({ user, body }) => {
         const check = validateSource(body);
         if (!check.ok) {
             throw ctx.httpError(400, check.message);
@@ -125,25 +133,25 @@ function register(ctx) {
             draft,
             warnings: contrastWarnings(source),
         };
-    });
+    }));
 
-    ctx.routes.delete('/draft', { access: 'admin' }, async () => {
+    ctx.routes.delete('/draft', { access: 'admin' }, serialize(async () => {
         await ctx.theme.discardDraft();
         await ctx.data.delete(COLLECTION, DRAFT_ID);
         return { success: true };
-    });
+    }));
 
-    ctx.routes.post('/publish', { access: 'admin' }, async ({ user }) =>
-        publishDraft(user, { allowCssChange: false })
+    ctx.routes.post('/publish', { access: 'admin' },
+        serialize(({ user }) => publishDraft(user, { allowCssChange: false }))
     );
 
     ctx.routes.post(
         '/publish-css',
         { access: 'admin', password: true },
-        async ({ user }) => publishDraft(user, { allowCssChange: true })
+        serialize(({ user }) => publishDraft(user, { allowCssChange: true }))
     );
 
-    ctx.routes.post('/reset', { access: 'admin' }, async ({ user }) => {
+    ctx.routes.post('/reset', { access: 'admin' }, serialize(async ({ user }) => {
         await ctx.theme.clear();
         await Promise.all([
             ctx.data.delete(COLLECTION, DRAFT_ID),
@@ -151,7 +159,7 @@ function register(ctx) {
         ]);
         await ctx.audit('reset', user.id, 'Design auf Standard zurückgesetzt');
         return { success: true };
-    });
+    }));
 }
 
 module.exports = { register };

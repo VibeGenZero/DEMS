@@ -137,6 +137,12 @@ test('a plugin channel message is posted without any mentions, whatever the payl
         const payload = { content: '@everyone <@&123> hi', components: [], allowedMentions: { parse: ['everyone'] } };
         assert.equal(await bot.sendPluginChannelMessage('c1', payload), true);
         assert.deepEqual(sent, [{ content: '@everyone <@&123> hi', components: [], allowedMentions: { parse: [] } }]);
+        const { MessageFlags } = require('discord.js');
+        const components = [{ type: 17, components: [{ type: 10, content: '@everyone' }] }];
+        assert.equal(await bot.sendPluginChannelMessage('c1', {
+            ...payload, components, flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral
+        }), true);
+        assert.deepEqual(sent[1], { flags: MessageFlags.IsComponentsV2, components, allowedMentions: { parse: [] } });
     } finally {
         state.isReady = false;
         bot.client.channels.fetch = originalFetch;

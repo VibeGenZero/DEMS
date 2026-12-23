@@ -257,6 +257,19 @@ test('beyond the post limit sendChannelMessage answers false; refused posts keep
     assert.equal(await discord.sendDM(USER, { text: 'DMs zählen extra' }), true);
 });
 
+test('failed lookups and delivery reject safely even without an Error object', async () => {
+    const discord = createDiscordApi({
+        pluginId: 'offline', permissions: ['discord:dm', 'discord:channel', 'roles:read'],
+        readSettings: async () => ({ notifyChannel: CHANNEL }), settingsSchema: SCHEMA, limiter: createMessageLimiter(), log,
+        userExists: async () => true, guildRoles: async () => { throw new Error('Offline'); },
+        sendDm: () => Promise.reject(null), sendChannel: () => Promise.reject()
+    });
+    assert.equal(await discord.sendDM(USER, { text: 'Hallo' }), false);
+    assert.equal(await discord.sendChannelMessage('notifyChannel', { text: 'Hallo' }), false);
+    assert.deepEqual(await discord.roleOptions(), []);
+    assert.equal(logs.error.length, 3);
+});
+
 test('a missing permission throws PluginPermissionError', async () => {
     const noDm = api({ permissions: ['discord:channel'], settings: { notifyChannel: CHANNEL } });
     await assert.rejects(noDm.sendDM(USER, { text: 'Hallo' }), PluginPermissionError);

@@ -26,10 +26,7 @@ function commands() {
 /** Refresh the opt-in command on activation or removal. */
 async function refreshSupportCommands() {
     if (!state.isReady) return false;
-    try {
-        await require('./commands').registerSlashCommands();
-        return true;
-    } catch { return false; }
+    return require('./commands').registerSlashCommands();
 }
 
 /** Refuse inherited public access, unrelated role/member grants and channels outside this guild. */

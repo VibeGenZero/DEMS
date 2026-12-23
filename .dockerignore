@@ -24,6 +24,7 @@ tickets-4.0/
 scripts/
 # The plugin CLI stays: operators install .dems packages inside the container
 !scripts/plugin.js
+!scripts/check-discord.js
 test/
 loadtest/
 landing/

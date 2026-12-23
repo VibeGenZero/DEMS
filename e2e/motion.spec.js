@@ -456,6 +456,27 @@ test('a navbar click during the flight wins and leaves no flight behind', async 
     expect(errors).toEqual([]);
 });
 
+test('a new destination wins even before the hashchange event reaches the router', async ({ page }) => {
+    const errors = watchErrors(page);
+    await loginAs(page, 'member');
+    const card = overviewCard(page);
+    await expect(card).toBeVisible();
+    const hash = await card.evaluate(async el => {
+        el.click();
+        const opening = window.gsap.getTweensOf('.card-flight-sheet')[0].parent;
+        // End the animation in the same task as the navigation. The browser queues hashchange for later.
+        window.location.hash = '#polls';
+        opening.progress(1);
+        await Promise.resolve();
+        return window.location.hash;
+    });
+    expect(hash).toBe('#polls');
+    await expect(page.locator('#polls-section')).toBeVisible();
+    await expect(flightLayer(page)).toBeHidden();
+    await expect(card).not.toHaveClass(/is-flying/);
+    expect(errors).toEqual([]);
+});
+
 test('leaving the page while the flight fades out ends the flight', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== 'desktop', 'the folded menu on the phone needs two clicks');
     await loginAs(page, 'member');

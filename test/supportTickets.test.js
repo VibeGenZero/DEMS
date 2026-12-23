@@ -54,6 +54,19 @@ test('private Discord and website share an idempotent ticket history, notes neve
     assert.doesNotMatch(JSON.stringify(app.audit), /private Nachricht|Geheime Notiz/);
 });
 
+test('a member replying privately in Discord signals the team once without relaying the text', async () => {
+    const { createTicket, posts, discord, app } = setup();
+    const { id } = await createTicket();
+    const reply = { action: 'reply', ticketId: id, userId: owner.id, messageId: '991234567891234568', text: 'Meine Ergänzung' };
+    await Promise.all([discord(reply), discord(reply)]);
+    app.restart();
+    await discord(reply);
+    assert.equal(posts.length, 2);
+    assert.equal(posts[1].ticketId, id);
+    assert.notEqual(posts[1].messageId, posts[0].messageId);
+    assert.doesNotMatch(JSON.stringify(posts), /Ergänzung/);
+});
+
 test('authorization is checked again for web and Discord, even after assignment or closure', async () => {
     const { createTicket, change, read, answer, revoke, discord } = setup();
     const { id } = await createTicket();

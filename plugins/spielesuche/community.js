@@ -12,8 +12,9 @@ async function rate(db, group, userId, target, score) {
 
 async function count(db, userId, name, gameId, host, game) {
     const old = await db.get('stats', userId);
-    if (old?.recent.includes(gameId)) return;
-    const favorites = old?.favorites || [];
+    const recent = Array.isArray(old?.recent) ? old.recent : [];
+    if (recent.includes(gameId)) return;
+    const favorites = Array.isArray(old?.favorites) ? old.favorites.filter(item => item?.game) : [];
     const item = favorites.find((entry) => entry.game === game);
     if (item) item.count++;
     else favorites.push({ game, count: 1 });
@@ -22,7 +23,7 @@ async function count(db, userId, name, gameId, host, game) {
         name,
         last: new Date().toISOString(),
         favorites: favorites.sort((a, b) => b.count - a.count).slice(0, 30),
-        recent: [gameId, ...(old?.recent || [])].slice(0, 40),
+        recent: [gameId, ...recent].slice(0, 40),
         hosted: (old?.hosted || 0) + Number(host),
         joined: (old?.joined || 0) + Number(!host)
     });

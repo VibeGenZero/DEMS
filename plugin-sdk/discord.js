@@ -33,6 +33,7 @@ const URL_MAX = 512;
 const SNOWFLAKE = /^\d{17,20}$/;
 
 const isSnowflake = value => typeof value === 'string' && SNOWFLAKE.test(value);
+const failureMessage = err => err?.message || 'Unbekannter Fehler';
 
 /**
  * Whether a URL points into this DEMS (an event, a plugin page, …).
@@ -158,8 +159,15 @@ function groupMessage(pluginId, text, link, group) {
     if (group.kind === 'invite') buttons.push(button('join', 'Dabei', ButtonStyle.Success));
     if (group.kind === 'alert') buttons.push(button('modBan', 'Sperren', ButtonStyle.Danger), button('ignore', 'Ignorieren', ButtonStyle.Secondary));
     if (group.kind === 'rating') {
-        const options = (group.players || []).filter(p => isSnowflake(p.userId)).slice(0, RATING_MAX)
-            .map(p => ({ label: String(p.name || 'Mitglied').slice(0, 100), value: p.userId }));
+        const options = [];
+        const seen = new Set();
+        for (const player of Array.isArray(group.players) ? group.players : []) {
+            if (!isSnowflake(player?.userId) || seen.has(player.userId)) continue;
+            seen.add(player.userId);
+            const label = String(player.name || '').trim().slice(0, 100) || 'Mitglied';
+            options.push({ label, value: player.userId });
+            if (options.length === RATING_MAX) break;
+        }
         if (options.length) {
             for (const [action, placeholder] of [['rateUp', 'Positiv bewerten …'], ['rateDown', 'Negativ bewerten …']]) {
                 body.push({ type: 1, components: [{ type: 3, custom_id: id(action), placeholder, min_values: 1, max_values: options.length, options }] });
@@ -329,8 +337,8 @@ function createDiscordApi({
                 await report(sent ? 'sent' : 'dropped', sent ? null : DM_NOT_DELIVERED);
                 return sent;
             } catch (err) {
-                log.error(`${what} fehlgeschlagen:`, err.message);
-                await report('dropped', `Senden fehlgeschlagen: ${err.message}`);
+                log.error(`${what} fehlgeschlagen:`, failureMessage(err));
+                await report('dropped', `Senden fehlgeschlagen: ${failureMessage(err)}`);
                 return false;
             }
         },
@@ -373,8 +381,8 @@ function createDiscordApi({
                 report(sent ? 'sent' : 'dropped', sent ? null : POST_NOT_DELIVERED);
                 return sent;
             } catch (err) {
-                log.error(`${what} fehlgeschlagen:`, err.message);
-                report('dropped', `Senden fehlgeschlagen: ${err.message}`);
+                log.error(`${what} fehlgeschlagen:`, failureMessage(err));
+                report('dropped', `Senden fehlgeschlagen: ${failureMessage(err)}`);
                 return false;
             }
         },
@@ -382,9 +390,14 @@ function createDiscordApi({
         /** Read-only role selection for review queues, including roles the bot cannot assign. */
         async roleOptions() {
             requirePermission('roles:read');
-            const roles = await guildRoles();
-            return (Array.isArray(roles) ? roles : []).filter(role => !role.managed && role.name !== '@everyone')
-                .map(({ id, name, color }) => ({ id, name, color: color ? '#' + color.toString(16).padStart(6, '0') : null }));
+            try {
+                const roles = await guildRoles();
+                return (Array.isArray(roles) ? roles : []).filter(role => role && !role.managed && role.name !== '@everyone')
+                    .map(({ id, name, color }) => ({ id, name, color: color ? '#' + color.toString(16).padStart(6, '0') : null }));
+            } catch (err) {
+                log.error('Rollen konnten nicht gelesen werden:', failureMessage(err));
+                return [];
+            }
         },
 
         /**

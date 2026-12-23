@@ -1,6 +1,35 @@
 {
-    "version": "4.0.0-beta.1",
+    "version": "4.0.0-beta.2",
     "releases": [
+        {
+            "version": "4.0.0-beta.2",
+            "date": "2026-12-23",
+            "news": [
+                {
+                    "title": "Zuverlässigere Discord-Nachrichten",
+                    "content": "Die Spielersuche sendet Rufwarnungen mit den passenden Moderationsbuttons. Fehlt die Zustellung, kann die nächste Bewertung eine neue Warnung auslösen. Lange Shop-Links verhindern keine Gruppenbeiträge mehr. Ankündigungen erwähnen nur die ausgewählten Rollen. Nach einem Verbindungsfehler versucht der Bot erneut, seine Slash-Befehle zu registrieren.",
+                    "highlight": true
+                },
+                {
+                    "title": "Ein Hinweis bei neuen Supportantworten",
+                    "content": "Wenn du in Discord auf deine Anfrage antwortest, erhält das Supportteam auch bei Rückfragen einen Hinweis im eingerichteten privaten Kanal. Der Nachrichtentext bleibt im geschützten Verlauf.",
+                    "highlight": true
+                },
+                {
+                    "title": "Eventvorschläge nur einmal entscheiden",
+                    "content": "Bearbeiten mehrere Personen denselben Vorschlag gleichzeitig, zählt die erste gültige Entscheidung. So bekommst du keine doppelten oder widersprüchlichen Direktnachrichten.",
+                    "highlight": true
+                },
+                {
+                    "title": "Ausgeblendete Events bleiben privat",
+                    "content": "Das Feedback blendet private Termine auch nach einer Bewertung aus und verschickt dafür keine Anfragen. Im Community-Level bleibt die Punktzahl erhalten, der Eventtitel wird ausgeblendet."
+                },
+                {
+                    "title": "Sicherer speichern und neu starten",
+                    "content": "Ein neuer Designentwurf bleibt erhalten, wenn gerade jemand das vorherige Design veröffentlicht. Die Spielersuche kommt mit unvollständigen Terminserien und älteren Statistiken zurecht. Bereits veröffentlichte Gewinnspiele lassen sich auch ohne alte Versandliste erneut öffnen. Wenn du während der Kartenanimation die Seite wechselst, bleibt dein Ziel geöffnet."
+                }
+            ]
+        },
         {
             "version": "4.0.0-beta.1",
             "date": "2026-12-22",

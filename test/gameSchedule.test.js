@@ -15,6 +15,31 @@ function setup(contacts = []) {
     return { ...app, play, board };
 }
 
+test('an incomplete saved series cannot break the board or Discord sync for other hosts', async () => {
+    const { play, board, restart, groups, data } = setup();
+    await play(bob, 'create', { game: 'Portal' });
+    for (const dates of [[], null, [null]]) {
+        await data.set('series', alice.id, { userId: alice.id, round: { game: 'Portal' }, dates });
+        restart();
+        const result = await board();
+        assert.equal(result.series, null);
+        assert.equal(result.games.length, 1);
+        assert.equal((await groups()).length, 1);
+        assert.ok(await data.get('series', alice.id), 'preserve imported data');
+    }
+});
+
+test('creating and joining still work with old stats missing the recent game list', async () => {
+    const { play, board, data } = setup();
+    for (const user of [alice, bob]) await data.set('stats', user.id, { userId: user.id, hosted: 3, joined: 2 });
+    await play(alice, 'create', { game: 'Portal' });
+    const [{ id }] = (await board()).games;
+    await play(bob, 'join', { id });
+    assert.equal((await data.get('stats', alice.id)).hosted, 4);
+    assert.equal((await data.get('stats', bob.id)).joined, 3);
+    assert.deepEqual((await data.get('stats', bob.id)).recent, [id]);
+});
+
 test('a weekly game keeps its local hour, one roster, and skipped dates across restarts', async t => {
     t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2027-03-19T10:00:00Z') });
     const { play, board, restart, groups } = setup();

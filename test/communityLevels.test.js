@@ -12,7 +12,7 @@ function setup() {
     const registration = { id: 'r', userId: 'alpha', eventId: event.id, status: 'accepted', checkedIn: false };
     const rows = [registration];
     const app = officialPlugin(register, {
-        events: { get: async id => id === event.id ? event : null },
+        events: { get: async id => id === event.id ? event : null, list: async () => [event] },
         registrations: { list: async ({ eventId, userId }) => rows.filter(row => row.eventId === eventId && (!userId || userId === row.userId)) }
     });
     const check = () => app.emit('registration.checkedIn', { registration, eventId: event.id });
@@ -77,6 +77,22 @@ test('undo, rejection and cancellation append only compensating entries, at thei
     const before = (await read()).activities;
     await app.emit('event.deleted', { eventId: event.id });
     assert.deepEqual((await read()).activities, before);
+});
+
+test('hiding an event masks its recorded activity title without removing earned points', async () => {
+    const { end, event, read, app } = setup();
+    await end();
+    const before = await read();
+    assert.equal(before.activities[0].title, event.title);
+    for (const [field, value] of Object.entries({ hidden: true, isPrivate: true, private: true, visibility: 'private' })) {
+        event[field] = value;
+        app.restart();
+        const hidden = await read();
+        assert.deepEqual(hidden.progress, before.progress);
+        assert.equal(hidden.activities[0].title, 'Event');
+        delete event[field];
+    }
+    assert.equal((await read()).activities[0].title, event.title);
 });
 
 test('thresholds are positive and ordered, private histories never enter the opt-in ranking', async () => {

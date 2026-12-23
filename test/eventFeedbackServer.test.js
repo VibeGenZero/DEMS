@@ -155,6 +155,35 @@ test('the open list holds only events in the window the member may still rate', 
 
 // ── Requests per DM ─────────────────────────────────────────────────────
 
+test('hidden events disappear from open and answered feedback, but admins keep the anonymous summary', async () => {
+    const { db, doc, updateDoc } = store();
+    const member = await client('member');
+    const other = await client('raider');
+    for (const [field, value] of Object.entries({ hidden: true, isPrivate: true, private: true, visibility: 'private' })) {
+        const id = await endedEvent('fb-hide-' + field, 1);
+        for (const name of ['member', 'raider']) await reg(id, name);
+        const route = API + '/events/' + id + '/mine';
+        await json(await member.send('PUT', route, { rating: 5 }));
+        await updateDoc(doc(db, 'events', id), { [field]: value });
+        assert.equal((await member.request(route)).status, 404, field);
+        assert.equal((await member.send('PUT', route, { rating: 1 })).status, 404, field);
+        assert.equal((await json(await member.request(API + '/mine'))).done.some(row => row.event.id === id), false, field);
+        assert.equal((await json(await other.request(API + '/mine'))).open.some(row => row.id === id), false, field);
+        assert.equal((await json(await admin.request(API + '/events/' + id + '/summary'))).average, 5);
+    }
+});
+
+test('archiving a hidden event never puts its title into a Discord feedback request', async () => {
+    for (const [title, hidden] of [['Verdeckter Abend', true], ['Sichtbarer Abend', false]]) {
+        const id = await endedEvent('fb-dm-' + hidden, 1, { status: 'active', title, hidden });
+        await reg(id, 'member');
+        await json(await admin.send('PUT', '/api/admin/events/' + id + '/status', { status: 'archived' }));
+    }
+    // Both hooks use the same queue, so the second request proves the first hook finished.
+    await eventually(() => dmLines('Sichtbarer Abend'), count => count === 1, 'visible feedback request');
+    assert.equal(dmLines('Verdeckter Abend'), 0);
+});
+
 async function activeEventWith(title, personaIds, fields = {}) {
     const event = await json(await admin.send('POST', '/api/admin/events', {
         title, status: 'active', approvalMode: 'instant', category: 'Feedback-DM',

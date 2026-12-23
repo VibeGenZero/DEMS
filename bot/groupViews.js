@@ -74,6 +74,25 @@ function heading(header, title, subtitle, avatar) {
     return { type: 9, components: [block], accessory: { type: 11, media: { url: avatar }, description: 'Spielleitung' } };
 }
 
+/** Reserve the roster and a possible role ping first. Never send a truncated shop URL. */
+function addDetails(lines, title, round) {
+    const titleText = title.type === 9 ? title.components[0].content : title.content;
+    let room = MESSAGE_TEXT_MAX - 60 - used([titleText, ...lines]);
+    const facts = (round.facts || []).map(f => '**' + escapeMarkdown(f.name) + '** ' + escapeMarkdown(f.value)).join(' · ');
+    const details = fitText(facts, room);
+    if (details) lines.push(details);
+    room -= details.length;
+    let note = round.comment ? fitText('**Hinweis** ' + escapeMarkdown(round.comment), room) : '';
+    // Percent encoding can turn a valid 400-character input into several thousand characters.
+    const url = round.shop && URL.parse(round.shop);
+    if (url?.protocol === 'https:' && !url.username && !url.password) {
+        const shop = (note ? ' · ' : '') + '[Zum Shop](<' + url.href + '>)';
+        if (note.length + shop.length <= room) note += shop;
+    }
+    if (note) lines.push(note);
+    return room - note.length;
+}
+
 /**
  * Public post of one round.
  *
@@ -103,16 +122,9 @@ function post(group) {
         '**Spielleitung** <@' + group.host + '>' + (group.stats ? ' · ' + group.stats.hosted + ' Runden geleitet' : '') +
             '\n**Dabei (' + members.length + '/' + group.size + ')** ' + roster.map(id => '<@' + id + '>').join(', ')
     ];
-    const facts = (group.facts || []).map(f => '**' + escapeMarkdown(f.name) + '** ' + escapeMarkdown(f.value)).join(' · ');
-    if (facts) lines.push(facts);
-    const shop = group.shop ? '[Zum Shop](<' + new URL(group.shop).href + '>)' : '';
-    const note = [group.comment && '**Hinweis** ' + escapeMarkdown(group.comment), shop].filter(Boolean).join(' · ');
-    if (note) lines.push(note);
     const title = heading(header, escapeMarkdown(group.game), escapeMarkdown(group.subtitle || group.platform || ''), group.hostAvatar);
-    const titleText = title.type === 9 ? title.components[0].content : title.content;
-    // Gamertags get what the other texts leave of Discord's budget (a ping line may come on top)
+    const room = addDetails(lines, title, group);
     const tags = roster.filter(id => group.tags?.[id]).map(id => '<@' + id + '> · ' + escapeMarkdown(group.tags[id]));
-    const room = MESSAGE_TEXT_MAX - 60 - used([titleText, ...lines]);
     const tagBlock = tags.length ? fitText('-# Gamertags\n' + tags.join('\n'), room) : '';
     const accent = group.spotlight ? GOLD : group.scheduled ? BLURPLE : group.color ?? TEAL;
     return v2([container(accent, [title, separator(), ...lines.map(text), tagBlock && text(tagBlock), actions])]);
@@ -212,18 +224,15 @@ function preview(result, plugin) {
     const { id, round } = result;
     const when = round.scheduled ? 'Start ' + stamp(round.start, 'f') + ' (' + stamp(round.start, 'R') + ')' : 'startet sofort';
     const lines = ['**' + round.vacancy + '** · ' + when + ' · Dauer ' + round.length];
-    const facts = (round.facts || []).map(f => '**' + escapeMarkdown(f.name) + '** ' + escapeMarkdown(f.value)).join(' · ');
-    if (facts) lines.push(facts);
-    const shop = round.shop ? '[Zum Shop](<' + new URL(round.shop).href + '>)' : '';
-    const note = [round.comment && '**Hinweis** ' + escapeMarkdown(round.comment), shop].filter(Boolean).join(' · ');
-    if (note) lines.push(note);
     const header = 'Vorschau · Spielersuche · ' + (round.scheduled ? 'Geplant' : 'Läuft');
+    const title = heading(header, escapeMarkdown(round.game), escapeMarkdown(round.subtitle || ''), round.hostAvatar);
+    addDetails(lines, title, round);
     const picked = (options, value) => options.map(item => ({ ...item, default: item.value === String(value) }));
     const seats = Array.from({ length: 24 }, (_, i) => choice(String(i + 2) + ' Plätze', i + 2));
     if (result.seats > 25) seats.push(choice(result.seats + ' Plätze', result.seats));
     return v2([
         container(round.scheduled ? BLURPLE : TEAL, [
-            heading(header, escapeMarkdown(round.game), escapeMarkdown(round.subtitle || ''), round.hostAvatar),
+            title,
             separator(),
             ...lines.map(text)
         ]),

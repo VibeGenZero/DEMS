@@ -60,6 +60,10 @@ function createKeyedQueue() {
  */
 function register(ctx) {
     const serializeByMember = createKeyedQueue();
+    const serializeBySubmission = createKeyedQueue();
+
+    // Both routes and event hooks must check the current status inside the same queue.
+    const change = handler => input => serializeBySubmission(input.params.id, () => handler(input));
 
     /** @returns {Promise<object>} -> The submission; a 404 answer when there is none. */
     async function findSubmission(id) {
@@ -152,16 +156,16 @@ function register(ctx) {
         return statusFilter(await ctx.data.list(COLLECTION), filter);
     });
 
-    ctx.routes.delete('/:id', { access: 'member' }, async ({ user, params }) => {
+    ctx.routes.delete('/:id', { access: 'member' }, change(async ({ user, params }) => {
         const submission = await findSubmission(params.id);
         if (submission.userId !== user.id || submission.status !== 'open') {
             throw ctx.httpError(409, MESSAGES.notWithdrawable);
         }
         await ctx.data.delete(COLLECTION, submission.id);
         return { success: true };
-    });
+    }));
 
-    ctx.routes.post('/:id/reject', { access: 'admin' }, async ({ user, params, body }) => {
+    ctx.routes.post('/:id/reject', { access: 'admin' }, change(async ({ user, params, body }) => {
         if (!isPlainObject(body)) throw ctx.httpError(400, MESSAGES.invalid);
         const reason = validateReason(body.reason);
         if (!reason.ok) throw ctx.httpError(400, reason.error);
@@ -179,43 +183,39 @@ function register(ctx) {
         await ctx.audit('reject', user.id, `Vorschlag „${submission.title}“ abgelehnt`, submission.id);
         send('Direktnachricht', ctx.discord.sendDM(submission.userId, { text: rejectedDm(submission.title, reason.value) }));
         return rejected;
-    });
+    }));
 
     // ── Hooks ───────────────────────────────────────────────────────────
 
-    /** The submission an event origin names, only when it is in one of `statuses`; else null. */
-    async function submissionOf(eventOrigin, statuses) {
-        if (!eventOrigin || eventOrigin.plugin !== PLUGIN_ID || !isDocId(eventOrigin.ref)) return null;
-        const submission = await ctx.data.get(COLLECTION, eventOrigin.ref);
-        return submission && statuses.includes(submission.status) ? submission : null;
+    /** A planned submission belongs to its original draft until that draft is deleted. */
+    async function transition(origin, eventId, statuses, patch) {
+        if (origin?.plugin !== PLUGIN_ID || !isDocId(origin.ref)) return null;
+        return serializeBySubmission(origin.ref, async () => {
+            const submission = await ctx.data.get(COLLECTION, origin.ref);
+            if (!submission || !statuses.includes(submission.status)) return null;
+            if (submission.status === 'planning' && submission.eventId !== eventId) return null;
+            const now = nowIso();
+            return ctx.data.update(COLLECTION, submission.id, { ...patch(now), updatedAt: now });
+        });
     }
 
-    ctx.hooks.on('event.created', async ({ event }) => {
-        const submission = await submissionOf(event && event.origin, ['open']);
-        if (!submission) return;
-        await ctx.data.update(COLLECTION, submission.id, { status: 'planning', eventId: event.id, updatedAt: nowIso() });
-    });
+    ctx.hooks.on('event.created', ({ event }) =>
+        transition(event?.origin, event?.id, ['open'], () => ({ status: 'planning', eventId: event.id })));
 
     ctx.hooks.on('event.published', async ({ event }) => {
-        const submission = await submissionOf(event && event.origin, OPEN_STATUSES);
-        if (!submission) return;
-        const now = nowIso();
         // The hook does not say who published, so decidedBy stays empty
-        await ctx.data.update(COLLECTION, submission.id, {
-            status: 'accepted', eventId: event.id, decidedAt: now, updatedAt: now
-        });
+        const submission = await transition(event?.origin, event?.id, OPEN_STATUSES, now => ({
+            status: 'accepted', eventId: event.id, decidedAt: now
+        }));
+        if (!submission) return;
         await ctx.discord.sendDM(submission.userId, {
             text: acceptedDm(submission.title),
             link: { label: 'Zum Event', url: ctx.events.url(event.id) }
         });
     });
 
-    ctx.hooks.on('event.deleted', async ({ eventId, origin }) => {
-        const submission = await submissionOf(origin, ['planning']);
-        // Only the draft this submission is planned with opens it again
-        if (!submission || submission.eventId !== eventId) return;
-        await ctx.data.update(COLLECTION, submission.id, { status: 'open', eventId: '', updatedAt: nowIso() });
-    });
+    ctx.hooks.on('event.deleted', ({ eventId, origin }) =>
+        transition(origin, eventId, ['planning'], () => ({ status: 'open', eventId: '' })));
 }
 
 module.exports = { register };

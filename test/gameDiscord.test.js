@@ -375,6 +375,30 @@ test('large catalogs and full teams respect Discord component and text limits', 
     views.reply('Kurz.', 'spielesuche')]) assertV2(payload);
 });
 
+test('expanded and malformed shop links never break the roster or a round preview', () => {
+    const members = Array.from({ length: 50 }, (_, i) => String(1200000000000000000n + BigInt(i)));
+    const round = require('../plugins/spielesuche/game').validate({
+        game: 'Portal', size: 50, shop: 'https://store.steampowered.com/' + '界'.repeat(368)
+    }, assert.ok);
+    assert.ok(round.shop.length > 3300, 'URL serialization expands multi-byte characters');
+    const group = {
+        ...round, id: 'big', plugin: 'spielesuche', host: members[0], members,
+        vacancy: 'Voll', comment: '*'.repeat(200), subtitle: '_'.repeat(50),
+        facts: [{ name: 'Ziel', value: 'x'.repeat(120) }]
+    };
+    for (const shop of [round.shop, 'bad legacy URL', 'https://store.steampowered.com/app/400/']) {
+        const post = views.post({ ...group, shop });
+        const preview = views.preview({ id: group.id, round: { ...group, shop }, seats: 50,
+            starts: [{ label: 'Sofort', value: 'now' }], durations: [{ label: '3 Stunden', value: '3h' }] }, group.plugin);
+        assert.ok(members.every(id => textOf(post).includes('<@' + id + '>')));
+        for (const payload of [post, preview]) {
+            assertV2(payload);
+            assert.match(textOf(payload), /Hinweis/);
+            assert.equal(textOf(payload).includes('[Zum Shop]'), shop.endsWith('/400/'));
+        }
+    }
+});
+
 test('reset clears the required channel settings and turns the plugin off', async () => {
     await host.setEnabled('spielesuche', true);
     await host.resetGroupSettings('spielesuche');
@@ -562,6 +586,20 @@ test('group DMs are Components V2: invite, warning and a rating for up to 25 pla
     const alert = groupMessage('spielesuche', 'Rufwarnung', null, { kind: 'alert', id: '123456789012345678' });
     assert.deepEqual(buttonsOf(alert).map(b => b.custom_id), ['group:spielesuche:modBan:123456789012345678', 'group:spielesuche:ignore:123456789012345678']);
     assert.deepEqual(groupMessage('spielesuche', 'Nur Text', null, null), { content: 'Nur Text', components: [], allowedMentions: { parse: [] } });
+});
+
+test('rating menus ignore duplicate or missing player ids and never send blank option labels', () => {
+    const { groupMessage } = require('../plugin-sdk/discord');
+    const userId = '123456789012345678';
+    const message = players => groupMessage('spielesuche', 'Feedback', null, { kind: 'rating', id: 'game', players });
+    const rating = message([null, {}, { userId, name: '  ' }, { userId, name: 'Erneut' }]);
+    const menus = walk(rating.components).filter(c => c.type === 3);
+    assert.equal(menus.length, 2);
+    for (const menu of menus) {
+        assert.deepEqual(menu.options, [{ label: 'Mitglied', value: userId }]);
+        assert.equal(menu.max_values, 1);
+    }
+    assert.equal(walk(message({}).components).some(c => c.type === 3), false);
 });
 
 test('a rating in a DM updates that message and passes every chosen player', async t => {

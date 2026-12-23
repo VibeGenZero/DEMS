@@ -112,17 +112,24 @@ exports.register = function register(ctx) {
         return ranking;
     }
 
-    async function account(userId, thresholds) {
+    async function account(userId, thresholds, includeActivities = false) {
         const entries = await ctx.data.where('entries', 'userId', '==', userId);
         const points = entries.reduce((sum, row) => sum + row.amount, 0);
-        const activities = entries.map(({ kind, title, amount, at }) => ({ kind, title, amount, at }))
+        const summary = progress(points, thresholds);
+        if (!includeActivities || !entries.length) return { progress: summary, activities: [] };
+        // Check current visibility even for historical credits. Keep the point ledger intact.
+        const visible = new Set((await ctx.events.list()).filter(event => event.status !== 'draft'
+            && !(event.private || event.isPrivate || event.hidden || event.visibility === 'private')).map(event => event.id));
+        const activities = entries.map(({ eventId, kind, title, amount, at }) => ({
+            kind, title: visible.has(eventId) ? title : 'Event', amount, at
+        }))
             .sort((a, b) => b.at.localeCompare(a.at));
-        return { progress: progress(points, thresholds), activities };
+        return { progress: summary, activities };
     }
 
     ctx.routes.get('/', member, async ({ user }) => {
         const settings = await rules();
-        const own = await account(user.id, settings.thresholds);
+        const own = await account(user.id, settings.thresholds, true);
         const visible = Boolean(await ctx.data.get('visible', user.id));
         const ranking = settings.ranking ? await leaderboard(settings.thresholds) : [];
         return { ...own, settings, visible, ranking };

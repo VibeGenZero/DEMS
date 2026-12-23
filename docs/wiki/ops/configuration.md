@@ -19,6 +19,7 @@ see_also: [docker, deployment, dev-mock-mode]
 | `BASE_URL` | yes (prod) | `http://localhost:3000` fallback | OAuth redirect (`${BASE_URL}/auth/discord/callback`), links in Discord messages, CORS origin |
 | `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET` | yes (login) | — | OAuth2; client id also in the bot invite URL |
 | `DISCORD_BOT_TOKEN` | no | — | bot login; empty → bot off, Discord helpers no-op |
+| `DISCORD_TEST_BOT_TOKEN`, `DISCORD_TEST_GUILD_ID`, `DISCORD_TEST_CHANNEL_ID` | manual test only | unset | Pass through the environment of `npm run test:discord` only. The [one-off check](../../releases/4.0.0-beta.2-tests.de.md) posts one message to the specified test text channel and reads it back. It never uses the production token or the database. |
 | `DISCORD_GUILD_ID` | yes (login) | — | membership check at login, all guild helpers, slash command registration |
 | `DISCORD_ADMIN_ROLE_ID` | no | — | members with this role are admins; members with the Discord permission „Administrator“ (and the owner) are admins anyway; empty → only those |
 | `DISCORD_ANNOUNCE_CHANNEL_ID` | fallback | — | announcement channel of events and date polls while the bot center has no "Ankündigungskanal" chosen (B-02); with neither, announcing answers 400 |

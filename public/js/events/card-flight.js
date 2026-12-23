@@ -175,6 +175,7 @@ export async function openEventCard(card, event = {}) {
         return;
     }
     phase = 'opening';
+    const originHash = window.location.hash;
     const viewport = viewportSize();
     const target = bannerTarget(viewport);
     const origin = boxOf(card.getBoundingClientRect());
@@ -210,8 +211,8 @@ export async function openEventCard(card, event = {}) {
         tl.to(parts.face, { opacity: 0, duration: o.faceOut, ease: 'none' }, o.growAt);
     });
 
-    // Someone went elsewhere meanwhile (navbar, back button): their way wins
-    if (flight !== opened || opened.aborted) {
+    // The URL can already have changed while the router's hashchange event is still queued.
+    if (flight !== opened || opened.aborted || window.location.hash !== originHash) {
         if (flight === opened) endFlight();
         return;
     }

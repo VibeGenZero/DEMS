@@ -213,6 +213,13 @@ test('a plugin channel message is logged with its channel and text instead of re
     assert.ok(output.includes('Neue Einreichung'), output);
 });
 
+test('plugin V2 channel messages show their nested text in the mock log', async () => {
+    const output = await captureLogs(async () => bot.sendPluginChannelMessage(CHANNEL_ID.ANNOUNCEMENTS, {
+        flags: 32768, components: [{ type: 17, components: [{ type: 10, content: 'Rufwarnung' }] }]
+    }));
+    assert.match(output, /Rufwarnung/);
+});
+
 test('plugins see only the roles the guard allows: not the bot, the admin or the moderator role', async () => {
     process.env.DISCORD_ADMIN_ROLE_ID = ROLE_ID.ADMIN;
     const roles = await bot.listPluginRoles();

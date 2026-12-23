@@ -2,7 +2,7 @@
     "id": "giveaways",
     "name": "Gewinnspiele",
     "description": "Freiwillige Teilnahme, einmalige Verlosung und geprüfte Ergebnisse.",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "sdk": 1.4,
     "author": "DEMS",
     "server": "server.js",

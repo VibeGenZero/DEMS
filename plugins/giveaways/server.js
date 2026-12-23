@@ -113,7 +113,7 @@ exports.register = function register(ctx, random = randomInt) {
             row = await ctx.data.update('giveaways', row.id, { published: true, noticeFailures: notify ? row.winners : [] });
             await ctx.audit('published', user.id, 'Ergebnis des Gewinnspiels freigegeben', row.id);
         }
-        if (!notify || !row.noticeFailures.length) return row;
+        if (!notify || !Array.isArray(row.noticeFailures) || !row.noticeFailures.length) return row;
         const pending = [];
         for (const ticket of row.noticeFailures) {
             const entry = await ctx.data.get('entries', ticket);

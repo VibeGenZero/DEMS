@@ -29,7 +29,7 @@ test('plugin.json passes validateManifest with the spec values', () => {
     const result = validateManifest(raw, 'event-submissions', { fileExists: () => true });
     assert.equal(result.ok, true, result.reason);
     assert.equal(result.manifest.name, 'Event einreichen');
-    assert.equal(result.manifest.version, '1.0.0');
+    assert.equal(result.manifest.version, '1.0.1');
     assert.equal(result.manifest.sdk, 1.4);
     assert.equal(result.manifest.server, 'server.js');
     assert.equal(result.manifest.client, 'client.js');

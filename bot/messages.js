@@ -37,7 +37,7 @@ async function sendDM(userId, message) {
         console.log(`📩 DM sent to ${user.tag}`);
         return true;
     } catch (err) {
-        console.error(`Failed to send DM to ${userId}:`, err.message);
+        console.error(`Failed to send DM to ${userId}:`, err?.message || 'Unknown error');
         return false;
     }
 }
@@ -69,28 +69,29 @@ async function sendChannelMessage(channelId, payload, options = {}) {
         const message = await channel.send({
             ...payload,
             allowedMentions: {
-                parse: options.pingEveryone ? ['everyone', 'roles'] : ['roles'],
+                // Discord forbids automatic role parsing alongside an explicit role allowlist.
+                parse: options.pingEveryone ? ['everyone'] : [],
                 roles: roleIds
             }
         });
         console.log(`📢 Announcement sent to channel ${channelId}`);
         return { channelId: channel.id, messageId: message.id, guildId: channel.guildId || null };
     } catch (err) {
-        console.error(`Failed to send channel message:`, err.message);
+        console.error('Failed to send channel message:', err?.message || 'Unknown error');
         return false;
     }
 }
 
 /**
- * Post a plugin's classic text message (Plugin SDK `ctx.discord`). Plugin
+ * Post plugin text or official group controls (Plugin SDK `ctx.discord`). Plugin
  * text never pings: `allowedMentions` is always `{ parse: [] }`, whatever the
  * payload says.
  *
  * @param {string} channelId -> Target text channel (from the plugin's `channel` setting).
- * @param {{ content: string, components?: Array }} payload -> Text and optional link button row.
+ * @param {{ content?: string, components?: Array, flags?: number }} payload -> Text with an optional link, or V2 components.
  * @returns {Promise<boolean>} -> True when posted; false while not ready or on any error.
  */
-async function sendPluginChannelMessage(channelId, { content, components = [] } = {}) {
+async function sendPluginChannelMessage(channelId, { content, components = [], flags } = {}) {
     if (!state.isReady) return false;
     try {
         const channel = await state.client.channels.fetch(channelId);
@@ -98,10 +99,13 @@ async function sendPluginChannelMessage(channelId, { content, components = [] } 
             console.error('Plugin message: channel not found or not a text channel:', channelId);
             return false;
         }
-        await channel.send({ content, components, allowedMentions: { parse: [] } });
+        const body = flags & MessageFlags.IsComponentsV2
+            ? { flags: MessageFlags.IsComponentsV2, components }
+            : { content, components };
+        await channel.send({ ...body, allowedMentions: { parse: [] } });
         return true;
     } catch (err) {
-        console.error('Failed to send plugin channel message:', err.message);
+        console.error('Failed to send plugin channel message:', err?.message || 'Unknown error');
         return false;
     }
 }

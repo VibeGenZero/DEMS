@@ -76,14 +76,14 @@ test('sendChannelMessage posts the V2 payload with the chosen mentions and retur
     assert.equal(posted.flags, IS_COMPONENTS_V2);
     assert.equal(posted.content, undefined);
     assert.equal(posted.embeds, undefined);
-    assert.deepEqual(posted.allowedMentions, { parse: ['everyone', 'roles'], roles: ['r1'] });
+    assert.deepEqual(posted.allowedMentions, { parse: ['everyone'], roles: ['r1'] });
     assert.deepEqual(textsOf(posted)[0], '<@&r1>\n@everyone');
 });
 
 test('without @everyone only the chosen roles may be pinged', async () => {
     const calls = fakeDiscord();
     await messages.sendChannelMessage('chan1', bot.buildEventAnnouncement({ title: 'Raid' }, 'ev1'), {});
-    assert.deepEqual(calls.sent[0].allowedMentions, { parse: ['roles'], roles: [] });
+    assert.deepEqual(calls.sent[0].allowedMentions, { parse: [], roles: [] });
 });
 
 test('sendChannelMessage answers false for an unknown channel', async () => {

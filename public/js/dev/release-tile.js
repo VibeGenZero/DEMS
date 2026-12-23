@@ -54,6 +54,13 @@ const RELEASE_ACTIONS = {
     '3.9.1': {
         0: openButton('#news', 'Neuigkeiten öffnen')
     },
+    '4.0.0-beta.2': {
+        0: openButton('#p/spielesuche', 'Spielersuche öffnen'),
+        1: openButton('#p/support-tickets', 'Support öffnen (bei aktivem Plugin)'),
+        2: openButton('#p/event-submissions', 'Eventvorschläge öffnen'),
+        3: openButton('#p/event-feedback', 'Feedback öffnen'),
+        4: openButton('#p/custom-design', 'Design anpassen (Admin)')
+    },
     '4.0.0-beta.1': {
         0: openButton('#home', 'Persönliche Startseite öffnen'),
         1: openButton('#website/editor', 'Website bearbeiten (Redaktion)'),
