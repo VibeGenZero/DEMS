@@ -78,10 +78,12 @@ test('the image keeps the plugin CLI, so operators can install a .dems on the se
     assert.match(read('docs/wiki/ops/docker.md'), /docker compose exec dems npm run plugin -- install \/app\/data\/[^ ]+\.dems/);
 });
 
-test('the plugin studio stays out of the image: scripts/ is excluded and only plugin.js is re-included', () => {
+test('only the plugin CLI and the dedicated Discord check ship in the runtime image', () => {
     const lines = read('.dockerignore').split(/\r?\n/).map((l) => l.trim());
     assert.ok(lines.includes('scripts/'));
-    assert.deepEqual(lines.filter((l) => l.startsWith('!scripts')), ['!scripts/plugin.js']);
+    assert.deepEqual(lines.filter((l) => l.startsWith('!scripts')), ['!scripts/plugin.js', '!scripts/check-discord.js']);
+    assert.ok(lines.indexOf('!scripts/check-discord.js') > lines.indexOf('scripts/'));
+    assert.equal(JSON.parse(read('package.json')).scripts['test:discord'], 'node scripts/check-discord.js');
     // no negation pattern may bring scripts/studio back (small glob: * = no slash, ** = anything)
     const escape = (x) => x.replace(/[^\w/-]/g, (c) => `\\${c}`);
     const globToRegExp = (g) => new RegExp(`^${g.split('**').map((part) => part.split('*').map(escape).join('[^/]*')).join('.*')}$`);

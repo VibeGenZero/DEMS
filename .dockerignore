@@ -22,7 +22,7 @@ data/
 docs/
 tickets-4.0/
 scripts/
-# The plugin CLI stays: operators install .dems packages inside the container
+# Keep the operator CLI and the one-off test for a dedicated Discord channel.
 !scripts/plugin.js
 !scripts/check-discord.js
 test/

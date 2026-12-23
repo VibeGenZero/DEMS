@@ -51,7 +51,7 @@ Published image: public Docker Hub repository `moritakahashi/dems` and, with the
 
 Installs built from source before: `compose.yaml` now pulls the published image and `--build` alone builds nothing; keep building with `docker compose -f compose.yaml -f compose.build.yaml up -d --build`.
 
-CI builds both targets, starts `compose.yaml` + `compose.build.yaml` (so it tests the image built from the branch, not the published one) without any `.env` and waits for the HEALTHCHECK of `dems` in the `docker-build` job, without pushing; see [ci](ci.md). The runtime image alone does not start (production needs PostgreSQL).
+CI builds both targets and starts the branch image with `compose.yaml` and `compose.build.yaml` without any `.env`. The `docker-build` job waits for the healthcheck of `dems` with PostgreSQL. A standalone container uses SQLite on its data volume by default. See [ci](ci.md).
 
 ## Custom plugins (plugin SDK)
 
@@ -77,7 +77,7 @@ A plugin that breaks the start: add `PLUGINS_SAFE_MODE=true` to `.env` and `dock
 
 ## .dockerignore
 
-Excludes `node_modules/`, `.env*` (except `.env.example`), `data/`, `*.sqlite*`, `.git/`, IDE folders, `docs/`, `scripts/` (except `scripts/plugin.js`, the plugin CLI), `test/`, `landing/`, `ci/`, `.github/`, `.gitlab-ci.yml`, `*.md`, Docker files. The image therefore contains no secrets, docs, tests or CI files.
+The build excludes `node_modules/`, `.env*` (except `.env.example`), `data/`, `*.sqlite*`, `.git/`, IDE folders, `docs/`, `scripts/`, `test/`, `landing/`, `ci/`, `.github/`, `.gitlab-ci.yml`, `*.md` and Docker files. The two exceptions under `scripts/` are the plugin CLI and `scripts/check-discord.js`. The [manual Discord check](../../releases/4.0.0-beta.2-tests.de.md#eine-echte-nachricht-prüfen) uses three dedicated test variables and sends one message only when explicitly invoked. Plugin Studio stays outside the image.
 
 ## Gotchas
 
