@@ -127,14 +127,15 @@ test('a poll can only be decided once and voters get a DM', async () => {
 });
 
 test('editing a poll keeps voted dates', async () => {
+    const now = new Date('2026-12-01T10:00:00.000Z');
     const pollId = await createPoll();
-    await savePollVote({ pollId, user: user('Gus'), yes: [A.id] });
-    const refused = await updatePoll(pollId, { title: 'Neu', options: [B, { startDate: '2026-12-20T18:00:00.000Z' }] });
+    await savePollVote({ pollId, user: user('Gus'), yes: [A.id], now });
+    const refused = await updatePoll(pollId, { title: 'Neu', options: [B, { startDate: '2026-12-20T18:00:00.000Z' }] }, now);
     assert.equal(refused.ok, false);
     assert.equal(refused.httpStatus, 400);
     assert.match(refused.error, /hat bereits Stimmen/);
 
-    const saved = await updatePoll(pollId, { title: 'Neu', options: [A, B, { startDate: '2026-12-20T18:00:00.000Z' }] });
+    const saved = await updatePoll(pollId, { title: 'Neu', options: [A, B, { startDate: '2026-12-20T18:00:00.000Z' }] }, now);
     assert.equal(saved.ok, true);
     assert.equal((await loadPoll(pollId)).options.length, 3);
     assert.equal((await loadPoll(pollId)).title, 'Neu');
