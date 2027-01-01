@@ -1,6 +1,17 @@
 {
-    "version": "3.10.0",
+    "version": "3.10.1",
     "releases": [
+        {
+            "version": "3.10.1",
+            "date": "2027-01-01",
+            "news": [
+                {
+                    "title": "Wartungsupdate für die Entwicklung",
+                    "content": "Bei der lokalen Entwicklung erkennt nodemon Dateiänderungen jetzt mit minimatch 11.0.31. Für den Betrieb deiner Community ändert sich nichts. Deine Einstellungen und Daten bleiben erhalten.",
+                    "highlight": true
+                }
+            ]
+        },
         {
             "version": "3.10.0",
             "date": "2026-12-19",
