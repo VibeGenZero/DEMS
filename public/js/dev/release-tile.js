@@ -40,6 +40,9 @@ const openButton = (hash, label) => () => `<div class="dev-tile-row"><button typ
 
 /** Version -> news index -> render(devState) of its actions. */
 const RELEASE_ACTIONS = {
+    '3.10.2': {
+        0: openButton('#news', 'Neuigkeiten öffnen')
+    },
     '3.10.1': {
         0: openButton('#news', 'Neuigkeiten öffnen')
     },
