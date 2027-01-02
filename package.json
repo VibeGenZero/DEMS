@@ -1,6 +1,6 @@
 {
   "name": "dems",
-  "version": "4.0.0-beta.2.1",
+  "version": "4.0.0-beta.2.2",
   "description": "Dein Event-Management-System",
   "main": "server.js",
   "engines": {
