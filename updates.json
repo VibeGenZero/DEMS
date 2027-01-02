@@ -1,6 +1,17 @@
 {
-    "version": "3.10.1",
+    "version": "3.10.2",
     "releases": [
+        {
+            "version": "3.10.2",
+            "date": "2027-01-02",
+            "news": [
+                {
+                    "title": "Sicherheitsupdate für den Discord-Bot",
+                    "content": "Der Bot nutzt jetzt ws 8.23.4 für die Verbindung zu Discord. Die neue Version behebt Sicherheitslücken, durch die manipulierte Nachrichten den Bot überlasten konnten. Deine Bot-Einstellungen bleiben erhalten.",
+                    "highlight": true
+                }
+            ]
+        },
         {
             "version": "3.10.1",
             "date": "2027-01-01",
